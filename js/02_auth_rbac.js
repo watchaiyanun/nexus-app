@@ -1,13 +1,13 @@
 /**
  * js/02_auth_rbac.js
  * ระบบยืนยันตัวตน (Auth), ตรวจสิทธิ์ 3 ชั้น (RBAC), แก้ไขโปรไฟล์ และโหมดจำลองมุมมองผู้ใช้ (Impersonation)
- * ฉบับอัปเดต: เพิ่มโมดูล Multi-Drive Hub ใน APP_CATALOG และรองรับ alwaysVisible ใน canAccessApp()
+ * ฉบับอัปเดต: เพิ่มโมดูล ศูนย์รวมระบบ (Web Portal) และ Multi-Drive Hub ใน APP_CATALOG
  */
 window.NEXUS = window.NEXUS || {};
 
 /* ==================== 1. RBAC: ทะเบียนแอปและฟังก์ชันตรวจสิทธิ์ 3 ชั้น ==================== */
 NEXUS.RBAC = {
-  // ทะเบียนโมดูลหลักทั้ง 7 แอป (ตรงกับ Key สิทธิ์ใน Google Sheets + โมดูลเสริม Multi-Drive)
+  // ทะเบียนโมดูลหลักทั้ง 8 แอป (ตรงกับ Key สิทธิ์ใน Google Sheets + Multi-Drive + Web Portal)
   APP_CATALOG: [
     {
       key: 'home',
@@ -33,6 +33,15 @@ NEXUS.RBAC = {
       icon: 'hard-drive',
       gradient: 'linear-gradient(135deg, #0369a1 0%, #0f2544 100%)',
       desc: 'เปิดดูและค้นหา Google Drive หลายอีเมลในหน้าเดียว',
+      alwaysVisible: true
+    },
+    {
+      key: 'portal',
+      label: 'ศูนย์รวมระบบ',
+      shortLabel: 'ระบบงาน',
+      icon: 'globe',
+      gradient: 'linear-gradient(135deg, #4338ca 0%, #0f2544 100%)',
+      desc: 'รวมเว็บไซต์และระบบที่พัฒนาเอง พร้อมเปิดซ้อนในแอปและสร้าง QR Code',
       alwaysVisible: true
     },
     {
@@ -411,10 +420,21 @@ NEXUS.AUTH = {
     NEXUS.STATE.impersonatedUser = null;
     NEXUS.STATE.vaultItems = [];
     NEXUS.STATE.portfolioItems = [];
+    NEXUS.STATE.portalItems = [];
     NEXUS.STATE.usersList = [];
+
     if (NEXUS.MOD_PIN && typeof NEXUS.MOD_PIN.lock === 'function') {
       NEXUS.MOD_PIN.lock();
     }
+    if (NEXUS.MOD_PORTAL) {
+      NEXUS.MOD_PORTAL._loaded = false;
+      NEXUS.MOD_PORTAL._items = [];
+    }
+    if (NEXUS.MOD_MULTIDRIVE) {
+      NEXUS.MOD_MULTIDRIVE._accountsLoaded = false;
+      NEXUS.MOD_MULTIDRIVE._accounts = [];
+    }
+
     this.showLoginModal();
     if (NEXUS.UI && NEXUS.UI.toast) {
       NEXUS.UI.toast('ออกจากระบบเรียบร้อยแล้ว', 'info');
@@ -430,7 +450,6 @@ NEXUS.AUTH = {
     if (!targetUser) return;
     NEXUS.STATE.impersonatedUser = JSON.parse(JSON.stringify(targetUser));
 
-    // แสดงแถบสีเลือดหมู-ทองด้านบนสุด
     const banner = document.getElementById('impersonateBanner');
     const elName = document.getElementById('impersonateTargetName');
     const elRole = document.getElementById('impersonateTargetRole');
@@ -438,7 +457,6 @@ NEXUS.AUTH = {
     if (elRole) elRole.textContent = NEXUS.RBAC.getRoleLabel(targetUser.rolePreset);
     if (banner) banner.classList.remove('hidden');
 
-    // ตรวจเงื่อนไขบัญชีถูกระงับหรือหมดอายุ เพื่อจำลองหน้าจอล็อกเหมือนจริง
     const lockReason = this._getAccountLockReason(targetUser);
     if (lockReason) {
       this._showLockedScreen(lockReason, true);
@@ -449,7 +467,6 @@ NEXUS.AUTH = {
     NEXUS.RBAC.renderUserIdentity();
     NEXUS.RBAC.renderNavigation();
 
-    // นำทางไปหน้าแรกเพื่อให้เห็น App Launcher ที่เปลี่ยนไปตามสิทธิ์ทันที
     if (NEXUS.APP && typeof NEXUS.APP.navigate === 'function') {
       NEXUS.APP.navigate('home');
     }
