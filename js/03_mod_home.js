@@ -1,6 +1,7 @@
 /**
  * js/03_mod_home.js
- * โมดูลหน้าแรกสไตล์แอปพลิเคชัน (App Home / Native Launcher, KPI, Global Search, Recent Portfolio & Pinned Vault)
+ * โมดูลหน้าแรกสไตล์แอปพลิเคชัน (App Home / Native Launcher, KPI, Global Search,
+ * Pinned Web Portals, Recent Portfolio & Pinned Vault)
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -16,6 +17,7 @@ NEXUS.MOD_HOME = {
 
     this._searchQuery = String(NEXUS.STATE.globalSearchQuery || '').trim();
     const user = NEXUS.AUTH.getActiveUser();
+    const canPortal = NEXUS.RBAC.canAccessApp('portal');
     const canVault = NEXUS.RBAC.canAccessApp('vault');
     const canPortfolio = NEXUS.RBAC.canAccessApp('portfolio');
 
@@ -25,6 +27,7 @@ NEXUS.MOD_HOME = {
       <div id="homeSearchResultsWrap">${this._renderSearchResultsHtml()}</div>
       ${this._renderKpiGrid()}
       ${this._renderLauncher()}
+      ${canPortal ? this._renderPinnedPortals() : ''}
       ${canPortfolio ? this._renderRecentPortfolio() : ''}
       ${canVault ? this._renderPinnedVault() : ''}
     `;
@@ -112,7 +115,7 @@ NEXUS.MOD_HOME = {
               id="homeSearchInput"
               class="form-control"
               value="${esc(this._searchQuery)}"
-              placeholder="ค้นหาด่วนทั้งระบบ: ชื่อเอกสาร, แท็ก, ลิงก์, แฟ้มประวัติ หรือสถานที่..."
+              placeholder="ค้นหาด่วนทั้งระบบ: ชื่อเว็บไซต์/ระบบงาน, เอกสาร, แท็ก, แฟ้มประวัติ หรือสถานที่..."
             />
           </div>
           <button type="button" id="homeBtnClearSearch" class="btn btn-outline btn-sm ${this._searchQuery ? '' : 'hidden'}">
@@ -130,6 +133,14 @@ NEXUS.MOD_HOME = {
     if (!q) return '';
 
     const esc = NEXUS.UI.escapeHtml;
+
+    const portalMatches = NEXUS.RBAC.canAccessApp('portal')
+      ? (NEXUS.STATE.portalItems || []).filter(it => {
+          const hay = [it.title, it.desc, it.category, it.url].join(' ').toLowerCase();
+          return hay.includes(q);
+        })
+      : [];
+
     const vaultMatches = NEXUS.RBAC.canAccessApp('vault')
       ? this._getAccessibleVaultItems().filter(it => {
           const hay = [it.title, it.category, it.summary, (it.tags || []).join(' '), it.url].join(' ').toLowerCase();
@@ -144,12 +155,12 @@ NEXUS.MOD_HOME = {
         })
       : [];
 
-    const total = vaultMatches.length + portMatches.length;
+    const total = portalMatches.length + vaultMatches.length + portMatches.length;
 
     if (total === 0) {
       return `
         <div class="card" style="margin-bottom:20px;border-style:dashed;text-align:center;padding:24px;">
-          <p class="text-muted">ไม่พบเอกสารหรือแฟ้มประวัติที่ตรงกับคำว่า "<strong>${esc(this._searchQuery)}</strong>"</p>
+          <p class="text-muted">ไม่พบเว็บไซต์ เอกสาร หรือแฟ้มประวัติที่ตรงกับคำว่า "<strong>${esc(this._searchQuery)}</strong>"</p>
         </div>
       `;
     }
@@ -165,6 +176,21 @@ NEXUS.MOD_HOME = {
         </div>
 
         <div style="display:flex;flex-direction:column;gap:8px;">
+          ${portalMatches.slice(0, 6).map(it => `
+            <div class="card-interactive" data-open-portal="${esc(it.id)}" style="padding:10px 12px;border:1px solid var(--border-color);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                <span style="width:30px;height:30px;border-radius:8px;background:${esc(it.color || '#0f2544')};color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  <i data-lucide="${esc(it.icon || 'globe')}" style="width:15px;height:15px;"></i>
+                </span>
+                <div style="min-width:0;">
+                  <div style="font-weight:600;font-size:0.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(it.title)}</div>
+                  <div class="text-xs text-muted">${esc(it.category || 'ศูนย์รวมระบบ')} • ${it.openMode === 'iframe' ? 'เปิดในแอป' : 'แท็บใหม่'}</div>
+                </div>
+              </div>
+              <span class="badge badge-info">ศูนย์รวมระบบ</span>
+            </div>
+          `).join('')}
+
           ${vaultMatches.slice(0, 6).map(it => `
             <div class="card-interactive" data-open-vault="${esc(it.id)}" style="padding:10px 12px;border:1px solid var(--border-color);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:space-between;gap:10px;">
               <div style="min-width:0;">
@@ -255,7 +281,6 @@ NEXUS.MOD_HOME = {
     const esc = NEXUS.UI.escapeHtml;
     const apps = NEXUS.RBAC.getVisibleApps().filter(a => a.key !== 'home');
 
-    // สร้างปุ่มทางลัดด่วน (Quick Actions) ตามสิทธิ์ย่อยของแต่ละบุคคล
     const quickActions = [];
     if (NEXUS.RBAC.can('vault', 'create')) {
       quickActions.push({
@@ -274,6 +299,12 @@ NEXUS.MOD_HOME = {
       });
     }
     if (!NEXUS.AUTH.isImpersonating()) {
+      quickActions.push({
+        action: 'portal_new',
+        label: 'เพิ่มเว็บไซต์/ระบบ',
+        icon: 'globe',
+        gradient: 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)'
+      });
       quickActions.push({
         action: 'sync_now',
         label: 'ซิงก์ Sheets',
@@ -315,7 +346,98 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  /* ==================== 5. Recent Portfolio Horizontal Row ==================== */
+  /* ==================== 5. Pinned Web Portals (ระบบและเว็บไซต์ปักหมุด) ==================== */
+
+  _renderPinnedPortals() {
+    const esc = NEXUS.UI.escapeHtml;
+    const allPortals = Array.isArray(NEXUS.STATE.portalItems) ? NEXUS.STATE.portalItems : [];
+    const pinned = allPortals.filter(it => it.pinned);
+    const displayList = (pinned.length > 0 ? pinned : allPortals).slice(0, 6);
+    const headingText = pinned.length > 0 ? 'ระบบและเว็บไซต์ปักหมุด' : 'ศูนย์รวมระบบงาน (Web Portal)';
+    const isImp = NEXUS.AUTH.isImpersonating();
+
+    return `
+      <section style="margin-bottom:26px;">
+        <div class="section-header">
+          <div class="section-title">
+            <i data-lucide="globe"></i>
+            <span>${headingText}</span>
+            ${allPortals.length > 0 ? `<span class="badge badge-navy">${allPortals.length} ระบบ</span>` : ''}
+          </div>
+          <div class="section-actions">
+            ${!isImp ? `
+              <button type="button" class="btn btn-outline btn-sm" data-quick-action="portal_new">
+                <i data-lucide="plus"></i> เพิ่มระบบ
+              </button>
+            ` : ''}
+            <button type="button" class="btn btn-ghost btn-sm" data-go-tab="portal">
+              เปิดศูนย์รวมระบบ <i data-lucide="chevron-right"></i>
+            </button>
+          </div>
+        </div>
+
+        ${displayList.length === 0 ? `
+          <div class="empty-state" style="padding:28px 16px;">
+            <i data-lucide="globe"></i>
+            <p class="text-sm" style="margin-bottom:10px;">ยังไม่มีเว็บไซต์หรือระบบงานในศูนย์รวม</p>
+            ${!isImp ? `
+              <button type="button" class="btn btn-primary btn-sm" data-quick-action="portal_new">
+                <i data-lucide="plus"></i> เพิ่มเว็บไซต์แรก
+              </button>
+            ` : ''}
+          </div>
+        ` : `
+          <div class="vault-grid">
+            ${displayList.map(it => {
+              const color = it.color || '#0f2544';
+              const icon = it.icon || 'globe';
+              return `
+                <article class="vault-card card-interactive ${it.pinned ? 'is-pinned' : ''}" data-open-portal="${esc(it.id)}">
+                  <div class="vault-card-head">
+                    <div
+                      class="vault-type-icon"
+                      style="width:44px;height:44px;border-radius:13px;background:${esc(color)};color:#ffffff;box-shadow:0 5px 12px ${esc(color)}33;"
+                    >
+                      <i data-lucide="${esc(icon)}"></i>
+                    </div>
+                    <div style="flex:1;min-width:0;">
+                      <div class="vault-card-title">${esc(it.title)}</div>
+                      <div class="text-xs text-muted">${esc(it.category || 'ระบบงานทั่วไป')}</div>
+                    </div>
+                    ${it.pinned ? `<span class="badge badge-gold">ปักหมุด</span>` : ''}
+                  </div>
+
+                  ${it.desc ? `<p class="vault-card-summary">${esc(it.desc)}</p>` : ''}
+
+                  <div class="vault-card-foot">
+                    <span class="badge ${it.openMode === 'iframe' ? 'badge-info' : 'badge-muted'}">
+                      ${it.openMode === 'iframe' ? 'เปิดในแอป' : 'แท็บใหม่'}
+                    </span>
+                    <div style="display:flex;align-items:center;gap:4px;">
+                      <button type="button" class="btn-icon-sm" data-home-portal-embed="${esc(it.id)}" title="เปิดซ้อนในแอป">
+                        <i data-lucide="panel-right-open"></i>
+                      </button>
+                      <button type="button" class="btn-icon-sm" data-home-portal-qr="${esc(it.id)}" title="สร้าง QR Code">
+                        <i data-lucide="qr-code"></i>
+                      </button>
+                      <button type="button" class="btn-icon-sm" data-home-portal-copy="${esc(it.id)}" title="คัดลอกลิงก์">
+                        <i data-lucide="copy"></i>
+                      </button>
+                      <a href="${esc(it.url)}" target="_blank" rel="noopener" class="btn-icon-sm" onclick="event.stopPropagation();" title="เปิดแท็บใหม่">
+                        <i data-lucide="external-link"></i>
+                      </a>
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </section>
+    `;
+  },
+
+  /* ==================== 6. Recent Portfolio Horizontal Row ==================== */
 
   _renderRecentPortfolio() {
     const esc = NEXUS.UI.escapeHtml;
@@ -374,7 +496,7 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  /* ==================== 6. Pinned (or Latest) Vault Items ==================== */
+  /* ==================== 7. Pinned (or Latest) Vault Items ==================== */
 
   _renderPinnedVault() {
     const esc = NEXUS.UI.escapeHtml;
@@ -437,7 +559,7 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  /* ==================== 7. Event Binding & Quick Handlers ==================== */
+  /* ==================== 8. Event Binding & Quick Handlers ==================== */
 
   _bindEvents(container) {
     const btnProfile = container.querySelector('#homeBtnProfile');
@@ -477,6 +599,43 @@ NEXUS.MOD_HOME = {
   },
 
   _bindResultClicks(scopeEl) {
+    scopeEl.querySelectorAll('[data-open-portal]').forEach(card => {
+      card.addEventListener('click', () => {
+        const id = card.getAttribute('data-open-portal');
+        const item = (NEXUS.STATE.portalItems || []).find(it => it.id === id);
+        if (item) this._openPortalItem(item);
+      });
+    });
+
+    scopeEl.querySelectorAll('[data-home-portal-embed]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-home-portal-embed');
+        const item = (NEXUS.STATE.portalItems || []).find(it => it.id === id);
+        if (item) this._openPortalItem(item, 'iframe');
+      });
+    });
+
+    scopeEl.querySelectorAll('[data-home-portal-qr]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-home-portal-qr');
+        const item = (NEXUS.STATE.portalItems || []).find(it => it.id === id);
+        if (item && NEXUS.MOD_PORTAL && typeof NEXUS.MOD_PORTAL.openQrModal === 'function') {
+          NEXUS.MOD_PORTAL.openQrModal(item);
+        }
+      });
+    });
+
+    scopeEl.querySelectorAll('[data-home-portal-copy]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-home-portal-copy');
+        const item = (NEXUS.STATE.portalItems || []).find(it => it.id === id);
+        if (item && item.url) NEXUS.UI.copyText(item.url, 'คัดลอกลิงก์ระบบแล้ว');
+      });
+    });
+
     scopeEl.querySelectorAll('[data-open-vault]').forEach(card => {
       card.addEventListener('click', () => {
         const id = card.getAttribute('data-open-vault');
@@ -499,6 +658,13 @@ NEXUS.MOD_HOME = {
       NEXUS.APP.syncAllData(false);
       return;
     }
+    if (actionKey === 'portal_new') {
+      NEXUS.APP.navigate('portal');
+      if (NEXUS.MOD_PORTAL && typeof NEXUS.MOD_PORTAL.openFormModal === 'function') {
+        setTimeout(() => NEXUS.MOD_PORTAL.openFormModal(null), 80);
+      }
+      return;
+    }
     if (actionKey === 'vault_new') {
       NEXUS.APP.navigate('vault');
       if (NEXUS.MOD_VAULT && typeof NEXUS.MOD_VAULT.openFormModal === 'function') {
@@ -511,6 +677,15 @@ NEXUS.MOD_HOME = {
       if (NEXUS.MOD_PORTFOLIO && typeof NEXUS.MOD_PORTFOLIO.openFormModal === 'function') {
         setTimeout(() => NEXUS.MOD_PORTFOLIO.openFormModal(), 60);
       }
+    }
+  },
+
+  _openPortalItem(item, forceMode = '') {
+    if (!item) return;
+    if (NEXUS.MOD_PORTAL && typeof NEXUS.MOD_PORTAL.openPortalItem === 'function') {
+      NEXUS.MOD_PORTAL.openPortalItem(item, forceMode);
+    } else if (item.url) {
+      window.open(item.url, '_blank', 'noopener,noreferrer');
     }
   },
 
@@ -597,7 +772,7 @@ NEXUS.MOD_HOME = {
     });
   },
 
-  /* ==================== 8. Helpers ==================== */
+  /* ==================== 9. Helpers ==================== */
 
   _getAccessibleVaultItems() {
     const all = Array.isArray(NEXUS.STATE.vaultItems) ? NEXUS.STATE.vaultItems : [];
