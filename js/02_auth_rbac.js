@@ -1,12 +1,13 @@
 /**
  * js/02_auth_rbac.js
  * ระบบยืนยันตัวตน (Auth), ตรวจสิทธิ์ 3 ชั้น (RBAC), แก้ไขโปรไฟล์ และโหมดจำลองมุมมองผู้ใช้ (Impersonation)
+ * ฉบับอัปเดต: เพิ่มโมดูล Multi-Drive Hub ใน APP_CATALOG และรองรับ alwaysVisible ใน canAccessApp()
  */
 window.NEXUS = window.NEXUS || {};
 
 /* ==================== 1. RBAC: ทะเบียนแอปและฟังก์ชันตรวจสิทธิ์ 3 ชั้น ==================== */
 NEXUS.RBAC = {
-  // ทะเบียนโมดูลหลักทั้ง 6 แอป (ตรงกับ Key สิทธิ์ใน Google Sheets)
+  // ทะเบียนโมดูลหลักทั้ง 7 แอป (ตรงกับ Key สิทธิ์ใน Google Sheets + โมดูลเสริม Multi-Drive)
   APP_CATALOG: [
     {
       key: 'home',
@@ -24,6 +25,15 @@ NEXUS.RBAC = {
       icon: 'folder-kanban',
       gradient: 'linear-gradient(135deg, #1d4ed8 0%, #0f2544 100%)',
       desc: 'เก็บไฟล์-ลิงก์ พร้อมพรีวิวในแอป'
+    },
+    {
+      key: 'multidrive',
+      label: 'Multi-Drive',
+      shortLabel: 'Drive',
+      icon: 'hard-drive',
+      gradient: 'linear-gradient(135deg, #0369a1 0%, #0f2544 100%)',
+      desc: 'เปิดดูและค้นหา Google Drive หลายอีเมลในหน้าเดียว',
+      alwaysVisible: true
     },
     {
       key: 'portfolio',
@@ -90,6 +100,8 @@ NEXUS.RBAC = {
    */
   canAccessApp(appKey) {
     if (appKey === 'home') return true;
+    const meta = this.APP_CATALOG.find(a => a.key === appKey);
+    if (meta && meta.alwaysVisible) return true;
     const user = NEXUS.AUTH.getActiveUser();
     if (!user || !user.permissions) return false;
     const perm = user.permissions[appKey];
