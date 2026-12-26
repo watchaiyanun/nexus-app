@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>NEXUS — Personal Command Center & Smart Vault</title>
+
+  <!-- PWA & Mobile App Meta -->
+  <meta name="theme-color" content="#0f2544" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="NEXUS" />
+  <link rel="manifest" href="manifest.json?v=2.0" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f2544'/%3E%3Cpath d='M18 46V18h7l14 18V18h7v28h-7L25 28v18h-7z' fill='%23d4af37'/%3E%3C/svg%3E" />
+
+  <!-- Fonts: Prompt (UI) + Sarabun (Official Docs & A4 Print) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Modular Stylesheets (เปลี่ยนเลข ?v= เมื่อแก้ไขไฟล์เพื่อล้างแคช) -->
+  <link rel="stylesheet" href="css/theme.css?v=2.0" />
+  <link rel="stylesheet" href="css/components.css?v=2.0" />
+
+  <!-- External Libraries via jsDelivr -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
+
+  <!-- Boot Diagnostic Tracker: เก็บรายชื่อไฟล์ JS ที่โหลดไม่สำเร็จ -->
+  <script>
+    window.__NEXUS_LOAD_ERRORS = [];
+    window.__trackScriptError = function (filePath) {
+      window.__NEXUS_LOAD_ERRORS.push(filePath);
+    };
+  </script>
+</head>
+<body>
+
+  <!-- 1. แถบแจ้งเตือนการบูตระบบ (แสดงเฉพาะเมื่อมีไฟล์หายหรือเชื่อม API ไม่ได้) -->
+  <div id="bootDiagnosticBar" class="boot-banner hidden" role="alert">
+    <div class="boot-banner-inner">
+      <i data-lucide="alert-triangle"></i>
+      <span id="bootDiagnosticText">ตรวจสอบพบข้อผิดพลาดในการโหลดระบบ</span>
+    </div>
+    <button type="button" class="btn-icon-sm" onclick="document.getElementById('bootDiagnosticBar').classList.add('hidden')" aria-label="ปิดแถบแจ้งเตือน">
+      <i data-lucide="x"></i>
+    </button>
+  </div>
+
+  <!-- 2. แถบแจ้งเตือนโหมดจำลองมุมมองผู้ใช้ (Impersonation Banner) -->
+  <div id="impersonateBanner" class="impersonate-banner hidden">
+    <div class="impersonate-info">
+      <i data-lucide="eye"></i>
+      <span>กำลังจำลองมุมมองของ: <strong id="impersonateTargetName">-</strong> (<span id="impersonateTargetRole">-</span>)</span>
+    </div>
+    <button type="button" id="btnExitImpersonate" class="btn-impersonate-exit">
+      <i data-lucide="log-out"></i> กลับสู่มุมมองแอดมิน
+    </button>
+  </div>
+
+  <!-- 3. หน้าต่างเข้าสู่ระบบ (Login Overlay) -->
+  <div id="loginOverlay" class="auth-overlay hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-emblem">N</div>
+        <div>
+          <h1>NEXUS</h1>
+          <p>Personal Command Center &amp; Smart Vault</p>
+        </div>
+      </div>
+
+      <form id="loginForm" class="auth-form" autocomplete="on">
+        <div class="form-group">
+          <label for="loginUsername">ชื่อผู้ใช้งาน (Username)</label>
+          <div class="input-with-icon">
+            <i data-lucide="user"></i>
+            <input type="text" id="loginUsername" name="username" placeholder="เช่น admin" required autocomplete="username" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="loginPassword">รหัสผ่าน (Password)</label>
+          <div class="input-with-icon">
+            <i data-lucide="lock"></i>
+            <input type="password" id="loginPassword" name="password" placeholder="กรอกรหัสผ่าน" required autocomplete="current-password" />
+          </div>
+        </div>
+
+        <div id="loginErrorMsg" class="form-error hidden"></div>
+
+        <button type="submit" id="btnLoginSubmit" class="btn btn-primary btn-block">
+          <i data-lucide="shield-check"></i> เข้าสู่ระบบ NEXUS
+        </button>
+      </form>
+
+      <div class="auth-footer">
+        <span id="apiHealthBadge" class="status-pill">กำลังตรวจสอบการเชื่อมต่อหลังบ้าน...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. หน้าจอบัญชีถูกระงับหรือหมดอายุ (Account Locked Overlay) -->
+  <div id="lockedOverlay" class="auth-overlay hidden">
+    <div class="auth-card text-center">
+      <div class="locked-icon">
+        <i data-lucide="shield-off"></i>
+      </div>
+      <h2 id="lockedTitle">บัญชีไม่สามารถใช้งานได้</h2>
+      <p id="lockedReason" class="text-muted">สิทธิ์การใช้งานถูกระงับหรือหมดอายุแล้ว กรุณาติดต่อผู้ดูแลระบบ</p>
+      <div class="locked-actions">
+        <button type="button" id="btnLockedExitPreview" class="btn btn-gold hidden">กลับสู่มุมมองแอดมิน</button>
+        <button type="button" id="btnLockedLogout" class="btn btn-outline">ออกจากระบบ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. โครงแอปพลิเคชันหลัก (Main App Shell) -->
+  <div id="appShell" class="app-shell hidden">
+
+    <!-- 5.1 แถบเมนูด้านซ้าย (Desktop Sidebar) -->
+    <aside id="appSidebar" class="app-sidebar">
+      <div class="sidebar-top">
+        <div class="sidebar-brand">
+          <div class="brand-emblem sm">N</div>
+          <div class="brand-text">
+            <span class="brand-name">NEXUS</span>
+            <span class="brand-sub">Command Center</span>
+          </div>
+        </div>
+        <button type="button" id="btnCollapseSidebar" class="btn-icon-sm" title="พับ/กางแถบเมนู">
+          <i data-lucide="panel-left-close"></i>
+        </button>
+      </div>
+
+      <!-- การ์ดโปรไฟล์ย่อ -->
+      <div id="sidebarUserCard" class="sidebar-user-card" role="button" tabindex="0" title="แก้ไขข้อมูลโปรไฟล์">
+        <div id="sidebarUserAvatar" class="user-avatar">N</div>
+        <div class="user-meta">
+          <div id="sidebarUserName" class="user-name">กำลังโหลด...</div>
+          <div id="sidebarUserPos" class="user-pos">-</div>
+        </div>
+      </div>
+
+      <!-- เมนูนำทาง (สร้างอัตโนมัติตามสิทธิ์ RBAC ใน 02_auth_rbac.js) -->
+      <nav id="sidebarNav" class="sidebar-nav" aria-label="เมนูหลัก"></nav>
+
+      <!-- ส่วนท้าย Sidebar -->
+      <div class="sidebar-bottom">
+        <button type="button" id="btnSidebarTheme" class="nav-item">
+          <i data-lucide="moon"></i>
+          <span>โหมด War Room</span>
+        </button>
+        <button type="button" id="btnLogout" class="nav-item nav-danger">
+          <i data-lucide="log-out"></i>
+          <span>ออกจากระบบ</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 5.2 พื้นที่ขวา (Top Header + Main Workspace) -->
+    <div class="app-main-wrap">
+      <header id="appHeader" class="app-header">
+        <div class="header-left">
+          <div class="mobile-brand-mini">
+            <div class="brand-emblem xs">N</div>
+            <span id="headerPageTitle" class="header-title">หน้าแรก</span>
+          </div>
+        </div>
+
+        <div class="header-search">
+          <i data-lucide="search"></i>
+          <input type="search" id="globalSearchInput" placeholder="ค้นหาเอกสาร, ลิงก์ หรือแฟ้มประวัติ..." />
+        </div>
+
+        <div class="header-actions">
+          <button type="button" id="btnSyncAll" class="btn-icon" title="ซิงก์ข้อมูลล่าสุดจาก Google Sheets">
+            <i data-lucide="refresh-cw"></i>
+          </button>
+          <button type="button" id="btnThemeToggle" class="btn-icon" title="สลับโหมดสว่าง / War Room">
+            <i data-lucide="moon"></i>
+          </button>
+          <button type="button" id="btnOpenProfile" class="btn-avatar" title="ตั้งค่าโปรไฟล์และรหัสผ่าน">
+            <span id="headerUserInitial">N</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- พื้นที่เรนเดอร์โมดูลที่กำลังเปิดใช้งาน -->
+      <main id="mainContent" class="main-content" tabindex="-1">
+        <div class="empty-state">กำลังเตรียมข้อมูลระบบ...</div>
+      </main>
+    </div>
+
+    <!-- 5.3 แถบเมนูด้านล่างสำหรับมือถือ (Mobile Bottom Nav - สร้างตามสิทธิ์ RBAC) -->
+    <nav id="bottomNav" class="bottom-nav" aria-label="เมนูมือถือ"></nav>
+  </div>
+
+  <!-- 6. หน้าต่างพรีวิวไฟล์และลิงก์ (Split-Screen / Slide-up Drawer) -->
+  <div id="previewDrawerBackdrop" class="drawer-backdrop hidden">
+    <section id="previewDrawer" class="preview-drawer" aria-label="หน้าต่างแสดงตัวอย่างเอกสาร">
+      <div class="drawer-header">
+        <div class="drawer-title-wrap">
+          <h3 id="previewTitle">ตัวอย่างเอกสาร</h3>
+          <span id="previewMeta" class="text-muted text-xs"></span>
+        </div>
+        <div id="previewToolbar" class="drawer-toolbar"></div>
+        <button type="button" id="btnClosePreview" class="btn-icon-sm" aria-label="ปิดหน้าต่างพรีวิว">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="previewBody" class="drawer-body"></div>
+    </section>
+  </div>
+
+  <!-- 7. กล่อง Modal ส่วนกลาง (สำหรับฟอร์มเพิ่ม/แก้ไขข้อมูล, ตั้งค่าโปรไฟล์, จัดการผู้ใช้) -->
+  <div id="globalModalBackdrop" class="modal-backdrop hidden">
+    <div id="globalModalDialog" class="modal-dialog" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 id="globalModalTitle">หัวข้อ</h3>
+        <button type="button" id="btnCloseModal" class="btn-icon-sm" aria-label="ปิดหน้าต่าง">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="globalModalBody" class="modal-body"></div>
+      <div id="globalModalFooter" class="modal-footer hidden"></div>
+    </div>
+  </div>
+
+  <!-- 8. ตัวซูมรูปภาพเต็มจอ (Image Lightbox สำหรับรูปแฟ้มประวัติ) -->
+  <div id="lightboxOverlay" class="lightbox-overlay hidden">
+    <button type="button" id="btnCloseLightbox" class="lightbox-close" aria-label="ปิดรูปภาพ">
+      <i data-lucide="x"></i>
+    </button>
+    <img id="lightboxImg" src="" alt="ภาพขยาย" />
+    <div id="lightboxCaption" class="lightbox-caption"></div>
+  </div>
+
+  <!-- 9. แจ้งเตือนมุมจอ (Toast) & หน้าจอโหลด (Global Loading) -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <div id="loadingOverlay" class="loading-overlay hidden">
+    <div class="loading-box">
+      <div class="spinner"></div>
+      <span id="loadingText">กำลังประมวลผล...</span>
+    </div>
+  </div>
+
+  <!-- 10. พื้นที่สำหรับสั่งพิมพ์แฟ้มประวัติ A4 (ซ่อนบนหน้าจอ แสดงเฉพาะตอนสั่งพิมพ์) -->
+  <section id="printArea" class="print-only"></section>
+
+  <!-- ==================== Modular JS Scripts (เรียงลำดับตามการพึ่งพากัน) ==================== -->
+  <script src="js/01_config_api.js?v=2.0" onerror="__trackScriptError('js/01_config_api.js')"></script>
+  <script src="js/02_auth_rbac.js?v=2.0" onerror="__trackScriptError('js/02_auth_rbac.js')"></script>
+  <script src="js/03_mod_home.js?v=2.0" onerror="__trackScriptError('js/03_mod_home.js')"></script>
+  <script src="js/04_mod_vault.js?v=2.0" onerror="__trackScriptError('js/04_mod_vault.js')"></script>
+  <script src="js/05_mod_portfolio.js?v=2.0" onerror="__trackScriptError('js/05_mod_portfolio.js')"></script>
+  <script src="js/06_mod_tools.js?v=2.0" onerror="__trackScriptError('js/06_mod_tools.js')"></script>
+  <script src="js/07_mod_pin.js?v=2.0" onerror="__trackScriptError('js/07_mod_pin.js')"></script>
+  <script src="js/08_mod_admin.js?v=2.0" onerror="__trackScriptError('js/08_mod_admin.js')"></script>
+  <script src="js/09_app_init.js?v=2.0" onerror="__trackScriptError('js/09_app_init.js')"></script>
+</body>
+</html>
