@@ -1,7 +1,8 @@
 /**
  * js/09_app_init.js
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * ฉบับสมบูรณ์: รวม NEXUS.UI, Multi-Drive Hub, syncAllData(), ปุ่มกากบาทปิดทุกหน้าต่าง และเชื่อมต่อ Global Search
+ * ฉบับสมบูรณ์: รวม NEXUS.UI, Multi-Drive Hub, Web Portal (ศูนย์รวมระบบ), syncAllData(),
+ * ปุ่มกากบาทปิดทุกหน้าต่าง และเชื่อมต่อ Global Search ครบทุกโมดูล
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -13,6 +14,7 @@ NEXUS.STATE = Object.assign(
     globalSearchQuery: '',
     vaultItems: [],
     portfolioItems: [],
+    portalItems: [],
     usersList: [],
     settings: {}
   },
@@ -398,7 +400,7 @@ NEXUS.APP = {
     // ซิงก์ข้อมูลหลักจาก Google Sheets แบบเบื้องหลัง แล้วรีเฟรชหน้าปัจจุบันเมื่อข้อมูลมาครบ
     await this.preloadData(true);
     const currentTab = NEXUS.STATE.activeTab || 'home';
-    if (['home', 'vault', 'portfolio'].includes(currentTab)) {
+    if (['home', 'vault', 'portfolio', 'portal'].includes(currentTab)) {
       this.renderActiveModule();
     }
   },
@@ -442,6 +444,29 @@ NEXUS.APP = {
         );
       } else {
         NEXUS.STATE.portfolioItems = [];
+      }
+
+      if (NEXUS.RBAC.canAccessApp('portal')) {
+        tasks.push(
+          this._withTimeout(NEXUS.API.call('portal_list'))
+            .then(res => {
+              const items = Array.isArray(res.items) ? res.items : [];
+              NEXUS.STATE.portalItems = items;
+              if (NEXUS.MOD_PORTAL) {
+                NEXUS.MOD_PORTAL._items = items;
+                if (typeof NEXUS.MOD_PORTAL._sortItems === 'function') {
+                  NEXUS.MOD_PORTAL._sortItems();
+                }
+                NEXUS.MOD_PORTAL._loaded = true;
+                NEXUS.MOD_PORTAL._errorMsg = '';
+                const activeU = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
+                NEXUS.MOD_PORTAL._loadedForUserId = activeU ? activeU.userId : '';
+              }
+            })
+            .catch(err => { console.warn('portal_list:', err.message); })
+        );
+      } else {
+        NEXUS.STATE.portalItems = [];
       }
 
       tasks.push(
@@ -560,6 +585,7 @@ NEXUS.APP = {
       home: { obj: NEXUS.MOD_HOME, file: 'js/03_mod_home.js' },
       vault: { obj: NEXUS.MOD_VAULT, file: 'js/04_mod_vault.js' },
       multidrive: { obj: NEXUS.MOD_MULTIDRIVE, file: 'js/10_mod_multidrive.js' },
+      portal: { obj: NEXUS.MOD_PORTAL, file: 'js/11_mod_portal.js' },
       portfolio: { obj: NEXUS.MOD_PORTFOLIO, file: 'js/05_mod_portfolio.js' },
       tools: { obj: NEXUS.MOD_TOOLS, file: 'js/06_mod_tools.js' },
       personal_pin: { obj: NEXUS.MOD_PIN, file: 'js/07_mod_pin.js' },
@@ -618,7 +644,7 @@ NEXUS.APP = {
 
   _getTabFromHash() {
     const raw = String(window.location.hash || '').replace(/^#/, '').split('?')[0].trim().toLowerCase();
-    const valid = ['home', 'vault', 'multidrive', 'portfolio', 'tools', 'personal_pin', 'admin_console'];
+    const valid = ['home', 'vault', 'multidrive', 'portal', 'portfolio', 'tools', 'personal_pin', 'admin_console'];
     return valid.includes(raw) ? raw : 'home';
   },
 
@@ -825,6 +851,14 @@ NEXUS.APP = {
     const q = String(query || '').trim();
     const ql = q.toLowerCase();
 
+    const portalMatches = NEXUS.RBAC.canAccessApp('portal')
+      ? (NEXUS.STATE.portalItems || []).filter(it => {
+          if (!ql) return false;
+          const hay = [it.title, it.desc, it.category, it.url].join(' ').toLowerCase();
+          return hay.includes(ql);
+        }).slice(0, 8)
+      : [];
+
     const vaultMatches = NEXUS.RBAC.canAccessApp('vault')
       ? (NEXUS.STATE.vaultItems || []).filter(it => {
           if (!NEXUS.RBAC.canAccessScope(it.scope)) return false;
@@ -844,14 +878,36 @@ NEXUS.APP = {
 
     const bodyHtml = `
       <div class="input-group-inline" style="margin-bottom:14px;">
-        <input type="search" id="gsModalInput" class="form-control" value="${esc(q)}" placeholder="พิมพ์คำค้นหาเอกสาร, ผลงาน หรือคำสั่ง..." autofocus />
+        <input type="search" id="gsModalInput" class="form-control" value="${esc(q)}" placeholder="พิมพ์คำค้นหาเว็บไซต์/ระบบ, เอกสาร หรือแฟ้มประวัติ..." autofocus />
         <button type="button" id="btnGsRun" class="btn btn-primary btn-sm">ค้นหา</button>
       </div>
 
       ${!q ? `
-        <p class="text-sm text-muted" style="text-align:center;padding:18px 0;">พิมพ์คำค้นหาแล้วกด Enter เพื่อค้นหาข้ามคลังเอกสารและแฟ้มประวัติ</p>
+        <p class="text-sm text-muted" style="text-align:center;padding:18px 0;">พิมพ์คำค้นหาแล้วกด Enter เพื่อค้นหาข้ามศูนย์รวมระบบ คลังเอกสาร และแฟ้มประวัติ</p>
       ` : `
-        <div style="display:flex;flex-direction:column;gap:14px;max-height:55vh;overflow-y:auto;">
+        <div style="display:flex;flex-direction:column;gap:14px;max-height:56vh;overflow-y:auto;">
+          <div>
+            <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">ศูนย์รวมระบบงาน (${portalMatches.length} รายการ)</div>
+            ${portalMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบเว็บไซต์/ระบบที่ตรงกัน</p>` : `
+              <div class="checklist-list" style="margin-top:0;">
+                ${portalMatches.map(pt => `
+                  <div class="checklist-item card-interactive" data-gs-portal="${esc(pt.id)}">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                      <span style="width:28px;height:28px;border-radius:8px;background:${esc(pt.color || '#0f2544')};color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+                        <i data-lucide="${esc(pt.icon || 'globe')}" style="width:15px;height:15px;"></i>
+                      </span>
+                      <div style="min-width:0;">
+                        <div style="font-weight:600;font-size:0.9rem;">${esc(pt.title)}</div>
+                        <div class="text-xs text-muted">${esc(pt.category || 'Web Portal')}</div>
+                      </div>
+                    </div>
+                    <span class="badge badge-info">${pt.openMode === 'iframe' ? 'เปิดในแอป' : 'แท็บใหม่'}</span>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+
           <div>
             <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">คลังเอกสาร (${vaultMatches.length} รายการ)</div>
             ${vaultMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบรายการในคลังเอกสาร</p>` : `
@@ -912,6 +968,21 @@ NEXUS.APP = {
       });
     }
 
+    document.querySelectorAll('#globalModalBody [data-gs-portal]').forEach(row => {
+      row.addEventListener('click', () => {
+        const id = row.getAttribute('data-gs-portal');
+        const item = (NEXUS.STATE.portalItems || []).find(x => x.id === id);
+        NEXUS.UI.closeModal();
+        if (item) {
+          if (NEXUS.MOD_PORTAL && typeof NEXUS.MOD_PORTAL.openPortalItem === 'function') {
+            NEXUS.MOD_PORTAL.openPortalItem(item);
+          } else if (item.url) {
+            window.open(item.url, '_blank', 'noopener,noreferrer');
+          }
+        }
+      });
+    });
+
     document.querySelectorAll('#globalModalBody [data-gs-vault]').forEach(row => {
       row.addEventListener('click', () => {
         const id = row.getAttribute('data-gs-vault');
@@ -962,7 +1033,8 @@ NEXUS.APP = {
       { key: 'MOD_TOOLS', file: 'js/06_mod_tools.js' },
       { key: 'MOD_PIN', file: 'js/07_mod_pin.js' },
       { key: 'MOD_ADMIN', file: 'js/08_mod_admin.js' },
-      { key: 'MOD_MULTIDRIVE', file: 'js/10_mod_multidrive.js' }
+      { key: 'MOD_MULTIDRIVE', file: 'js/10_mod_multidrive.js' },
+      { key: 'MOD_PORTAL', file: 'js/11_mod_portal.js' }
     ];
 
     checks.forEach(c => {
