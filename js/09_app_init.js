@@ -1,7 +1,7 @@
 /**
  * js/09_app_init.js
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * ฉบับแก้ไขสมบูรณ์: คืนค่า NEXUS.UI ครบทุกฟังก์ชัน + รองรับ Multi-Drive Hub (js/10_mod_multidrive.js)
+ * ฉบับแก้ไขสมบูรณ์: ผูกปุ่มกากบาทปิดทุกหน้าต่าง (Modal / Preview Drawer / Lightbox) + รองรับ Multi-Drive Hub
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -208,7 +208,7 @@ NEXUS.UI = Object.assign(
           <div id="globalModalDialog" class="modal-dialog">
             <div class="modal-header">
               <h3 id="globalModalTitle"></h3>
-              <button type="button" class="btn-icon-sm" onclick="NEXUS.UI.closeModal()"><i data-lucide="x"></i></button>
+              <button type="button" class="btn-icon-sm modal-close" onclick="NEXUS.UI.closeModal()"><i data-lucide="x"></i></button>
             </div>
             <div id="globalModalBody" class="modal-body"></div>
             <div id="globalModalFooter" class="modal-footer"></div>
@@ -253,7 +253,10 @@ NEXUS.UI = Object.assign(
 
     closeModal() {
       const backdrop = document.getElementById('globalModalBackdrop');
-      if (backdrop) backdrop.classList.add('hidden');
+      if (backdrop) {
+        backdrop.classList.add('hidden');
+        backdrop.classList.remove('open', 'show', 'active');
+      }
     },
 
     openPreview(title, subtitle, bodyHtml, toolbarHtml = '') {
@@ -270,7 +273,7 @@ NEXUS.UI = Object.assign(
                 <h3 id="previewDrawerTitle" style="font-size:1.05rem;"></h3>
                 <div id="previewDrawerSubtitle" class="text-xs text-muted"></div>
               </div>
-              <button type="button" class="btn-icon-sm" onclick="NEXUS.UI.closePreview()"><i data-lucide="x"></i></button>
+              <button type="button" class="btn-icon-sm preview-close" onclick="NEXUS.UI.closePreview()"><i data-lucide="x"></i></button>
             </div>
             <div id="previewDrawerToolbar" style="padding:10px 20px;border-bottom:1px solid var(--border-color,#e2e8f0);display:flex;gap:8px;flex-wrap:wrap;"></div>
             <div id="previewDrawerBody" style="padding:18px 20px;flex:1;overflow-y:auto;"></div>
@@ -318,7 +321,10 @@ NEXUS.UI = Object.assign(
 
     closePreview() {
       const backdrop = document.getElementById('previewDrawerBackdrop');
-      if (backdrop) backdrop.classList.add('hidden');
+      if (backdrop) {
+        backdrop.classList.add('hidden');
+        backdrop.classList.remove('open', 'show', 'active');
+      }
     },
 
     openLightbox(imgUrl, caption = '') {
@@ -353,7 +359,10 @@ NEXUS.UI = Object.assign(
 
     closeLightbox() {
       const lb = document.getElementById('lightboxBackdrop') || document.getElementById('lightboxOverlay');
-      if (lb) lb.classList.add('hidden');
+      if (lb) {
+        lb.classList.add('hidden');
+        lb.classList.remove('open', 'show', 'active');
+      }
     }
   },
   NEXUS.UI || {}
@@ -389,12 +398,10 @@ NEXUS.APP = {
     NEXUS.RBAC.renderUserIdentity();
     NEXUS.RBAC.renderNavigation();
 
-    // เปิดหน้าจอทันที ไม่รอค้างที่ข้อความกำลังเตรียมข้อมูล
     const startTab = this._getTabFromHash();
     const targetTab = NEXUS.RBAC.canAccessApp(startTab) ? startTab : 'home';
     this.navigate(targetTab, { forceRender: true });
 
-    // ซิงก์ข้อมูลหลักจาก Google Sheets แบบเบื้องหลัง แล้วรีเฟรชหน้าปัจจุบันเมื่อข้อมูลมาครบ
     await this.preloadData(true);
     const currentTab = NEXUS.STATE.activeTab || 'home';
     if (['home', 'vault', 'portfolio'].includes(currentTab)) {
@@ -649,8 +656,10 @@ NEXUS.APP = {
   /* -------------------- Global Controls & Global Search -------------------- */
 
   _bindGlobalControls() {
-    const btnTheme = document.getElementById('btnThemeToggle');
-    if (btnTheme) btnTheme.addEventListener('click', () => this.toggleTheme());
+    const themeBtns = document.querySelectorAll('#btnThemeToggle, #btnSidebarTheme, #btnThemeToggleSidebar');
+    themeBtns.forEach(btn => {
+      btn.addEventListener('click', () => this.toggleTheme());
+    });
 
     const btnSync = document.getElementById('btnGlobalRefresh') || document.getElementById('btnSyncAll');
     if (btnSync) {
@@ -704,25 +713,68 @@ NEXUS.APP = {
     });
   },
 
+  /**
+   * ตรวจว่าปุ่มที่คลิกเป็นปุ่มกากบาท (X) สำหรับปิดหน้าต่างหรือไม่
+   */
+  _isCloseIconButton(btn) {
+    if (!btn) return false;
+    if (btn.matches('.modal-close, .drawer-close, .preview-close, .lightbox-close, .btn-close, [data-close], [data-dismiss]')) {
+      return true;
+    }
+    if (btn.querySelector('[data-lucide="x"], .lucide-x')) return true;
+    const text = (btn.getAttribute('aria-label') || btn.getAttribute('title') || btn.textContent || '').trim().toLowerCase();
+    return text === '×' || text === '✕' || text === 'x' || text === 'ปิด' || text === 'close';
+  },
+
+  /**
+   * ผูก Event ปิดหน้าต่างทั้งการคลิกพื้นที่ด้านนอก และปุ่มกากบาท (X) ของ Modal / Preview Drawer / Lightbox
+   */
   _bindModalAndDrawerDismiss() {
     const modalBackdrop = document.getElementById('globalModalBackdrop');
     if (modalBackdrop) {
       modalBackdrop.addEventListener('click', e => {
-        if (e.target === modalBackdrop) NEXUS.UI.closeModal();
+        if (e.target === modalBackdrop) {
+          NEXUS.UI.closeModal();
+          return;
+        }
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const isExplicitClose = btn.matches('#btnCloseModal, #closeModalBtn, #modalCloseBtn, #globalModalClose, #btnModalClose, [data-close-modal]');
+        const isHeaderClose = Boolean(btn.closest('.modal-header, .modal-head')) && this._isCloseIconButton(btn);
+        if (isExplicitClose || isHeaderClose || btn.matches('.modal-close, .btn-close')) {
+          NEXUS.UI.closeModal();
+        }
       });
     }
 
     const previewBackdrop = document.getElementById('previewDrawerBackdrop');
     if (previewBackdrop) {
       previewBackdrop.addEventListener('click', e => {
-        if (e.target === previewBackdrop) NEXUS.UI.closePreview();
+        if (e.target === previewBackdrop) {
+          NEXUS.UI.closePreview();
+          return;
+        }
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const isExplicitClose = btn.matches('#btnClosePreview, #closePreviewBtn, #previewCloseBtn, #previewDrawerClose, #btnPreviewClose, [data-close-preview]');
+        const isHeaderClose = Boolean(btn.closest('.preview-header, .preview-head, .drawer-header, .drawer-head')) && this._isCloseIconButton(btn);
+        if (isExplicitClose || isHeaderClose || btn.matches('.drawer-close, .preview-close, .btn-close')) {
+          NEXUS.UI.closePreview();
+        }
       });
     }
 
     const lightboxBackdrop = document.getElementById('lightboxBackdrop') || document.getElementById('lightboxOverlay');
     if (lightboxBackdrop) {
       lightboxBackdrop.addEventListener('click', e => {
-        if (e.target === lightboxBackdrop) NEXUS.UI.closeLightbox();
+        if (e.target === lightboxBackdrop) {
+          NEXUS.UI.closeLightbox();
+          return;
+        }
+        const btn = e.target.closest('button');
+        if (btn && (btn.matches('#btnCloseLightbox, #closeLightboxBtn, #lightboxCloseBtn, #lightboxClose, #btnLightboxClose') || this._isCloseIconButton(btn))) {
+          NEXUS.UI.closeLightbox();
+        }
       });
     }
   },
