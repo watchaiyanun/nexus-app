@@ -1,0 +1,600 @@
+/**
+ * js/02_auth_rbac.js
+ * ระบบยืนยันตัวตน (Auth), ตรวจสิทธิ์ 3 ชั้น (RBAC), แก้ไขโปรไฟล์ และโหมดจำลองมุมมองผู้ใช้ (Impersonation)
+ */
+window.NEXUS = window.NEXUS || {};
+
+/* ==================== 1. RBAC: ทะเบียนแอปและฟังก์ชันตรวจสิทธิ์ 3 ชั้น ==================== */
+NEXUS.RBAC = {
+  // ทะเบียนโมดูลหลักทั้ง 6 แอป (ตรงกับ Key สิทธิ์ใน Google Sheets)
+  APP_CATALOG: [
+    {
+      key: 'home',
+      label: 'หน้าแรก',
+      shortLabel: 'หน้าแรก',
+      icon: 'layout-grid',
+      gradient: 'linear-gradient(135deg, #0f2544 0%, #1f4878 100%)',
+      desc: 'ศูนย์รวมแอปและภาพรวมข้อมูล',
+      alwaysVisible: true
+    },
+    {
+      key: 'vault',
+      label: 'คลังเอกสาร',
+      shortLabel: 'คลังเอกสาร',
+      icon: 'folder-kanban',
+      gradient: 'linear-gradient(135deg, #1d4ed8 0%, #0f2544 100%)',
+      desc: 'เก็บไฟล์-ลิงก์ พร้อมพรีวิวในแอป'
+    },
+    {
+      key: 'portfolio',
+      label: 'แฟ้มประวัติ',
+      shortLabel: 'แฟ้มประวัติ',
+      icon: 'award',
+      gradient: 'linear-gradient(135deg, #b45309 0%, #d4af37 100%)',
+      desc: 'บันทึกผลงาน รูปภาพ และพิมพ์ A4'
+    },
+    {
+      key: 'tools',
+      label: 'เครื่องมือด่วน',
+      shortLabel: 'เครื่องมือ',
+      icon: 'wrench',
+      gradient: 'linear-gradient(135deg, #0f766e 0%, #115e59 100%)',
+      desc: 'เลขไทย Smart Paste QR และ Checklist'
+    },
+    {
+      key: 'personal_pin',
+      label: 'คลังลับ PIN',
+      shortLabel: 'คลังลับ',
+      icon: 'lock-keyhole',
+      gradient: 'linear-gradient(135deg, #7f1d1d 0%, #450a0a 100%)',
+      desc: 'เอกสารสำคัญส่วนตัวล็อกด้วย PIN'
+    },
+    {
+      key: 'admin_console',
+      label: 'ศูนย์แอดมิน',
+      shortLabel: 'แอดมิน',
+      icon: 'shield-check',
+      gradient: 'linear-gradient(135deg, #334155 0%, #0f172a 100%)',
+      desc: 'คุมสิทธิ์ผู้ใช้ 3 ชั้น และ Audit Log'
+    }
+  ],
+
+  ROLE_LABELS: {
+    admin: 'ผู้ดูแลระบบ (Admin)',
+    staff: 'เจ้าหน้าที่ปฏิบัติการ',
+    executive: 'ผู้บังคับบัญชา (Read-Only)',
+    temp_assistant: 'ผู้ช่วยชั่วคราว'
+  },
+
+  SCOPE_LABELS: {
+    all: 'ทุกขอบเขตข้อมูล (All)',
+    work_public_participation: 'งานกลุ่มงานการมีส่วนร่วมฯ',
+    work_ita: 'งานประเมิน ITA / คู่มือ',
+    work_orders: 'หนังสือสั่งการและระเบียบ'
+  },
+
+  getRoleLabel(preset) {
+    return this.ROLE_LABELS[preset] || preset || 'ผู้ใช้งาน';
+  },
+
+  getScopeLabel(scope) {
+    return this.SCOPE_LABELS[scope] || scope || 'ทั่วไป';
+  },
+
+  getAppMeta(appKey) {
+    return this.APP_CATALOG.find(a => a.key === appKey) || this.APP_CATALOG[0];
+  },
+
+  /**
+   * ชั้นที่ 1: ตรวจสิทธิ์เข้าถึงตัวแอป (App Visibility)
+   */
+  canAccessApp(appKey) {
+    if (appKey === 'home') return true;
+    const user = NEXUS.AUTH.getActiveUser();
+    if (!user || !user.permissions) return false;
+    const perm = user.permissions[appKey];
+    return Boolean(perm && perm.enabled);
+  },
+
+  /**
+   * ชั้นที่ 2: ตรวจสิทธิ์ระดับฟังก์ชัน/ปุ่มคำสั่งภายในแอป (Action Permission)
+   */
+  can(appKey, action) {
+    if (!this.canAccessApp(appKey)) return false;
+    const user = NEXUS.AUTH.getActiveUser();
+    const perm = user && user.permissions ? user.permissions[appKey] : null;
+    if (!perm) return false;
+    if (!action) return true;
+    return Array.isArray(perm.actions) && perm.actions.includes(action);
+  },
+
+  /**
+   * ชั้นที่ 3: ตรวจสิทธิ์ขอบเขตข้อมูลในคลังเอกสาร (Data Scope)
+   */
+  getAllowedScopes() {
+    const user = NEXUS.AUTH.getActiveUser();
+    const vaultPerm = user && user.permissions ? user.permissions.vault : null;
+    if (!vaultPerm || !vaultPerm.enabled || !Array.isArray(vaultPerm.scopes)) {
+      return [];
+    }
+    return vaultPerm.scopes;
+  },
+
+  canAccessScope(scope) {
+    const scopes = this.getAllowedScopes();
+    if (scopes.includes('all')) return true;
+    return scopes.includes(scope);
+  },
+
+  /**
+   * คืนค่ารายชื่อแอปทั้งหมดที่ผู้ใช้ปัจจุบันมีสิทธิ์มองเห็น
+   */
+  getVisibleApps() {
+    return this.APP_CATALOG.filter(app => app.alwaysVisible || this.canAccessApp(app.key));
+  },
+
+  /**
+   * วาดแถบเมนู Desktop Sidebar และ Mobile Bottom Nav ใหม่ตามสิทธิ์ของผู้ใช้ที่ใช้งานอยู่
+   */
+  renderNavigation() {
+    const visibleApps = this.getVisibleApps();
+    const activeTab = NEXUS.STATE.activeTab || 'home';
+
+    const sidebarNav = document.getElementById('sidebarNav');
+    if (sidebarNav) {
+      sidebarNav.innerHTML = visibleApps.map(app => {
+        const isActive = app.key === activeTab ? ' active' : '';
+        return `
+          <button type="button" class="nav-item${isActive}" data-nav-tab="${app.key}" title="${app.label}">
+            <i data-lucide="${app.icon}"></i>
+            <span>${app.label}</span>
+          </button>
+        `;
+      }).join('');
+
+      sidebarNav.querySelectorAll('[data-nav-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tab = btn.getAttribute('data-nav-tab');
+          if (NEXUS.APP && typeof NEXUS.APP.navigate === 'function') {
+            NEXUS.APP.navigate(tab);
+          }
+        });
+      });
+    }
+
+    const bottomNav = document.getElementById('bottomNav');
+    if (bottomNav) {
+      bottomNav.innerHTML = visibleApps.map(app => {
+        const isActive = app.key === activeTab ? ' active' : '';
+        return `
+          <button type="button" class="bottom-nav-item${isActive}" data-nav-tab="${app.key}">
+            <i data-lucide="${app.icon}"></i>
+            <span>${app.shortLabel}</span>
+          </button>
+        `;
+      }).join('');
+
+      bottomNav.querySelectorAll('[data-nav-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tab = btn.getAttribute('data-nav-tab');
+          if (NEXUS.APP && typeof NEXUS.APP.navigate === 'function') {
+            NEXUS.APP.navigate(tab);
+          }
+        });
+      });
+    }
+
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  /**
+   * อัปเดตชื่อ ตำแหน่ง และตัวอักษรย่อบนการ์ดโปรไฟล์ Sidebar และ Header
+   */
+  renderUserIdentity() {
+    const user = NEXUS.AUTH.getActiveUser();
+    const name = user ? (user.displayName || user.username || 'ผู้ใช้งาน') : '-';
+    const pos = user ? (user.position || this.getRoleLabel(user.rolePreset)) : '-';
+    const initial = this._extractInitial(name);
+
+    const elSidebarName = document.getElementById('sidebarUserName');
+    const elSidebarPos = document.getElementById('sidebarUserPos');
+    const elSidebarAvatar = document.getElementById('sidebarUserAvatar');
+    const elHeaderInitial = document.getElementById('headerUserInitial');
+
+    if (elSidebarName) elSidebarName.textContent = name;
+    if (elSidebarPos) elSidebarPos.textContent = pos;
+    if (elSidebarAvatar) elSidebarAvatar.textContent = initial;
+    if (elHeaderInitial) elHeaderInitial.textContent = initial;
+  },
+
+  _extractInitial(name) {
+    const clean = String(name || '')
+      .replace(/^(ว่าที่\s*)?(พล\.ต\.อ\.|พล\.ต\.ท\.|พล\.ต\.ต\.|พ\.ต\.อ\.|พ\.ต\.ท\.|พ\.ต\.ต\.|ร\.ต\.อ\.|ร\.ต\.ท\.|ร\.ต\.ต\.|ด\.ต\.|จ\.ส\.ต\.|ส\.ต\.อ\.|ส\.ต\.ท\.|ส\.ต\.ต\.|นาย|นางสาว|นาง)(หญิง)?\s*/i, '')
+      .trim();
+    const firstChar = (clean || String(name || 'N').trim()).charAt(0);
+    return firstChar ? firstChar.toUpperCase() : 'N';
+  }
+};
+
+/* ==================== 2. AUTH: ล็อกอิน, เซสชัน, จำลองมุมมอง และโปรไฟล์ ==================== */
+NEXUS.AUTH = {
+  _bound: false,
+
+  /**
+   * ผูก Event ปุ่มล็อกอิน ออกจากระบบ โหมดจำลองมุมมอง และปุ่มเปิดโปรไฟล์
+   */
+  init() {
+    if (this._bound) return;
+    this._bound = true;
+
+    const loginForm = document.getElementById('loginForm');
+    if (loginForm) {
+      loginForm.addEventListener('submit', (e) => this._handleLoginSubmit(e));
+    }
+
+    const btnLogout = document.getElementById('btnLogout');
+    const btnLockedLogout = document.getElementById('btnLockedLogout');
+    if (btnLogout) btnLogout.addEventListener('click', () => this.logout());
+    if (btnLockedLogout) btnLockedLogout.addEventListener('click', () => this.logout());
+
+    const btnExitImp = document.getElementById('btnExitImpersonate');
+    const btnLockedExit = document.getElementById('btnLockedExitPreview');
+    if (btnExitImp) btnExitImp.addEventListener('click', () => this.stopImpersonate());
+    if (btnLockedExit) btnLockedExit.addEventListener('click', () => this.stopImpersonate());
+
+    const sidebarUserCard = document.getElementById('sidebarUserCard');
+    const btnOpenProfile = document.getElementById('btnOpenProfile');
+    if (sidebarUserCard) sidebarUserCard.addEventListener('click', () => this.openProfileModal());
+    if (btnOpenProfile) btnOpenProfile.addEventListener('click', () => this.openProfileModal());
+  },
+
+  /**
+   * คืนค่าผู้ใช้ที่มีผลต่อหน้าจอตอนนี้ (หากแอดมินกำลังจำลองมุมมอง จะคืนค่าคนนั้นแทน)
+   */
+  getActiveUser() {
+    return NEXUS.STATE.impersonatedUser || NEXUS.STATE.currentUser;
+  },
+
+  getRealUser() {
+    return NEXUS.STATE.currentUser;
+  },
+
+  isImpersonating() {
+    return Boolean(NEXUS.STATE.impersonatedUser);
+  },
+
+  /**
+   * ตรวจสอบการเชื่อมต่อกับ Google Apps Script Web App (GET)
+   */
+  async checkApiHealth() {
+    const badge = document.getElementById('apiHealthBadge');
+    if (!badge) return;
+    badge.className = 'status-pill';
+    badge.textContent = 'กำลังตรวจสอบการเชื่อมต่อหลังบ้าน...';
+
+    try {
+      const res = await fetch(NEXUS.CONFIG.GAS_API_URL, { method: 'GET', redirect: 'follow' });
+      const data = await res.json();
+      if (data && data.ok) {
+        badge.className = 'status-pill online';
+        badge.textContent = '● เชื่อมต่อหลังบ้าน Google Sheets พร้อมใช้งาน';
+      } else {
+        throw new Error('ตอบกลับผิดรูปแบบ');
+      }
+    } catch (err) {
+      badge.className = 'status-pill offline';
+      badge.textContent = '● เชื่อมต่อหลังบ้านไม่ได้ (ตรวจ GAS_API_URL)';
+    }
+  },
+
+  /**
+   * ตรวจสอบ Token เดิมในเบราว์เซอร์เมื่อเปิดเว็บ
+   */
+  async checkSession() {
+    const token = NEXUS.API.getToken();
+    if (!token) {
+      this.showLoginModal();
+      return false;
+    }
+
+    try {
+      const res = await NEXUS.API.call('auth_me');
+      NEXUS.STATE.currentUser = res.user;
+      NEXUS.STATE.impersonatedUser = null;
+      this.hideLoginModal();
+      return true;
+    } catch (err) {
+      NEXUS.API.setToken('');
+      this.showLoginModal(err.message);
+      return false;
+    }
+  },
+
+  async _handleLoginSubmit(e) {
+    e.preventDefault();
+    const userInput = document.getElementById('loginUsername');
+    const passInput = document.getElementById('loginPassword');
+    const errBox = document.getElementById('loginErrorMsg');
+    const submitBtn = document.getElementById('btnLoginSubmit');
+
+    const username = (userInput ? userInput.value : '').trim();
+    const password = passInput ? passInput.value : '';
+
+    if (errBox) {
+      errBox.textContent = '';
+      errBox.classList.add('hidden');
+    }
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<i data-lucide="loader-2"></i> กำลังตรวจสอบสิทธิ์...';
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    try {
+      const res = await NEXUS.API.call('auth_login', { username, password });
+      NEXUS.API.setToken(res.token);
+      NEXUS.STATE.currentUser = res.user;
+      NEXUS.STATE.impersonatedUser = null;
+
+      if (passInput) passInput.value = '';
+      this.hideLoginModal();
+
+      if (NEXUS.APP && typeof NEXUS.APP.onLoginSuccess === 'function') {
+        await NEXUS.APP.onLoginSuccess();
+      }
+    } catch (err) {
+      if (errBox) {
+        errBox.textContent = err.message || 'ไม่สามารถเข้าสู่ระบบได้';
+        errBox.classList.remove('hidden');
+      }
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i data-lucide="shield-check"></i> เข้าสู่ระบบ NEXUS';
+        if (window.lucide) window.lucide.createIcons();
+      }
+    }
+  },
+
+  showLoginModal(errorText) {
+    const loginOverlay = document.getElementById('loginOverlay');
+    const lockedOverlay = document.getElementById('lockedOverlay');
+    const appShell = document.getElementById('appShell');
+    const impBanner = document.getElementById('impersonateBanner');
+    const errBox = document.getElementById('loginErrorMsg');
+
+    if (appShell) appShell.classList.add('hidden');
+    if (lockedOverlay) lockedOverlay.classList.add('hidden');
+    if (impBanner) impBanner.classList.add('hidden');
+    if (loginOverlay) loginOverlay.classList.remove('hidden');
+
+    if (errBox) {
+      if (errorText) {
+        errBox.textContent = errorText;
+        errBox.classList.remove('hidden');
+      } else {
+        errBox.textContent = '';
+        errBox.classList.add('hidden');
+      }
+    }
+
+    this.checkApiHealth();
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  hideLoginModal() {
+    const loginOverlay = document.getElementById('loginOverlay');
+    const lockedOverlay = document.getElementById('lockedOverlay');
+    const appShell = document.getElementById('appShell');
+
+    if (loginOverlay) loginOverlay.classList.add('hidden');
+    if (lockedOverlay) lockedOverlay.classList.add('hidden');
+    if (appShell) appShell.classList.remove('hidden');
+  },
+
+  logout() {
+    NEXUS.API.setToken('');
+    NEXUS.STATE.currentUser = null;
+    NEXUS.STATE.impersonatedUser = null;
+    NEXUS.STATE.vaultItems = [];
+    NEXUS.STATE.portfolioItems = [];
+    NEXUS.STATE.usersList = [];
+    if (NEXUS.MOD_PIN && typeof NEXUS.MOD_PIN.lock === 'function') {
+      NEXUS.MOD_PIN.lock();
+    }
+    this.showLoginModal();
+    if (NEXUS.UI && NEXUS.UI.toast) {
+      NEXUS.UI.toast('ออกจากระบบเรียบร้อยแล้ว', 'info');
+    }
+  },
+
+  /* -------------------- โหมดจำลองมุมมองผู้ใช้ (Preview as User) -------------------- */
+
+  /**
+   * เริ่มจำลองมุมมองของผู้ใช้เป้าหมาย (ใช้ได้เฉพาะแอดมิน)
+   */
+  startImpersonate(targetUser) {
+    if (!targetUser) return;
+    NEXUS.STATE.impersonatedUser = JSON.parse(JSON.stringify(targetUser));
+
+    // แสดงแถบสีเลือดหมู-ทองด้านบนสุด
+    const banner = document.getElementById('impersonateBanner');
+    const elName = document.getElementById('impersonateTargetName');
+    const elRole = document.getElementById('impersonateTargetRole');
+    if (elName) elName.textContent = targetUser.displayName || targetUser.username;
+    if (elRole) elRole.textContent = NEXUS.RBAC.getRoleLabel(targetUser.rolePreset);
+    if (banner) banner.classList.remove('hidden');
+
+    // ตรวจเงื่อนไขบัญชีถูกระงับหรือหมดอายุ เพื่อจำลองหน้าจอล็อกเหมือนจริง
+    const lockReason = this._getAccountLockReason(targetUser);
+    if (lockReason) {
+      this._showLockedScreen(lockReason, true);
+      return;
+    }
+
+    this.hideLoginModal();
+    NEXUS.RBAC.renderUserIdentity();
+    NEXUS.RBAC.renderNavigation();
+
+    // นำทางไปหน้าแรกเพื่อให้เห็น App Launcher ที่เปลี่ยนไปตามสิทธิ์ทันที
+    if (NEXUS.APP && typeof NEXUS.APP.navigate === 'function') {
+      NEXUS.APP.navigate('home');
+    }
+    if (NEXUS.UI && NEXUS.UI.toast) {
+      NEXUS.UI.toast('สลับเป็นมุมมองของ ' + (targetUser.displayName || targetUser.username), 'info');
+    }
+  },
+
+  stopImpersonate() {
+    NEXUS.STATE.impersonatedUser = null;
+
+    const banner = document.getElementById('impersonateBanner');
+    if (banner) banner.classList.add('hidden');
+
+    this.hideLoginModal();
+    NEXUS.RBAC.renderUserIdentity();
+    NEXUS.RBAC.renderNavigation();
+
+    const targetTab = NEXUS.RBAC.canAccessApp('admin_console') ? 'admin_console' : 'home';
+    if (NEXUS.APP && typeof NEXUS.APP.navigate === 'function') {
+      NEXUS.APP.navigate(targetTab);
+    }
+    if (NEXUS.UI && NEXUS.UI.toast) {
+      NEXUS.UI.toast('กลับสู่มุมมองผู้ดูแลระบบแล้ว', 'success');
+    }
+  },
+
+  _getAccountLockReason(user) {
+    if (user.active === false || String(user.active).toLowerCase() === 'false') {
+      return 'บัญชี "' + (user.displayName || user.username) + '" ถูกระงับการใช้งานชั่วคราวโดยผู้ดูแลระบบ';
+    }
+    if (user.expiresAt) {
+      const exp = new Date(user.expiresAt);
+      if (!isNaN(exp.getTime()) && exp < new Date()) {
+        return 'สิทธิ์การใช้งานของบัญชีนี้หมดอายุแล้วตั้งแต่ ' + user.expiresAt;
+      }
+    }
+    return '';
+  },
+
+  _showLockedScreen(reasonText, isPreviewMode) {
+    const appShell = document.getElementById('appShell');
+    const lockedOverlay = document.getElementById('lockedOverlay');
+    const elReason = document.getElementById('lockedReason');
+    const btnExitPreview = document.getElementById('btnLockedExitPreview');
+
+    if (appShell) appShell.classList.add('hidden');
+    if (elReason) elReason.textContent = reasonText;
+    if (btnExitPreview) {
+      btnExitPreview.classList.toggle('hidden', !isPreviewMode);
+    }
+    if (lockedOverlay) lockedOverlay.classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons();
+  },
+
+  /* -------------------- หน้าต่างแก้ไขโปรไฟล์และเปลี่ยนรหัสผ่าน -------------------- */
+
+  openProfileModal() {
+    if (this.isImpersonating()) {
+      if (NEXUS.UI && NEXUS.UI.toast) {
+        NEXUS.UI.toast('กรุณาออกจากโหมดจำลองมุมมองก่อนแก้ไขข้อมูลโปรไฟล์', 'error');
+      }
+      return;
+    }
+
+    const user = this.getRealUser();
+    if (!user || !NEXUS.UI || !NEXUS.UI.openModal) return;
+
+    const bodyHtml = `
+      <form id="profileUpdateForm" class="auth-form">
+        <div class="form-group">
+          <label>ชื่อผู้ใช้งาน (Username)</label>
+          <input type="text" value="${this._esc(user.username)}" disabled />
+          <span class="form-hint">บทบาทปัจจุบัน: ${this._esc(NEXUS.RBAC.getRoleLabel(user.rolePreset))}</span>
+        </div>
+
+        <div class="form-group">
+          <label for="profDisplayName">ยศ - ชื่อ - สกุล ที่แสดงบนหน้าแอป</label>
+          <input type="text" id="profDisplayName" value="${this._esc(user.displayName)}" required />
+        </div>
+
+        <div class="form-group">
+          <label for="profPosition">ตำแหน่ง / สังกัด</label>
+          <input type="text" id="profPosition" value="${this._esc(user.position || '')}" placeholder="เช่น กลุ่มงานการมีส่วนร่วมของประชาชน กผอ. สยศ.ตร." />
+        </div>
+
+        <hr style="border:none;border-top:1px dashed var(--border-color);margin:4px 0;" />
+        <p class="text-xs text-muted">เปลี่ยนรหัสผ่าน (เว้นว่างไว้หากไม่ต้องการเปลี่ยน)</p>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="profOldPass">รหัสผ่านเดิม</label>
+            <input type="password" id="profOldPass" placeholder="กรอกเมื่อต้องการเปลี่ยนรหัส" autocomplete="current-password" />
+          </div>
+          <div class="form-group">
+            <label for="profNewPass">รหัสผ่านใหม่ (4 ตัวขึ้นไป)</label>
+            <input type="password" id="profNewPass" placeholder="รหัสผ่านใหม่" autocomplete="new-password" />
+          </div>
+        </div>
+      </form>
+    `;
+
+    const footerHtml = `
+      <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ยกเลิก</button>
+      <button type="button" id="btnSaveProfile" class="btn btn-primary">
+        <i data-lucide="save"></i> บันทึกการเปลี่ยนแปลง
+      </button>
+    `;
+
+    NEXUS.UI.openModal('ตั้งค่าโปรไฟล์และรหัสผ่าน', bodyHtml, footerHtml);
+
+    const btnSave = document.getElementById('btnSaveProfile');
+    if (btnSave) {
+      btnSave.addEventListener('click', async () => {
+        const displayName = (document.getElementById('profDisplayName').value || '').trim();
+        const position = (document.getElementById('profPosition').value || '').trim();
+        const oldPassword = document.getElementById('profOldPass').value || '';
+        const newPassword = document.getElementById('profNewPass').value || '';
+
+        if (!displayName) {
+          NEXUS.UI.toast('กรุณาระบุชื่อที่แสดง', 'error');
+          return;
+        }
+        if (newPassword && !oldPassword) {
+          NEXUS.UI.toast('กรุณากรอกรหัสผ่านเดิมเพื่อยืนยันการเปลี่ยนรหัสผ่าน', 'error');
+          return;
+        }
+
+        try {
+          NEXUS.UI.showLoading('กำลังบันทึกข้อมูลโปรไฟล์...');
+          const res = await NEXUS.API.call('personal_profile_update', {
+            displayName,
+            position,
+            oldPassword,
+            newPassword
+          });
+          NEXUS.STATE.currentUser = res.user;
+          NEXUS.RBAC.renderUserIdentity();
+          if (NEXUS.STATE.activeTab === 'home' && NEXUS.MOD_HOME) {
+            NEXUS.MOD_HOME.render();
+          }
+          NEXUS.UI.closeModal();
+          NEXUS.UI.toast('อัปเดตข้อมูลโปรไฟล์เรียบร้อยแล้ว', 'success');
+        } catch (err) {
+          NEXUS.UI.toast(err.message || 'บันทึกโปรไฟล์ไม่สำเร็จ', 'error');
+        } finally {
+          NEXUS.UI.hideLoading();
+        }
+      });
+    }
+  },
+
+  _esc(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+};
