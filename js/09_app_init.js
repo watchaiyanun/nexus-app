@@ -1,7 +1,7 @@
 /**
  * js/09_app_init.js
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * ฉบับแก้ไขสมบูรณ์: ผูกปุ่มกากบาทปิดทุกหน้าต่าง (Modal / Preview Drawer / Lightbox) + รองรับ Multi-Drive Hub
+ * ฉบับสมบูรณ์: รวม NEXUS.UI, Multi-Drive Hub, syncAllData(), ปุ่มกากบาทปิดทุกหน้าต่าง และเชื่อมต่อ Global Search
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -10,6 +10,7 @@ NEXUS.STATE = Object.assign(
     currentUser: null,
     impersonatedUser: null,
     activeTab: 'home',
+    globalSearchQuery: '',
     vaultItems: [],
     portfolioItems: [],
     usersList: [],
@@ -125,7 +126,6 @@ NEXUS.UI = Object.assign(
         wrap = document.createElement('div');
         wrap.id = 'toastContainer';
         wrap.className = 'toast-container';
-        wrap.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:9999;display:flex;flex-direction:column;gap:8px;max-width:360px;';
         document.body.appendChild(wrap);
       }
 
@@ -137,17 +137,14 @@ NEXUS.UI = Object.assign(
       };
       const colorMap = {
         success: '#15803d',
-        error: '#b91c1c',
+        error: '#be123c',
         warning: '#b45309',
         info: '#0f2544'
       };
 
       const item = document.createElement('div');
       item.className = 'toast toast-' + type;
-      item.style.cssText =
-        'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:10px;background:var(--bg-surface,#fff);color:var(--text-primary,#0f172a);border:1px solid var(--border-color,#e2e8f0);border-left:4px solid ' +
-        (colorMap[type] || colorMap.info) +
-        ';box-shadow:0 10px 25px rgba(15,23,42,0.14);font-size:0.88rem;font-weight:500;';
+      item.style.borderLeft = '4px solid ' + (colorMap[type] || colorMap.info);
       item.innerHTML = `<i data-lucide="${iconMap[type] || 'info'}" style="width:18px;height:18px;flex-shrink:0;color:${colorMap[type] || colorMap.info};"></i><span>${this.escapeHtml(message)}</span>`;
       wrap.appendChild(item);
 
@@ -169,10 +166,9 @@ NEXUS.UI = Object.assign(
       if (!overlay) {
         overlay = document.createElement('div');
         overlay.id = 'loadingOverlay';
-        overlay.style.cssText =
-          'position:fixed;inset:0;z-index:9990;background:rgba(15,23,42,0.45);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;';
+        overlay.className = 'loading-overlay';
         overlay.innerHTML =
-          '<div style="background:var(--bg-surface,#fff);color:var(--text-primary,#0f172a);padding:20px 26px;border-radius:14px;display:flex;align-items:center;gap:12px;box-shadow:0 20px 40px rgba(0,0,0,0.2);"><div class="spinner"></div><span id="loadingText" style="font-weight:600;font-size:0.92rem;"></span></div>';
+          '<div class="loading-box"><div class="spinner"></div><span id="loadingText"></span></div>';
         document.body.appendChild(overlay);
       }
 
@@ -184,17 +180,13 @@ NEXUS.UI = Object.assign(
         overlay.querySelector('span');
       if (txtEl) txtEl.textContent = text;
       overlay.classList.remove('hidden');
-      overlay.style.display = 'flex';
     },
 
     hideLoading() {
       const ids = ['loadingOverlay', 'globalLoading', 'appLoadingOverlay'];
       ids.forEach(id => {
         const el = document.getElementById(id);
-        if (el) {
-          el.classList.add('hidden');
-          el.style.display = '';
-        }
+        if (el) el.classList.add('hidden');
       });
     },
 
@@ -208,7 +200,7 @@ NEXUS.UI = Object.assign(
           <div id="globalModalDialog" class="modal-dialog">
             <div class="modal-header">
               <h3 id="globalModalTitle"></h3>
-              <button type="button" class="btn-icon-sm modal-close" onclick="NEXUS.UI.closeModal()"><i data-lucide="x"></i></button>
+              <button type="button" id="btnCloseModal" class="btn-icon-sm modal-close" onclick="NEXUS.UI.closeModal()" aria-label="ปิด"><i data-lucide="x"></i></button>
             </div>
             <div id="globalModalBody" class="modal-body"></div>
             <div id="globalModalFooter" class="modal-footer"></div>
@@ -265,18 +257,17 @@ NEXUS.UI = Object.assign(
         backdrop = document.createElement('div');
         backdrop.id = 'previewDrawerBackdrop';
         backdrop.className = 'drawer-backdrop hidden';
-        backdrop.style.cssText = 'position:fixed;inset:0;z-index:9500;background:rgba(15,23,42,0.5);display:flex;justify-content:flex-end;';
         backdrop.innerHTML = `
-          <div class="preview-drawer" style="width:min(820px,96vw);height:100%;background:var(--bg-surface,#fff);display:flex;flex-direction:column;box-shadow:-12px 0 32px rgba(0,0,0,0.2);">
-            <div class="preview-header" style="padding:16px 20px;border-bottom:1px solid var(--border-color,#e2e8f0);display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
-              <div style="min-width:0;">
-                <h3 id="previewDrawerTitle" style="font-size:1.05rem;"></h3>
+          <div class="preview-drawer">
+            <div class="preview-header">
+              <div style="min-width:0;flex:1;">
+                <h3 id="previewDrawerTitle" style="font-size:1.02rem;"></h3>
                 <div id="previewDrawerSubtitle" class="text-xs text-muted"></div>
               </div>
-              <button type="button" class="btn-icon-sm preview-close" onclick="NEXUS.UI.closePreview()"><i data-lucide="x"></i></button>
+              <button type="button" id="btnClosePreview" class="btn-icon-sm preview-close" onclick="NEXUS.UI.closePreview()" aria-label="ปิด"><i data-lucide="x"></i></button>
             </div>
-            <div id="previewDrawerToolbar" style="padding:10px 20px;border-bottom:1px solid var(--border-color,#e2e8f0);display:flex;gap:8px;flex-wrap:wrap;"></div>
-            <div id="previewDrawerBody" style="padding:18px 20px;flex:1;overflow-y:auto;"></div>
+            <div id="previewDrawerToolbar" class="preview-toolbar"></div>
+            <div id="previewDrawerBody" class="preview-body"></div>
           </div>
         `;
         document.body.appendChild(backdrop);
@@ -333,10 +324,10 @@ NEXUS.UI = Object.assign(
         lb = document.createElement('div');
         lb.id = 'lightboxBackdrop';
         lb.className = 'lightbox-backdrop hidden';
-        lb.style.cssText = 'position:fixed;inset:0;z-index:9950;background:rgba(15,23,42,0.88);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:12px;';
         lb.innerHTML = `
-          <img id="lightboxImg" src="" alt="" style="max-width:92vw;max-height:82vh;border-radius:10px;object-fit:contain;" />
-          <div id="lightboxCaption" style="color:#fff;font-size:0.92rem;text-align:center;"></div>
+          <button type="button" id="btnCloseLightbox" class="btn-icon-sm lightbox-close" onclick="NEXUS.UI.closeLightbox()" aria-label="ปิด"><i data-lucide="x"></i></button>
+          <img id="lightboxImg" src="" alt="" />
+          <div id="lightboxCaption" class="lightbox-caption"></div>
         `;
         document.body.appendChild(lb);
         lb.addEventListener('click', e => {
@@ -355,6 +346,7 @@ NEXUS.UI = Object.assign(
       }
       if (capEl && capEl !== imgEl) capEl.textContent = caption || '';
       lb.classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons({ nodes: [lb] });
     },
 
     closeLightbox() {
@@ -398,10 +390,12 @@ NEXUS.APP = {
     NEXUS.RBAC.renderUserIdentity();
     NEXUS.RBAC.renderNavigation();
 
+    // เปิดหน้าจอทันที ไม่ต้องรอค้างหน้าโหลด
     const startTab = this._getTabFromHash();
     const targetTab = NEXUS.RBAC.canAccessApp(startTab) ? startTab : 'home';
     this.navigate(targetTab, { forceRender: true });
 
+    // ซิงก์ข้อมูลหลักจาก Google Sheets แบบเบื้องหลัง แล้วรีเฟรชหน้าปัจจุบันเมื่อข้อมูลมาครบ
     await this.preloadData(true);
     const currentTab = NEXUS.STATE.activeTab || 'home';
     if (['home', 'vault', 'portfolio'].includes(currentTab)) {
@@ -409,7 +403,7 @@ NEXUS.APP = {
     }
   },
 
-  /* -------------------- Data Preloader -------------------- */
+  /* -------------------- Data Preloader & Sync -------------------- */
 
   _withTimeout(promise, ms = 15000) {
     return Promise.race([
@@ -466,6 +460,14 @@ NEXUS.APP = {
       if (btnSync) btnSync.disabled = false;
       if (!silent) NEXUS.UI.hideLoading();
     }
+  },
+
+  /**
+   * เมธอดสำหรับปุ่มทางลัด "ซิงก์ Sheets" ใน 03_mod_home.js และปุ่มรีเฟรชกลาง
+   */
+  async syncAllData(silent = false) {
+    await this.preloadData(silent);
+    this.renderActiveModule();
   },
 
   /* -------------------- SPA Router & Auto Container Resolver -------------------- */
@@ -651,6 +653,12 @@ NEXUS.APP = {
       btn.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}"></i>`;
       if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
     }
+
+    const sideBtn = document.getElementById('btnSidebarTheme') || document.getElementById('btnThemeToggleSidebar');
+    if (sideBtn) {
+      sideBtn.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}"></i><span>${isDark ? 'โหมดสว่าง (Light)' : 'โหมด War Room'}</span>`;
+      if (window.lucide) window.lucide.createIcons({ nodes: [sideBtn] });
+    }
   },
 
   /* -------------------- Global Controls & Global Search -------------------- */
@@ -663,10 +671,7 @@ NEXUS.APP = {
 
     const btnSync = document.getElementById('btnGlobalRefresh') || document.getElementById('btnSyncAll');
     if (btnSync) {
-      btnSync.addEventListener('click', async () => {
-        await this.preloadData(false);
-        this.renderActiveModule();
-      });
+      btnSync.addEventListener('click', () => this.syncAllData(false));
     }
 
     const btnMenu = document.getElementById('btnMobileMenu') || document.getElementById('btnToggleSidebar');
@@ -676,6 +681,14 @@ NEXUS.APP = {
 
     const searchInput = document.getElementById('globalSearchInput');
     if (searchInput) {
+      searchInput.addEventListener('input', e => {
+        const val = e.target.value;
+        NEXUS.STATE.globalSearchQuery = val;
+        if (NEXUS.STATE.activeTab === 'home' && NEXUS.MOD_HOME && typeof NEXUS.MOD_HOME.setSearch === 'function') {
+          NEXUS.MOD_HOME.setSearch(val);
+        }
+      });
+
       searchInput.addEventListener('keydown', e => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -713,9 +726,6 @@ NEXUS.APP = {
     });
   },
 
-  /**
-   * ตรวจว่าปุ่มที่คลิกเป็นปุ่มกากบาท (X) สำหรับปิดหน้าต่างหรือไม่
-   */
   _isCloseIconButton(btn) {
     if (!btn) return false;
     if (btn.matches('.modal-close, .drawer-close, .preview-close, .lightbox-close, .btn-close, [data-close], [data-dismiss]')) {
@@ -726,9 +736,6 @@ NEXUS.APP = {
     return text === '×' || text === '✕' || text === 'x' || text === 'ปิด' || text === 'close';
   },
 
-  /**
-   * ผูก Event ปิดหน้าต่างทั้งการคลิกพื้นที่ด้านนอก และปุ่มกากบาท (X) ของ Modal / Preview Drawer / Lightbox
-   */
   _bindModalAndDrawerDismiss() {
     const modalBackdrop = document.getElementById('globalModalBackdrop');
     if (modalBackdrop) {
@@ -830,7 +837,7 @@ NEXUS.APP = {
     const portMatches = NEXUS.RBAC.canAccessApp('portfolio')
       ? (NEXUS.STATE.portfolioItems || []).filter(it => {
           if (!ql) return false;
-          const hay = [it.title, it.role, it.organization, it.summary, it.fiscalYear].join(' ').toLowerCase();
+          const hay = [it.title, it.category, it.location, it.eventDateTH, it.detail].join(' ').toLowerCase();
           return hay.includes(ql);
         }).slice(0, 8)
       : [];
@@ -870,7 +877,7 @@ NEXUS.APP = {
                   <div class="checklist-item card-interactive" data-gs-port="${esc(p.id)}">
                     <div style="min-width:0;">
                       <div style="font-weight:600;font-size:0.9rem;">${esc(p.title)}</div>
-                      <div class="text-xs text-muted">ปีงบฯ ${esc(p.fiscalYear || '-')} • ${esc(p.organization || '')}</div>
+                      <div class="text-xs text-muted">${esc(p.eventDateTH || '-')} • ${esc(p.location || p.category || '')}</div>
                     </div>
                     <span class="badge badge-gold">Portfolio</span>
                   </div>
