@@ -1,13 +1,21 @@
 /**
  * js/10_mod_multidrive.js
- * โมดูลเสริม Multi-Drive Hub (แบบที่ 1: Multi-Bridge)
- * เปิดดู ค้นหา และเช็กพื้นที่ Google Drive จากหลายอีเมลในหน้าเดียว
+ * โมดูลเสริม Multi-Drive Hub (ฉบับซิงก์ Google Sheets ข้ามเครื่อง + จัดการ System_Config)
+ * เชื่อมต่อ API หลังบ้าน: multidrive_list, multidrive_save, multidrive_delete,
+ * multidrive_import_batch, multidrive_config_get, multidrive_config_save
  */
 window.NEXUS = window.NEXUS || {};
 
 NEXUS.MOD_MULTIDRIVE = {
-  STORAGE_KEY: 'nexus_multidrive_accounts_v1',
+  LEGACY_STORAGE_KEY: 'nexus_multidrive_accounts_v1',
   _accounts: [],
+  _accountsLoaded: false,
+  _accountsLoading: false,
+  _accountsError: '',
+  _loadedForUserId: '',
+  _hasDefaultBridgeKey: false,
+  _legacyToImport: [],
+
   _activeAccountId: '',
   _breadcrumbsByAcc: {},   // { [accId]: [{ id, name }] }
   _folders: [],
@@ -16,40 +24,115 @@ NEXUS.MOD_MULTIDRIVE = {
   _errorMsg: '',
   _searchQuery: '',
   _searchMode: false,
-  _searchResults: [],      // [{ account, folder, file }]
+  _searchResults: [],      // [{ acc, item, isFolder }]
   _viewMode: 'grid',       // 'grid' | 'list'
-  _typeFilter: 'all',      // 'all' | 'folder' | 'pdf' | 'image' | 'doc' | 'other'
+  _typeFilter: 'all',      // 'all' | 'folder' | 'pdf' | 'image' | 'doc'
 
   COLOR_PALETTE: ['#0f2544', '#7f1d1d', '#0f766e', '#b45309', '#1d4ed8', '#4338ca'],
+
+  CONFIG_META: {
+    DEFAULT_BRIDGE_KEY: { label: 'รหัสกุญแจกลาง DriveBridge (DEFAULT_BRIDGE_KEY)', secret: true },
+    LINE_CHANNEL_ACCESS_TOKEN: { label: 'LINE Bot Channel Access Token', secret: true },
+    LINE_ALLOWED_IDS: { label: 'LINE User ID / Group ID ที่อนุญาต (คั่นด้วย ,)', secret: false },
+    NEXUS_WEB_URL: { label: 'ลิงก์หน้าเว็บ NEXUS (GitHub Pages)', secret: false },
+    RESET_USERNAME: { label: 'รีเซ็ตรหัสผ่าน: ชื่อผู้ใช้ (Username เช่น admin)', secret: false },
+    RESET_NEW_PASSWORD: { label: 'รีเซ็ตรหัสผ่าน: รหัสผ่านใหม่ (บันทึกแล้วจะล้างช่องนี้อัตโนมัติ)', secret: true }
+  },
 
   render(container) {
     const el = container || document.getElementById('mainContent');
     if (!el) return;
 
-    this._loadAccountsFromStorage();
+    const activeUser = NEXUS.AUTH.getActiveUser();
+    const uid = activeUser ? activeUser.userId : '';
+
+    // หากเปลี่ยนบัญชีผู้ใช้หรือยังไม่ได้โหลดบัญชีจาก Google Sheets ให้โหลดใหม่ทันที
+    if (this._loadedForUserId !== uid) {
+      this._accountsLoaded = false;
+      this._accounts = [];
+      this._activeAccountId = '';
+      this._folders = [];
+      this._files = [];
+      this._breadcrumbsByAcc = {};
+      this._errorMsg = '';
+    }
+
+    if (!this._accountsLoaded && !this._accountsLoading) {
+      el.innerHTML = `
+        <div class="empty-state">
+          <div class="spinner" style="margin:0 auto 12px;"></div>
+          <p>กำลังซิงก์รายชื่อบัญชี Google Drive จาก Google Sheets...</p>
+        </div>
+      `;
+      this.loadAccountsFromCloud(true);
+      return;
+    }
+
     if (!this._activeAccountId && this._accounts.length > 0) {
       this._activeAccountId = this._accounts[0].id;
     }
 
     const esc = NEXUS.UI.escapeHtml;
     const activeAcc = this._getActiveAccount();
+    const isAdmin = NEXUS.RBAC.can('admin_console', 'manage_users');
+    const isImp = NEXUS.AUTH.isImpersonating();
 
     el.innerHTML = `
       <div class="section-header">
         <div class="section-title">
           <i data-lucide="hard-drive"></i>
-          <span>Multi-Drive Hub (หลายอีเมลในหน้าเดียว)</span>
-          <span class="badge badge-navy">${this._accounts.length} บัญชี</span>
+          <span>Multi-Drive Hub</span>
+          <span class="badge badge-navy">${this._accounts.length} บัญชี (ซิงก์บน Cloud)</span>
         </div>
         <div class="section-actions">
-          <button type="button" id="btnMdManageAccounts" class="btn btn-outline btn-sm">
-            <i data-lucide="settings-2"></i> จัดการบัญชี Drive
+          ${isAdmin ? `
+            <button type="button" id="btnMdSystemConfig" class="btn btn-gold btn-sm" title="จัดการตั้งค่าและรหัสผ่านในชีต System_Config">
+              <i data-lucide="sliders-horizontal"></i> ตั้งค่า System_Config
+            </button>
+          ` : ''}
+          <button type="button" id="btnMdSyncAccounts" class="btn btn-outline btn-sm" title="ดึงรายชื่อบัญชีล่าสุดจาก Google Sheets">
+            <i data-lucide="cloud-download"></i> ซิงก์บัญชี
           </button>
-          <button type="button" id="btnMdAddAccount" class="btn btn-primary btn-sm">
+          <button type="button" id="btnMdManageAccounts" class="btn btn-outline btn-sm">
+            <i data-lucide="settings-2"></i> จัดการบัญชี
+          </button>
+          <button type="button" id="btnMdAddAccount" class="btn btn-primary btn-sm" ${isImp ? 'disabled' : ''}>
             <i data-lucide="plus"></i> เพิ่มบัญชี Drive
           </button>
         </div>
       </div>
+
+      ${this._accountsError ? `
+        <div class="card" style="margin-bottom:14px;border-left:4px solid var(--danger);background:var(--maroon-50);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <p class="text-sm" style="color:var(--danger);font-weight:500;">
+              ⚠️ ซิงก์รายชื่อบัญชีจาก Google Sheets ไม่สำเร็จ: ${esc(this._accountsError)}
+            </p>
+            <button type="button" id="btnMdRetryAccounts" class="btn btn-outline btn-sm">ลองใหม่</button>
+          </div>
+        </div>
+      ` : ''}
+
+      ${this._legacyToImport.length > 0 && !isImp ? `
+        <div class="card" style="margin-bottom:14px;border-left:4px solid var(--gold-600);background:var(--gold-50,#fffbeb);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:600;font-size:0.9rem;">
+                พบบัญชี Drive เดิมในเครื่องนี้ ${this._legacyToImport.length} บัญชีที่ยังไม่ได้ขึ้น Google Sheets
+              </div>
+              <div class="text-xs text-muted">
+                กดนำเข้าเพื่อเก็บลงชีต <code>MultiDrive_Accounts</code> จะได้เปิดใช้งานได้ครบทุกเครื่องทันที
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="btnMdImportLegacy" class="btn btn-primary btn-sm">
+                <i data-lucide="upload-cloud"></i> นำเข้าขึ้น Google Sheets
+              </button>
+              <button type="button" id="btnMdDismissLegacy" class="btn btn-ghost btn-sm">ซ่อน</button>
+            </div>
+          </div>
+        </div>
+      ` : ''}
 
       ${this._renderAccountCardsHtml()}
 
@@ -75,10 +158,10 @@ NEXUS.MOD_MULTIDRIVE = {
                 <i data-lucide="refresh-cw"></i> รีเฟรช
               </button>
               <div class="tabs-bar">
-                <button type="button" class="tab-btn ${this._viewMode === 'grid' ? 'active' : ''}" data-md-view="grid">
+                <button type="button" class="tab-btn ${this._viewMode === 'grid' ? 'active' : ''}" data-md-view="grid" title="มุมมองการ์ด">
                   <i data-lucide="layout-grid"></i>
                 </button>
-                <button type="button" class="tab-btn ${this._viewMode === 'list' ? 'active' : ''}" data-md-view="list">
+                <button type="button" class="tab-btn ${this._viewMode === 'list' ? 'active' : ''}" data-md-view="list" title="มุมมองตาราง">
                   <i data-lucide="list"></i>
                 </button>
               </div>
@@ -113,23 +196,97 @@ NEXUS.MOD_MULTIDRIVE = {
     this._bindEvents(el);
     if (window.lucide) window.lucide.createIcons();
 
-    // โหลดโฟลเดอร์ของบัญชีที่เลือกครั้งแรกหากยังไม่มีข้อมูล
     if (activeAcc && !this._searchMode && this._folders.length === 0 && this._files.length === 0 && !this._isLoading && !this._errorMsg) {
       this.loadAccountFolder(activeAcc.id, '');
     }
   },
 
-  /* ==================== 1. Account Cards & Empty State ==================== */
+  /* ==================== 1. Cloud Sync (Google Sheets: MultiDrive_Accounts) ==================== */
+
+  async loadAccountsFromCloud(silent = false) {
+    if (this._accountsLoading) return;
+    this._accountsLoading = true;
+    this._accountsError = '';
+
+    const activeUser = NEXUS.AUTH.getActiveUser();
+    const uid = activeUser ? activeUser.userId : '';
+
+    try {
+      if (!silent) NEXUS.UI.showLoading('กำลังซิงก์บัญชี Drive จาก Google Sheets...');
+      const res = await NEXUS.API.call('multidrive_list');
+      this._accounts = Array.isArray(res.accounts) ? res.accounts : [];
+      this._hasDefaultBridgeKey = Boolean(res.hasDefaultBridgeKey);
+      this._accountsLoaded = true;
+      this._loadedForUserId = uid;
+
+      // ตรวจหาบัญชีเดิมใน localStorage ที่ยังไม่ได้ย้ายขึ้นชีต
+      this._detectLegacyLocalAccounts();
+
+      if (!this._accounts.some(a => a.id === this._activeAccountId)) {
+        this._activeAccountId = this._accounts[0] ? this._accounts[0].id : '';
+        this._folders = [];
+        this._files = [];
+      }
+
+      if (!silent) NEXUS.UI.toast(`ซิงก์บัญชี Drive สำเร็จ (${this._accounts.length} บัญชี)`, 'success');
+    } catch (err) {
+      this._accountsLoaded = true;
+      this._loadedForUserId = uid;
+      this._accountsError = err.message || 'ไม่สามารถเชื่อมต่อ 08_Service_MultiDrive.gs ได้';
+      if (!silent) NEXUS.UI.toast(this._accountsError, 'error');
+    } finally {
+      this._accountsLoading = false;
+      if (!silent) NEXUS.UI.hideLoading();
+      if (NEXUS.STATE.activeTab === 'multidrive') this.render();
+    }
+  },
+
+  _detectLegacyLocalAccounts() {
+    try {
+      const raw = localStorage.getItem(this.LEGACY_STORAGE_KEY);
+      const localList = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(localList) || localList.length === 0) {
+        this._legacyToImport = [];
+        return;
+      }
+      const cloudUrls = new Set(this._accounts.map(a => String(a.url || '').trim()));
+      this._legacyToImport = localList.filter(a => a && a.url && !cloudUrls.has(String(a.url).trim()));
+    } catch (e) {
+      this._legacyToImport = [];
+    }
+  },
+
+  async _importLegacyAccounts() {
+    if (this._legacyToImport.length === 0) return;
+    try {
+      NEXUS.UI.showLoading('กำลังนำเข้าบัญชี Drive เดิมขึ้น Google Sheets...');
+      const res = await NEXUS.API.call('multidrive_import_batch', {
+        accounts: this._legacyToImport
+      });
+      localStorage.removeItem(this.LEGACY_STORAGE_KEY);
+      this._legacyToImport = [];
+      await this.loadAccountsFromCloud(true);
+      NEXUS.UI.toast(`นำเข้าบัญชีขึ้น Google Sheets เรียบร้อย (${res.importedCount || 0} บัญชี)`, 'success');
+    } catch (err) {
+      NEXUS.UI.toast(err.message || 'นำเข้าบัญชีไม่สำเร็จ', 'error');
+    } finally {
+      NEXUS.UI.hideLoading();
+    }
+  },
+
+  /* ==================== 2. Account Cards, Empty State & Breadcrumb ==================== */
 
   _renderAccountCardsHtml() {
     if (this._accounts.length === 0) return '';
     const esc = NEXUS.UI.escapeHtml;
 
     return `
-      <div class="kpi-grid" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr));margin-bottom:16px;">
+      <div class="kpi-grid" style="grid-template-columns:repeat(auto-fill,minmax(248px,1fr));margin-bottom:16px;">
         ${this._accounts.map(acc => {
           const isActive = acc.id === this._activeAccountId && !this._searchMode;
           const quotaText = this._formatQuota(acc);
+          const pct = acc.limitGB > 0 ? Math.min(100, Math.round((acc.usedGB / acc.limitGB) * 100)) : 0;
+
           return `
             <div
               class="kpi-card card-interactive"
@@ -144,14 +301,22 @@ NEXUS.MOD_MULTIDRIVE = {
                   <div style="font-weight:700;font-size:0.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                     ${esc(acc.label)}
                   </div>
-                  ${isActive ? `<span class="badge badge-gold">กำลังเปิด</span>` : ''}
+                  <div style="display:flex;gap:4px;flex-shrink:0;">
+                    ${acc.shared ? `<span class="badge badge-navy" title="แชร์ให้ผู้ใช้คนอื่นใน NEXUS ด้วย">ทีม</span>` : ''}
+                    ${isActive ? `<span class="badge badge-gold">กำลังเปิด</span>` : ''}
+                  </div>
                 </div>
                 <div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                  ${esc(acc.email || 'ยังไม่ได้ทดสอบการเชื่อมต่อ')}
+                  ${esc(acc.email || 'ยังไม่ได้อัปเดตชื่ออีเมล')}
                 </div>
                 <div class="text-xs" style="color:${acc.color};font-weight:600;margin-top:2px;">
                   ${esc(quotaText)}
                 </div>
+                ${acc.limitGB > 0 ? `
+                  <div style="height:4px;background:var(--bg-hover,#e2e8f0);border-radius:99px;overflow:hidden;margin-top:5px;">
+                    <div style="width:${pct}%;height:100%;background:${pct >= 90 ? 'var(--danger)' : acc.color};"></div>
+                  </div>
+                ` : ''}
               </div>
             </div>
           `;
@@ -164,9 +329,9 @@ NEXUS.MOD_MULTIDRIVE = {
     return `
       <div class="empty-state">
         <i data-lucide="hard-drive-upload"></i>
-        <h3 style="margin-bottom:6px;">ยังไม่ได้ผูกบัญชี Google Drive</h3>
+        <h3 style="margin-bottom:6px;">ยังไม่มีบัญชี Google Drive ในชีต MultiDrive_Accounts</h3>
         <p class="text-sm text-muted" style="margin-bottom:16px;">
-          นำ URL (<code>/exec</code>) และ <code>SECRET_KEY</code> จากสคริปต์ <strong>DriveBridge.gs</strong> ของแต่ละอีเมลมาเพิ่ม เพื่อเปิดดูทุก Drive ในหน้าเดียว
+          กดเพิ่มบัญชี Drive จากหน้านี้ หรือกรอกลงในแท็บชีต <code>MultiDrive_Accounts</code> บน Google Sheets ได้โดยตรง แล้วระบบจะซิงก์ให้ทุกเครื่องอัตโนมัติ
         </p>
         <button type="button" id="btnMdEmptyAdd" class="btn btn-primary btn-sm">
           <i data-lucide="plus"></i> เพิ่มบัญชี Google Drive แรก
@@ -197,7 +362,7 @@ NEXUS.MOD_MULTIDRIVE = {
     `;
   },
 
-  /* ==================== 2. Content Rendering (Grid / List / Search) ==================== */
+  /* ==================== 3. Content Rendering (Grid / List / Search) ==================== */
 
   _renderContentHtml() {
     if (this._isLoading) {
@@ -317,7 +482,7 @@ NEXUS.MOD_MULTIDRIVE = {
     `;
   },
 
-  /* ==================== 3. Bridge API Calls ==================== */
+  /* ==================== 4. DriveBridge API Calls ==================== */
 
   async loadAccountFolder(accId, folderId = '', crumbTrail = null) {
     const acc = this._accounts.find(a => a.id === accId);
@@ -350,6 +515,10 @@ NEXUS.MOD_MULTIDRIVE = {
   },
 
   async _searchAllAccounts() {
+    if (!this._accountsLoaded) {
+      await this.loadAccountsFromCloud(true);
+    }
+
     const q = (this._searchQuery || '').trim();
     if (!q) {
       this._searchMode = false;
@@ -381,6 +550,9 @@ NEXUS.MOD_MULTIDRIVE = {
   },
 
   async _callBridge(acc, action, payload = {}) {
+    if (!acc || !acc.url) throw new Error('ยังไม่ได้ระบุ Web App URL ของ DriveBridge');
+    if (!acc.secretKey) throw new Error('ไม่พบ SECRET_KEY (กรุณาตั้งค่า DEFAULT_BRIDGE_KEY ใน System_Config หรือระบุเฉพาะบัญชี)');
+
     const res = await fetch(acc.url, {
       method: 'POST',
       redirect: 'follow',
@@ -398,7 +570,7 @@ NEXUS.MOD_MULTIDRIVE = {
     return data;
   },
 
-  /* ==================== 4. Preview & Account Modals ==================== */
+  /* ==================== 5. Preview, Account Modals & System_Config Modal ==================== */
 
   openFilePreview(acc, file) {
     const esc = NEXUS.UI.escapeHtml;
@@ -447,9 +619,14 @@ NEXUS.MOD_MULTIDRIVE = {
   },
 
   openAccountModal(editAcc = null) {
+    if (NEXUS.AUTH.isImpersonating()) {
+      return NEXUS.UI.toast('กรุณาออกจากโหมดจำลองมุมมองก่อนแก้ไขบัญชี Drive', 'error');
+    }
+
     const esc = NEXUS.UI.escapeHtml;
     const isEdit = Boolean(editAcc);
     const defaultColor = isEdit ? editAcc.color : this.COLOR_PALETTE[this._accounts.length % this.COLOR_PALETTE.length];
+    const useDefault = isEdit ? Boolean(editAcc.useDefaultKey) : this._hasDefaultBridgeKey;
 
     const bodyHtml = `
       <form id="mdAccountForm" class="auth-form">
@@ -463,94 +640,196 @@ NEXUS.MOD_MULTIDRIVE = {
             <input type="color" id="mdAccColor" value="${esc(defaultColor)}" style="height:42px;padding:4px;" />
           </div>
         </div>
+
         <div class="form-group">
           <label for="mdAccUrl">Web App URL (/exec) ของ DriveBridge.gs</label>
           <input type="url" id="mdAccUrl" value="${isEdit ? esc(editAcc.url) : ''}" placeholder="https://script.google.com/macros/s/.../exec" required />
         </div>
-        <div class="form-group">
-          <label for="mdAccKey">SECRET_KEY ที่ตั้งไว้ใน DriveBridge.gs</label>
-          <input type="password" id="mdAccKey" value="${isEdit ? esc(editAcc.secretKey) : ''}" placeholder="เช่น NEXUS_DRIVE_2026" required />
+
+        <div class="form-group" style="padding:10px 12px;border:1px solid var(--border-color);border-radius:var(--radius-sm);background:var(--bg-subtle);">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:${useDefault ? '0' : '10px'};">
+            <input type="checkbox" id="mdAccUseDefaultKey" ${useDefault ? 'checked' : ''} ${!this._hasDefaultBridgeKey ? 'disabled' : ''} />
+            <span style="font-weight:600;font-size:0.88rem;">ใช้รหัสกุญแจกลาง (DEFAULT_BRIDGE_KEY) จากชีต System_Config</span>
+          </label>
+          ${!this._hasDefaultBridgeKey ? `<div class="text-xs text-muted" style="margin-top:4px;">ยังไม่ได้ตั้งค่า DEFAULT_BRIDGE_KEY ในชีต System_Config</div>` : ''}
+
+          <div id="mdCustomKeyWrap" class="${useDefault ? 'hidden' : ''}" style="margin-top:8px;">
+            <label for="mdAccKey" class="text-xs">SECRET_KEY เฉพาะบัญชีนี้</label>
+            <input type="password" id="mdAccKey" value="${isEdit && !editAcc.useDefaultKey ? esc(editAcc.secretKey) : ''}" placeholder="เช่น NEXUS_DRIVE_2026" />
+          </div>
         </div>
+
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.88rem;">
+          <input type="checkbox" id="mdAccShared" ${isEdit && editAcc.shared ? 'checked' : ''} />
+          <span>แชร์บัญชี Drive นี้ให้ผู้ใช้คนอื่นในระบบ NEXUS มองเห็นด้วย</span>
+        </label>
       </form>
     `;
 
     const footerHtml = `
       <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ยกเลิก</button>
       <button type="button" id="btnMdTestAndSave" class="btn btn-primary">
-        <i data-lucide="plug-zap"></i> ทดสอบเชื่อมต่อและบันทึก
+        <i data-lucide="cloud-upload"></i> ทดสอบและบันทึกลง Google Sheets
       </button>
     `;
 
-    NEXUS.UI.openModal(isEdit ? 'แก้ไขบัญชี Google Drive' : 'เพิ่มบัญชี Google Drive', bodyHtml, footerHtml);
+    NEXUS.UI.openModal(isEdit ? 'แก้ไขบัญชี Google Drive' : 'เพิ่มบัญชี Google Drive (ซิงก์ทุกเครื่อง)', bodyHtml, footerHtml);
+
+    const chkDef = document.getElementById('mdAccUseDefaultKey');
+    const keyWrap = document.getElementById('mdCustomKeyWrap');
+    if (chkDef && keyWrap) {
+      chkDef.addEventListener('change', () => {
+        keyWrap.classList.toggle('hidden', chkDef.checked);
+      });
+    }
 
     document.getElementById('btnMdTestAndSave').addEventListener('click', async () => {
       const label = (document.getElementById('mdAccLabel').value || '').trim();
       const color = document.getElementById('mdAccColor').value || '#0f2544';
       const url = (document.getElementById('mdAccUrl').value || '').trim();
-      const secretKey = (document.getElementById('mdAccKey').value || '').trim();
+      const useDefaultKey = Boolean(chkDef && chkDef.checked);
+      const customKey = (document.getElementById('mdAccKey').value || '').trim();
+      const shared = Boolean(document.getElementById('mdAccShared').checked);
 
-      if (!label || !url || !secretKey) return NEXUS.UI.toast('กรุณากรอกข้อมูลให้ครบถ้วน', 'error');
+      if (!label || !url) return NEXUS.UI.toast('กรุณากรอกชื่อเรียกและ Web App URL', 'error');
+      if (!useDefaultKey && !customKey) return NEXUS.UI.toast('กรุณากรอก SECRET_KEY หรือติ๊กใช้รหัสกุญแจกลาง', 'error');
 
-      const draft = {
-        id: isEdit ? editAcc.id : 'md_' + Date.now(),
+      const payload = {
+        id: isEdit ? editAcc.id : '',
         label,
         color,
         url,
-        secretKey,
+        useDefaultKey,
+        secretKey: useDefaultKey ? '' : customKey,
+        shared,
         email: isEdit ? (editAcc.email || '') : '',
         usedGB: isEdit ? (editAcc.usedGB || 0) : 0,
         limitGB: isEdit ? (editAcc.limitGB || 0) : 0
       };
 
       try {
-        NEXUS.UI.showLoading('กำลังทดสอบเชื่อมต่อ DriveBridge...');
-        const ping = await this._callBridge(draft, 'ping');
-        if (ping.account) {
-          draft.email = ping.account.email || '';
-          draft.usedGB = ping.account.usedGB || 0;
-          draft.limitGB = ping.account.limitGB || 0;
+        NEXUS.UI.showLoading('กำลังทดสอบเชื่อมต่อและบันทึกลง Google Sheets...');
+
+        // กรณีกรอก SECRET_KEY เอง: ทดสอบ ping ก่อนเซฟ
+        if (!useDefaultKey) {
+          const ping = await this._callBridge({ url, secretKey: customKey }, 'ping');
+          if (ping.account) {
+            payload.email = ping.account.email || '';
+            payload.usedGB = ping.account.usedGB || 0;
+            payload.limitGB = ping.account.limitGB || 0;
+          }
+          const savedRes = await NEXUS.API.call('multidrive_save', payload);
+          this._upsertLocalAccount(savedRes.account);
+        } else {
+          // กรณีใช้รหัสกุญแจกลาง: บันทึกลงชีตเพื่อให้หลังบ้านแนบ DEFAULT_BRIDGE_KEY กลับมา แล้ว ping อัปเดตอีเมล/พื้นที่ว่าง
+          const savedRes = await NEXUS.API.call('multidrive_save', payload);
+          let finalAcc = savedRes.account;
+          try {
+            const ping = await this._callBridge(finalAcc, 'ping');
+            if (ping.account) {
+              const updated = await NEXUS.API.call('multidrive_save', {
+                ...payload,
+                id: finalAcc.id,
+                email: ping.account.email || '',
+                usedGB: ping.account.usedGB || 0,
+                limitGB: ping.account.limitGB || 0
+              });
+              finalAcc = updated.account;
+            }
+          } catch (pingErr) {
+            NEXUS.UI.toast('บันทึกบัญชีลงชีตแล้ว แต่ทดสอบเชื่อมต่อไม่ผ่าน: ' + pingErr.message, 'warning');
+          }
+          this._upsertLocalAccount(finalAcc);
         }
 
-        if (isEdit) {
-          const idx = this._accounts.findIndex(a => a.id === draft.id);
-          if (idx >= 0) this._accounts[idx] = draft;
-        } else {
-          this._accounts.push(draft);
-        }
-        this._saveAccountsToStorage();
-        this._activeAccountId = draft.id;
         this._folders = [];
         this._files = [];
         this._errorMsg = '';
         NEXUS.UI.closeModal();
         this.render();
-        NEXUS.UI.toast('เชื่อมต่อ ' + (draft.email || draft.label) + ' สำเร็จ', 'success');
+        NEXUS.UI.toast('บันทึกบัญชีลง Google Sheets เรียบร้อย (พร้อมใช้ทุกเครื่อง)', 'success');
       } catch (err) {
-        NEXUS.UI.toast(err.message || 'เชื่อมต่อไม่สำเร็จ', 'error');
+        NEXUS.UI.toast(err.message || 'บันทึกบัญชีไม่สำเร็จ', 'error');
       } finally {
         NEXUS.UI.hideLoading();
       }
     });
   },
 
+  _upsertLocalAccount(acc) {
+    if (!acc) return;
+    const idx = this._accounts.findIndex(a => a.id === acc.id);
+    if (idx >= 0) this._accounts[idx] = acc;
+    else this._accounts.push(acc);
+    this._activeAccountId = acc.id;
+  },
+
   openManageAccountsModal() {
     const esc = NEXUS.UI.escapeHtml;
+    const isImp = NEXUS.AUTH.isImpersonating();
+
     const bodyHtml = this._accounts.length === 0
-      ? `<p class="text-sm text-muted">ยังไม่มีบัญชีที่ผูกไว้</p>`
+      ? `<p class="text-sm text-muted">ยังไม่มีบัญชีที่ผูกไว้ใน Google Sheets</p>`
       : `<div class="checklist-list" style="margin-top:0;">${this._accounts.map(a => `
           <div class="checklist-item">
             <div style="min-width:0;flex:1;">
-              <div style="font-weight:600;">${esc(a.label)} <span class="text-xs text-muted">(${esc(a.email || '-')})</span></div>
+              <div style="font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="display:inline-block;width:10px;height:10px;border-radius:99px;background:${esc(a.color)};"></span>
+                <span>${esc(a.label)}</span>
+                <span class="text-xs text-muted">(${esc(a.email || '-')})</span>
+                ${a.useDefaultKey ? `<span class="badge badge-gold">กุญแจกลาง</span>` : ''}
+                ${a.shared ? `<span class="badge badge-navy">แชร์ทีม</span>` : ''}
+              </div>
               <div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(a.url)}</div>
             </div>
-            <div style="display:flex;gap:6px;">
-              <button type="button" class="btn-icon-sm" data-md-edit="${esc(a.id)}" title="แก้ไข"><i data-lucide="pencil"></i></button>
-              <button type="button" class="btn-icon-sm" data-md-del="${esc(a.id)}" title="ลบ" style="color:var(--danger);"><i data-lucide="trash-2"></i></button>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+              <button type="button" class="btn-icon-sm" data-md-ping="${esc(a.id)}" title="อัปเดตพื้นที่ว่าง (Ping)" ${isImp ? 'disabled' : ''}>
+                <i data-lucide="activity"></i>
+              </button>
+              <button type="button" class="btn-icon-sm" data-md-edit="${esc(a.id)}" title="แก้ไข" ${isImp ? 'disabled' : ''}>
+                <i data-lucide="pencil"></i>
+              </button>
+              <button type="button" class="btn-icon-sm" data-md-del="${esc(a.id)}" title="ลบออกจากชีต" style="color:var(--danger);" ${isImp ? 'disabled' : ''}>
+                <i data-lucide="trash-2"></i>
+              </button>
             </div>
           </div>
         `).join('')}</div>`;
 
-    NEXUS.UI.openModal('จัดการบัญชี Google Drive', bodyHtml, `<button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>`);
+    NEXUS.UI.openModal('จัดการบัญชี Google Drive (MultiDrive_Accounts)', bodyHtml, `<button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>`, { large: true });
+
+    document.querySelectorAll('#globalModalBody [data-md-ping]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const acc = this._accounts.find(a => a.id === btn.getAttribute('data-md-ping'));
+        if (!acc) return;
+        try {
+          NEXUS.UI.showLoading('กำลังตรวจเช็กพื้นที่ว่างของ ' + acc.label + '...');
+          const ping = await this._callBridge(acc, 'ping');
+          if (ping.account) {
+            const saved = await NEXUS.API.call('multidrive_save', {
+              id: acc.id,
+              label: acc.label,
+              color: acc.color,
+              url: acc.url,
+              useDefaultKey: acc.useDefaultKey,
+              secretKey: acc.useDefaultKey ? '' : acc.secretKey,
+              shared: acc.shared,
+              email: ping.account.email || acc.email,
+              usedGB: ping.account.usedGB || 0,
+              limitGB: ping.account.limitGB || 0
+            });
+            this._upsertLocalAccount(saved.account);
+            NEXUS.UI.toast(`อัปเดตพื้นที่ ${acc.label}: ${saved.account.usedGB}/${saved.account.limitGB} GB`, 'success');
+            NEXUS.UI.closeModal();
+            this.render();
+          }
+        } catch (err) {
+          NEXUS.UI.toast(err.message || 'ตรวจสอบการเชื่อมต่อไม่สำเร็จ', 'error');
+        } finally {
+          NEXUS.UI.hideLoading();
+        }
+      });
+    });
 
     document.querySelectorAll('#globalModalBody [data-md-edit]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -561,28 +840,160 @@ NEXUS.MOD_MULTIDRIVE = {
     });
 
     document.querySelectorAll('#globalModalBody [data-md-del]').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const id = btn.getAttribute('data-md-del');
-        this._accounts = this._accounts.filter(a => a.id !== id);
-        if (this._activeAccountId === id) this._activeAccountId = this._accounts[0] ? this._accounts[0].id : '';
-        this._saveAccountsToStorage();
-        NEXUS.UI.closeModal();
-        this._folders = [];
-        this._files = [];
-        this.render();
+        const acc = this._accounts.find(a => a.id === id);
+        if (!acc) return;
+        try {
+          NEXUS.UI.showLoading('กำลังลบบัญชีออกจาก Google Sheets...');
+          await NEXUS.API.call('multidrive_delete', { id });
+          this._accounts = this._accounts.filter(a => a.id !== id);
+          if (this._activeAccountId === id) {
+            this._activeAccountId = this._accounts[0] ? this._accounts[0].id : '';
+          }
+          this._folders = [];
+          this._files = [];
+          NEXUS.UI.closeModal();
+          this.render();
+          NEXUS.UI.toast('ลบบัญชี ' + acc.label + ' ออกจาก Google Sheets แล้ว', 'success');
+        } catch (err) {
+          NEXUS.UI.toast(err.message || 'ลบบัญชีไม่สำเร็จ', 'error');
+        } finally {
+          NEXUS.UI.hideLoading();
+        }
       });
     });
   },
 
-  /* ==================== 5. Event Binding & Helpers ==================== */
+  /**
+   * หน้าต่างจัดการชีต System_Config (ตั้งค่าระบบ รหัสกุญแจกลาง LINE Bot และรีเซ็ตรหัสผ่าน)
+   */
+  async openSystemConfigModal() {
+    if (NEXUS.AUTH.isImpersonating()) {
+      return NEXUS.UI.toast('กรุณาออกจากโหมดจำลองมุมมองก่อนแก้ไข System_Config', 'error');
+    }
+
+    try {
+      NEXUS.UI.showLoading('กำลังโหลดค่าตั้งค่าจากชีต System_Config...');
+      const res = await NEXUS.API.call('multidrive_config_get');
+      const configs = Array.isArray(res.configs) ? res.configs : [];
+      NEXUS.UI.hideLoading();
+
+      const esc = NEXUS.UI.escapeHtml;
+      const bodyHtml = `
+        <p class="text-xs text-muted" style="margin-bottom:14px;">
+          ค่าทั้งหมดจะถูกบันทึกลงชีต <strong>System_Config</strong> บน Google Sheets และซิงก์เข้า Script Properties อัตโนมัติ
+          (หากกรอก <code>RESET_USERNAME</code> + <code>RESET_NEW_PASSWORD</code> ระบบจะเข้ารหัสลงชีต Users แล้วล้างรหัสผ่านดิบทิ้งทันที)
+        </p>
+
+        <form id="mdSysConfigForm" class="auth-form" style="max-height:58vh;overflow-y:auto;padding-right:4px;">
+          ${configs.map((c, idx) => {
+            const meta = this.CONFIG_META[c.key] || { label: c.key, secret: /KEY|TOKEN|PASS|SECRET/i.test(c.key) };
+            return `
+              <div class="form-group" data-cfg-row="${idx}" data-cfg-key="${esc(c.key)}">
+                <label for="sysCfg_${idx}">${esc(meta.label)}</label>
+                <div class="input-group-inline">
+                  <input
+                    type="${meta.secret ? 'password' : 'text'}"
+                    id="sysCfg_${idx}"
+                    class="form-control"
+                    value="${esc(c.value)}"
+                    autocomplete="off"
+                    placeholder="${c.key === 'RESET_NEW_PASSWORD' ? 'เว้นว่างหากไม่ต้องการเปลี่ยนรหัสผ่าน' : ''}"
+                  />
+                  ${meta.secret ? `
+                    <button type="button" class="btn btn-outline btn-sm" data-toggle-secret="sysCfg_${idx}" title="แสดง/ซ่อนค่า">
+                      <i data-lucide="eye"></i>
+                    </button>
+                  ` : ''}
+                </div>
+                ${c.description ? `<span class="form-hint">${esc(c.description)}</span>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </form>
+      `;
+
+      const footerHtml = `
+        <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ยกเลิก</button>
+        <button type="button" id="btnMdSaveSysConfig" class="btn btn-primary">
+          <i data-lucide="save"></i> บันทึกและใช้งานทันที
+        </button>
+      `;
+
+      NEXUS.UI.openModal('ตั้งค่าระบบและรหัสผ่านกลาง (System_Config)', bodyHtml, footerHtml, { large: true });
+
+      document.querySelectorAll('#globalModalBody [data-toggle-secret]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const inp = document.getElementById(btn.getAttribute('data-toggle-secret'));
+          if (!inp) return;
+          inp.type = inp.type === 'password' ? 'text' : 'password';
+        });
+      });
+
+      document.getElementById('btnMdSaveSysConfig').addEventListener('click', async () => {
+        const updatedList = [];
+        document.querySelectorAll('#mdSysConfigForm [data-cfg-row]').forEach(row => {
+          const idx = row.getAttribute('data-cfg-row');
+          const key = row.getAttribute('data-cfg-key');
+          const inp = document.getElementById('sysCfg_' + idx);
+          const orig = configs[Number(idx)];
+          updatedList.push({
+            key: key,
+            value: inp ? inp.value : '',
+            description: orig ? orig.description : ''
+          });
+        });
+
+        try {
+          NEXUS.UI.showLoading('กำลังบันทึกค่าลงชีต System_Config...');
+          const saveRes = await NEXUS.API.call('multidrive_config_save', { configs: updatedList });
+          NEXUS.UI.closeModal();
+
+          const applied = saveRes.applied || {};
+          if (applied.passwordResetUser) {
+            NEXUS.UI.toast(`บันทึกค่าตั้งค่า และเปลี่ยนรหัสผ่านของ @${applied.passwordResetUser} เรียบร้อย`, 'success');
+          } else {
+            NEXUS.UI.toast('บันทึกและซิงก์ค่าตั้งค่าระบบเรียบร้อยแล้ว', 'success');
+          }
+
+          // โหลดรายชื่อบัญชี Drive ใหม่เผื่อมีการเปลี่ยน DEFAULT_BRIDGE_KEY
+          await this.loadAccountsFromCloud(true);
+        } catch (err) {
+          NEXUS.UI.toast(err.message || 'บันทึก System_Config ไม่สำเร็จ', 'error');
+        } finally {
+          NEXUS.UI.hideLoading();
+        }
+      });
+    } catch (err) {
+      NEXUS.UI.hideLoading();
+      NEXUS.UI.toast(err.message || 'โหลด System_Config ไม่สำเร็จ', 'error');
+    }
+  },
+
+  /* ==================== 6. Event Binding & Helpers ==================== */
 
   _bindEvents(container) {
+    const btnSysCfg = container.querySelector('#btnMdSystemConfig');
+    const btnSync = container.querySelector('#btnMdSyncAccounts');
+    const btnRetryAcc = container.querySelector('#btnMdRetryAccounts');
     const btnAdd = container.querySelector('#btnMdAddAccount');
     const btnEmptyAdd = container.querySelector('#btnMdEmptyAdd');
     const btnManage = container.querySelector('#btnMdManageAccounts');
+    const btnImport = container.querySelector('#btnMdImportLegacy');
+    const btnDismiss = container.querySelector('#btnMdDismissLegacy');
+
+    if (btnSysCfg) btnSysCfg.addEventListener('click', () => this.openSystemConfigModal());
+    if (btnSync) btnSync.addEventListener('click', () => this.loadAccountsFromCloud(false));
+    if (btnRetryAcc) btnRetryAcc.addEventListener('click', () => this.loadAccountsFromCloud(false));
     if (btnAdd) btnAdd.addEventListener('click', () => this.openAccountModal(null));
     if (btnEmptyAdd) btnEmptyAdd.addEventListener('click', () => this.openAccountModal(null));
     if (btnManage) btnManage.addEventListener('click', () => this.openManageAccountsModal());
+    if (btnImport) btnImport.addEventListener('click', () => this._importLegacyAccounts());
+    if (btnDismiss) btnDismiss.addEventListener('click', () => {
+      this._legacyToImport = [];
+      this.render();
+    });
 
     container.querySelectorAll('[data-md-select-acc]').forEach(card => {
       card.addEventListener('click', () => {
@@ -595,8 +1006,8 @@ NEXUS.MOD_MULTIDRIVE = {
 
     const searchInput = container.querySelector('#mdSearchInput');
     if (searchInput) {
-      searchInput.addEventListener('input', (e) => { this._searchQuery = e.target.value; });
-      searchInput.addEventListener('keydown', (e) => {
+      searchInput.addEventListener('input', e => { this._searchQuery = e.target.value; });
+      searchInput.addEventListener('keydown', e => {
         if (e.key === 'Enter') { e.preventDefault(); this._searchAllAccounts(); }
       });
     }
@@ -716,18 +1127,5 @@ NEXUS.MOD_MULTIDRIVE = {
     const crumbs = this._breadcrumbsByAcc[accId];
     if (!crumbs || crumbs.length === 0) return '';
     return crumbs[crumbs.length - 1].id || '';
-  },
-
-  _loadAccountsFromStorage() {
-    try {
-      const raw = localStorage.getItem(this.STORAGE_KEY);
-      this._accounts = raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      this._accounts = [];
-    }
-  },
-
-  _saveAccountsToStorage() {
-    localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this._accounts));
   }
 };
