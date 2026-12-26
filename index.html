@@ -13,13 +13,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <!-- โหลด CSS ครบทั้ง 3 ไฟล์ตามลำดับ (responsive.css ต้องอยู่ล่างสุดเสมอ) -->
-  <link rel="stylesheet" href="css/theme.css?v=3.2" />
-  <link rel="stylesheet" href="css/components.css?v=3.2" />
-  <link rel="stylesheet" href="css/responsive.css?v=3.2" />
+  <link rel="stylesheet" href="css/theme.css?v=3.4" />
+  <link rel="stylesheet" href="css/components.css?v=3.4" />
+  <link rel="stylesheet" href="css/responsive.css?v=3.4" />
 
-  <!-- ไลบรารีไอคอน Lucide และ QR Code (ผ่าน jsDelivr) -->
+  <!-- ไลบรารีไอคอน Lucide, สร้าง QR Code และอ่าน/สแกน QR Code (jsQR) ผ่าน jsDelivr -->
   <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 </head>
 <body>
   <!-- ==================== 1. แถบแจ้งเตือนโหมดจำลองมุมมองผู้ใช้ (Impersonation) ==================== -->
@@ -150,13 +151,16 @@
               type="search"
               id="globalSearchInput"
               class="form-control"
-              placeholder="ค้นหาเอกสาร, ลิงก์ หรือแฟ้มประวัติ..."
+              placeholder="ค้นหาเว็บไซต์/ระบบ, เอกสาร หรือแฟ้มประวัติ..."
               autocomplete="off"
             />
           </div>
         </div>
 
         <div class="topbar-actions" style="display:flex;align-items:center;gap:8px;">
+          <button type="button" id="btnOpenQrBridge" class="btn-icon-sm" title="สแกน QR ↔ เปิดลิงก์และพรีวิวหน้าเว็บ">
+            <i data-lucide="scan-line"></i>
+          </button>
           <button type="button" id="btnGlobalRefresh" class="btn-icon-sm" title="ซิงก์ข้อมูลล่าสุด">
             <i data-lucide="refresh-cw"></i>
           </button>
@@ -247,17 +251,18 @@
     };
   </script>
 
-  <script src="js/01_config_api.js?v=3.3" onerror="__trackScriptError('js/01_config_api.js')"></script>
-  <script src="js/02_auth_rbac.js?v=3.3" onerror="__trackScriptError('js/02_auth_rbac.js')"></script>
-  <script src="js/03_mod_home.js?v=3.3" onerror="__trackScriptError('js/03_mod_home.js')"></script>
-  <script src="js/04_mod_vault.js?v=3.3" onerror="__trackScriptError('js/04_mod_vault.js')"></script>
-  <script src="js/05_mod_portfolio.js?v=3.3" onerror="__trackScriptError('js/05_mod_portfolio.js')"></script>
-  <script src="js/06_mod_tools.js?v=3.3" onerror="__trackScriptError('js/06_mod_tools.js')"></script>
-  <script src="js/07_mod_pin.js?v=3.3" onerror="__trackScriptError('js/07_mod_pin.js')"></script>
-  <script src="js/08_mod_admin.js?v=3.3" onerror="__trackScriptError('js/08_mod_admin.js')"></script>
-  <script src="js/10_mod_multidrive.js?v=3.3" onerror="__trackScriptError('js/10_mod_multidrive.js')"></script>
-  <script src="js/11_mod_portal.js?v=3.3" onerror="__trackScriptError('js/11_mod_portal.js')"></script>
+  <script src="js/01_config_api.js?v=3.4" onerror="__trackScriptError('js/01_config_api.js')"></script>
+  <script src="js/02_auth_rbac.js?v=3.4" onerror="__trackScriptError('js/02_auth_rbac.js')"></script>
+  <script src="js/03_mod_home.js?v=3.4" onerror="__trackScriptError('js/03_mod_home.js')"></script>
+  <script src="js/04_mod_vault.js?v=3.4" onerror="__trackScriptError('js/04_mod_vault.js')"></script>
+  <script src="js/05_mod_portfolio.js?v=3.4" onerror="__trackScriptError('js/05_mod_portfolio.js')"></script>
+  <script src="js/06_mod_tools.js?v=3.4" onerror="__trackScriptError('js/06_mod_tools.js')"></script>
+  <script src="js/07_mod_pin.js?v=3.4" onerror="__trackScriptError('js/07_mod_pin.js')"></script>
+  <script src="js/08_mod_admin.js?v=3.4" onerror="__trackScriptError('js/08_mod_admin.js')"></script>
+  <script src="js/10_mod_multidrive.js?v=3.4" onerror="__trackScriptError('js/10_mod_multidrive.js')"></script>
+  <script src="js/11_mod_portal.js?v=3.4" onerror="__trackScriptError('js/11_mod_portal.js')"></script>
+  <script src="js/12_mod_qr_bridge.js?v=3.4" onerror="__trackScriptError('js/12_mod_qr_bridge.js')"></script>
   <!-- 09_app_init.js ต้องอยู่ลำดับสุดท้ายเสมอ เพื่อให้โหลดครบทุกโมดูลก่อนเริ่มทำงาน -->
-  <script src="js/09_app_init.js?v=3.3" onerror="__trackScriptError('js/09_app_init.js')"></script>
+  <script src="js/09_app_init.js?v=3.4" onerror="__trackScriptError('js/09_app_init.js')"></script>
 </body>
 </html>
