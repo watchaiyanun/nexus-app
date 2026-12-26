@@ -1,6 +1,7 @@
 /**
  * js/06_mod_tools.js
  * โมดูลเครื่องมือช่วยงานด่วน (Quick Doc Tools)
+ * - เชื่อมต่อ QR <-> Web Bridge (12_mod_qr_bridge.js) ทั้งแถบเปิดด่วนและในเครื่องมือ QR
  * 1. แปลงเลขไทย-อารบิก & จัดข้อความสารบรรณ (thai_num)
  * 2. Smart Paste ยศ-ชื่อ-ตำแหน่ง-สังกัด (smart_paste)
  * 3. สร้าง QR Code มาตรฐานสารบรรณ + ดาวน์โหลด PNG (qr_gen)
@@ -42,9 +43,13 @@ NEXUS.MOD_TOOLS = {
           <span class="badge badge-navy">${activeCount} เครื่องมือ</span>
         </div>
         <div class="section-actions">
-          <span class="text-xs text-muted">ออกแบบสำหรับงานสารบรรณและงานประจำวัน</span>
+          <button type="button" class="btn btn-primary btn-sm" data-open-qr-bridge="1" data-qr-autocam="1">
+            <i data-lucide="scan-line"></i> สแกน QR ↔ พรีวิวเว็บ
+          </button>
         </div>
       </div>
+
+      ${this._renderQrBridgeBanner()}
 
       ${activeCount === 0 ? `
         <div class="empty-state">
@@ -62,6 +67,8 @@ NEXUS.MOD_TOOLS = {
       `}
     `;
 
+    this._bindQrBridgeBannerEvents(el);
+
     if (activeCount > 0) {
       if (canThaiNum) this._bindThaiNumEvents(el);
       if (canSmartPaste) this._bindSmartPasteEvents(el);
@@ -70,6 +77,79 @@ NEXUS.MOD_TOOLS = {
     }
 
     if (window.lucide) window.lucide.createIcons();
+  },
+
+  /* ==================== 0. แถบทางเข้าด่วน QR <-> Web Bridge ==================== */
+
+  _renderQrBridgeBanner() {
+    return `
+      <section class="card" style="margin-bottom:16px;padding:16px 18px;border-left:4px solid var(--navy-800);display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+            <div class="vault-type-icon" style="width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg, #0f2544 0%, #1d4ed8 100%);color:#ffffff;">
+              <i data-lucide="scan-line"></i>
+            </div>
+            <div style="min-width:0;">
+              <div style="font-family:var(--font-heading);font-weight:700;font-size:1rem;color:var(--text-primary);">
+                QR ↔ Web Bridge (สแกน QR • แปลงลิงก์ • พรีวิวหน้าเว็บ 2 ทาง)
+              </div>
+              <div class="text-xs text-muted">
+                สแกน QR จากกล้อง/รูป/Ctrl+V เพื่อแสดงลิงก์พร้อมหน้าเว็บจริง หรือวางลิงก์เว็บเพื่อรับ QR Code และพรีวิวคู่กัน
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" data-open-qr-bridge="1" data-qr-autocam="1">
+              <i data-lucide="camera"></i> เปิดกล้องสแกน
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" data-open-qr-bridge="1">
+              <i data-lucide="panel-right-open"></i> เปิดหน้าต่างเต็ม
+            </button>
+          </div>
+        </div>
+
+        <div class="input-group-inline">
+          <div class="input-with-icon" style="flex:1;">
+            <i data-lucide="link-2"></i>
+            <input
+              type="url"
+              id="toolQrbQuickInput"
+              class="form-control"
+              placeholder="วางลิงก์ https://... แล้วกด Enter เพื่อเปิดหน้าเว็บคู่กับ QR Code ทันที"
+              autocomplete="off"
+            />
+          </div>
+          <button type="button" id="btnToolQrbOpen" class="btn btn-gold btn-sm">
+            <i data-lucide="qr-code"></i> เปิดพรีวิว + QR
+          </button>
+        </div>
+      </section>
+    `;
+  },
+
+  _bindQrBridgeBannerEvents(container) {
+    const quickInput = container.querySelector('#toolQrbQuickInput');
+    const btnOpen = container.querySelector('#btnToolQrbOpen');
+
+    const launchWithInput = () => {
+      const urlVal = quickInput ? quickInput.value.trim() : '';
+      if (NEXUS.MOD_QR_BRIDGE && typeof NEXUS.MOD_QR_BRIDGE.open === 'function') {
+        NEXUS.MOD_QR_BRIDGE.open({ url: urlVal, autoCamera: false });
+      } else {
+        NEXUS.UI.toast('ยังไม่พบไฟล์โมดูล js/12_mod_qr_bridge.js', 'error');
+      }
+    };
+
+    if (btnOpen) btnOpen.addEventListener('click', launchWithInput);
+    if (quickInput) {
+      quickInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          launchWithInput();
+        }
+      });
+    }
   },
 
   /* ==================== 1. การ์ดแปลงเลขไทย-อารบิก & จัดข้อความสารบรรณ ==================== */
@@ -378,17 +458,26 @@ NEXUS.MOD_TOOLS = {
         </div>
 
         <!-- กล่องพรีวิว QR พื้นขาวเสมอเพื่อให้สแกนได้แม้เปิด War Room Mode -->
-        <div class="qr-preview-box" id="qrPreviewBox">
+        <div
+          class="qr-preview-box"
+          id="qrPreviewBox"
+          style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:220px;padding:18px;border-radius:var(--radius-md);background:#ffffff;border:1px solid var(--border-color);"
+        >
           <div id="qrCanvasMount"></div>
           <div id="qrCaptionPreview" class="font-doc" style="color:#0f172a;font-weight:600;font-size:0.95rem;text-align:center;"></div>
           <p id="qrPlaceholderText" class="text-xs" style="color:#64748b;">วางลิงก์แล้วกด "สร้าง QR" เพื่อดูตัวอย่าง</p>
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--border-color);margin-top:auto;">
-          <button type="button" id="btnQrClear" class="btn btn-ghost btn-sm" style="color:var(--danger);">
-            <i data-lucide="x"></i> ล้างค่า
-          </button>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="btnQrClear" class="btn btn-ghost btn-sm" style="color:var(--danger);">
+              <i data-lucide="x"></i> ล้างค่า
+            </button>
+            <button type="button" id="btnQrOpenBridge" class="btn btn-outline btn-sm" title="ส่งลิงก์นี้ไปดูหน้าเว็บคู่กับ QR หรือสแกน QR">
+              <i data-lucide="scan-line"></i> พรีวิวเว็บ / สแกน
+            </button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btnQrCopyImg" class="btn btn-outline btn-sm" disabled>
               <i data-lucide="clipboard"></i> คัดลอกรูป
             </button>
@@ -408,6 +497,7 @@ NEXUS.MOD_TOOLS = {
     const pickerEl = container.querySelector('#qrVaultPicker');
     const btnGen = container.querySelector('#btnQrGenerate');
     const btnClear = container.querySelector('#btnQrClear');
+    const btnOpenBridge = container.querySelector('#btnQrOpenBridge');
     const btnDown = container.querySelector('#btnQrDownload');
     const btnCopyImg = container.querySelector('#btnQrCopyImg');
 
@@ -463,6 +553,17 @@ NEXUS.MOD_TOOLS = {
         this._qrText = '';
         this._qrCaption = '';
         this._renderQrPreview();
+      });
+    }
+
+    if (btnOpenBridge) {
+      btnOpenBridge.addEventListener('click', () => {
+        const val = (inputEl.value || this._qrText || '').trim();
+        if (NEXUS.MOD_QR_BRIDGE && typeof NEXUS.MOD_QR_BRIDGE.open === 'function') {
+          NEXUS.MOD_QR_BRIDGE.open({ url: val, autoCamera: false });
+        } else {
+          NEXUS.UI.toast('ยังไม่พบไฟล์โมดูล js/12_mod_qr_bridge.js', 'error');
+        }
       });
     }
 
@@ -644,7 +745,7 @@ NEXUS.MOD_TOOLS = {
             <span id="clSyncLabel">${this._isSavingChecklist ? 'กำลังบันทึกลง Google Sheets...' : 'ซิงก์ข้อมูลกับ Google Sheets อัตโนมัติ'}</span>
             <span id="clPercentLabel">${percent}%</span>
           </div>
-          <div style="height:7px;border-radius:var(--radius-full);background:var(--bg-subtle);overflow:hidden;">
+          <div style="height:7px;border-radius:var(--radius-pill);background:var(--bg-subtle);overflow:hidden;">
             <div id="clProgressBar" style="height:100%;width:${percent}%;background:linear-gradient(90deg, var(--navy-700), var(--gold-500));transition:width 0.25s ease;"></div>
           </div>
         </div>
@@ -705,7 +806,7 @@ NEXUS.MOD_TOOLS = {
 
     return list.map(it => `
       <div class="checklist-item ${it.done ? 'done' : ''}">
-        <label class="checklist-left">
+        <label class="checklist-left" style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer;">
           <input type="checkbox" data-cl-toggle="${esc(it.id)}" ${it.done ? 'checked' : ''} />
           <span class="checklist-text text-sm" style="word-break:break-word;">${esc(it.text)}</span>
         </label>
