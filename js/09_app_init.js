@@ -1,7 +1,7 @@
 /**
  * js/09_app_init.js
  * ตัวควบคุมหลักของแอปพลิเคชัน NEXUS (App Bootstrapper, Router, Preloader, Theme & Global Search)
- * ฉบับอัปเดต: รองรับโมดูลเสริม Multi-Drive Hub (js/10_mod_multidrive.js) และ Deep-Link #multidrive
+ * ฉบับแก้ไข: เปิดหน้าจอทันทีไม่ค้างหน้าโหลด, ค้นหากล่องเนื้อหาอัตโนมัติทุกชื่อ ID และดักจับ Error รายโมดูล
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -40,15 +40,27 @@ NEXUS.APP = {
     NEXUS.RBAC.renderUserIdentity();
     NEXUS.RBAC.renderNavigation();
 
-    // โหลดข้อมูลตั้งต้น (Vault, Portfolio, Settings) แบบขนานก่อนเรนเดอร์หน้าแรก
-    await this.preloadData(true);
-
+    // เปิดหน้าจอทันที ไม่ต้องรอค้างอยู่ที่ "กำลังเตรียมข้อมูลระบบ..."
     const startTab = this._getTabFromHash();
     const targetTab = NEXUS.RBAC.canAccessApp(startTab) ? startTab : 'home';
     this.navigate(targetTab, { forceRender: true });
+
+    // ซิงก์ข้อมูลหลักจาก Google Sheets แบบเบื้องหลัง แล้วอัปเดตหน้าปัจจุบันอัตโนมัติเมื่อเสร็จ
+    await this.preloadData(true);
+    const currentTab = NEXUS.STATE.activeTab || 'home';
+    if (['home', 'vault', 'portfolio'].includes(currentTab)) {
+      this.renderActiveModule();
+    }
   },
 
-  /* ==================== 1. Data Preloader (โหลดข้อมูลหลักจาก Google Sheets) ==================== */
+  /* ==================== 1. Data Preloader (โหลดข้อมูลหลักพร้อม Timeout ป้องกันค้าง) ==================== */
+
+  _withTimeout(promise, ms = 15000) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('หมดเวลาเชื่อมต่อ API (Timeout)')), ms))
+    ]);
+  },
 
   async preloadData(silent = false) {
     if (this._isSyncing) return;
@@ -66,7 +78,7 @@ NEXUS.APP = {
 
       if (NEXUS.RBAC.canAccessApp('vault')) {
         tasks.push(
-          NEXUS.API.call('vault_list')
+          this._withTimeout(NEXUS.API.call('vault_list'))
             .then(res => { NEXUS.STATE.vaultItems = res.items || []; })
             .catch(err => { console.warn('vault_list:', err.message); })
         );
@@ -76,7 +88,7 @@ NEXUS.APP = {
 
       if (NEXUS.RBAC.canAccessApp('portfolio')) {
         tasks.push(
-          NEXUS.API.call('portfolio_list')
+          this._withTimeout(NEXUS.API.call('portfolio_list'))
             .then(res => { NEXUS.STATE.portfolioItems = res.items || []; })
             .catch(err => { console.warn('portfolio_list:', err.message); })
         );
@@ -84,9 +96,8 @@ NEXUS.APP = {
         NEXUS.STATE.portfolioItems = [];
       }
 
-      // โหลดค่าตั้งค่าส่วนตัว (Checklist, หมวดหมู่คลังลับ)
       tasks.push(
-        NEXUS.API.call('personal_settings_get')
+        this._withTimeout(NEXUS.API.call('personal_settings_get'))
           .then(res => {
             NEXUS.STATE.settings = Object.assign({}, NEXUS.STATE.settings || {}, res.settings || {});
           })
@@ -107,7 +118,53 @@ NEXUS.APP = {
     }
   },
 
-  /* ==================== 2. SPA Router & Module Renderer ==================== */
+  /* ==================== 2. SPA Router, Auto Container Resolver & Module Renderer ==================== */
+
+  /**
+   * ค้นหากล่องเนื้อหาหลักใน index.html อัตโนมัติ (รองรับหลายชื่อ ID และสร้าง #mainContent ภายในให้โมดูลอื่นใช้ร่วมกัน)
+   */
+  _getMainContainer() {
+    const exact = document.getElementById('mainContent');
+    if (exact) return exact;
+
+    const candidateIds = [
+      'pageContent',
+      'viewContainer',
+      'appContent',
+      'contentArea',
+      'moduleContainer',
+      'mainViewport',
+      'mainView',
+      'appBody',
+      'contentBody',
+      'workspaceContent'
+    ];
+
+    let host = null;
+    for (const id of candidateIds) {
+      const el = document.getElementById(id);
+      if (el && !el.querySelector('header') && !el.querySelector('#globalSearchInput')) {
+        host = el;
+        break;
+      }
+    }
+
+    if (!host) {
+      const selectors = ['.content-body', '.main-content', '.page-content', '.app-content', '#appShell main', 'main'];
+      for (const sel of selectors) {
+        const el = document.querySelector(sel);
+        if (el && !el.querySelector('header') && !el.querySelector('#globalSearchInput')) {
+          host = el;
+          break;
+        }
+      }
+    }
+
+    if (!host) return null;
+
+    host.innerHTML = '<div id="mainContent"></div>';
+    return document.getElementById('mainContent');
+  },
 
   navigate(tab, options = {}) {
     let target = String(tab || 'home').trim();
@@ -121,13 +178,11 @@ NEXUS.APP = {
 
     NEXUS.STATE.activeTab = target;
 
-    // ปิด Drawer ต่างๆ ที่อาจเปิดค้างอยู่เมื่อเปลี่ยนหน้า
     this._closeMobileSidebar();
     if (NEXUS.UI && typeof NEXUS.UI.closePreview === 'function') {
       NEXUS.UI.closePreview();
     }
 
-    // อัปเดต Hash URL สำหรับทำ Bookmark / ปุ่ม Back ของเบราว์เซอร์
     if (!options.skipHashUpdate) {
       const expectedHash = '#' + target;
       if (window.location.hash !== expectedHash) {
@@ -136,15 +191,11 @@ NEXUS.APP = {
       }
     }
 
-    // อัปเดตสถานะปุ่มเมนูและชื่อหัวข้อบน Header
     NEXUS.RBAC.renderNavigation();
     this._updateHeaderTitle(target);
-
-    // เรนเดอร์โมดูลปลายทาง
     this.renderActiveModule();
 
-    // เลื่อนพื้นที่เนื้อหากลับขึ้นด้านบนสุด
-    const mainWrap = document.getElementById('mainContent');
+    const mainWrap = this._getMainContainer();
     if (mainWrap && typeof mainWrap.scrollTo === 'function') {
       mainWrap.scrollTo({ top: 0, behavior: 'auto' });
     }
@@ -152,8 +203,11 @@ NEXUS.APP = {
   },
 
   renderActiveModule() {
-    const container = document.getElementById('mainContent');
-    if (!container) return;
+    const container = this._getMainContainer();
+    if (!container) {
+      console.error('NEXUS Error: ไม่พบกล่องเนื้อหาหลัก (#mainContent) ใน index.html');
+      return;
+    }
 
     const tab = NEXUS.STATE.activeTab || 'home';
 
@@ -198,7 +252,23 @@ NEXUS.APP = {
       return;
     }
 
-    entry.obj.render(container);
+    try {
+      entry.obj.render(container);
+    } catch (err) {
+      console.error('Module Render Error (' + tab + '):', err);
+      const esc = NEXUS.UI && NEXUS.UI.escapeHtml ? NEXUS.UI.escapeHtml : (s => String(s));
+      container.innerHTML = `
+        <div class="empty-state">
+          <i data-lucide="alert-triangle" style="color:var(--danger);"></i>
+          <h3 style="margin-bottom:6px;">เกิดข้อผิดพลาดขณะเปิดโมดูล ${esc(tab)}</h3>
+          <p class="text-sm text-muted" style="margin-bottom:14px;">${esc(err.message || String(err))}</p>
+          <button type="button" class="btn btn-outline btn-sm" onclick="location.reload()">
+            <i data-lucide="refresh-cw"></i> รีโหลดหน้าเว็บ
+          </button>
+        </div>
+      `;
+      if (window.lucide) window.lucide.createIcons();
+    }
   },
 
   _getTabFromHash() {
@@ -247,13 +317,11 @@ NEXUS.APP = {
   /* ==================== 4. Global Controls, Mobile Sidebar & Global Search ==================== */
 
   _bindGlobalControls() {
-    // ปุ่มสลับธีม Light/Dark
     const btnTheme = document.getElementById('btnThemeToggle');
     if (btnTheme) {
       btnTheme.addEventListener('click', () => this.toggleTheme());
     }
 
-    // ปุ่มซิงก์ข้อมูลทั้งหมด
     const btnSync = document.getElementById('btnGlobalRefresh') || document.getElementById('btnSyncAll');
     if (btnSync) {
       btnSync.addEventListener('click', async () => {
@@ -262,7 +330,6 @@ NEXUS.APP = {
       });
     }
 
-    // ปุ่มเปิด-ปิด Sidebar บนมือถือ
     const btnMenu = document.getElementById('btnMobileMenu') || document.getElementById('btnToggleSidebar');
     const sidebarBackdrop = document.getElementById('sidebarBackdrop');
     if (btnMenu) {
@@ -272,7 +339,6 @@ NEXUS.APP = {
       sidebarBackdrop.addEventListener('click', () => this._closeMobileSidebar());
     }
 
-    // ช่องค้นหา Global Search บนแถบ Header
     const searchInput = document.getElementById('globalSearchInput');
     if (searchInput) {
       searchInput.addEventListener('keydown', (e) => {
@@ -284,7 +350,6 @@ NEXUS.APP = {
       });
     }
 
-    // รองรับปุ่มย้อนกลับ/ไปข้างหน้าของเบราว์เซอร์ตาม Hash
     window.addEventListener('hashchange', () => {
       if (this._ignoreNextHash) {
         this._ignoreNextHash = false;
@@ -297,7 +362,6 @@ NEXUS.APP = {
       }
     });
 
-    // คีย์ลัด Ctrl+K (ค้นหาด่วน) และ Esc (ปิดหน้าต่างที่เปิดอยู่)
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         if (!NEXUS.AUTH || !NEXUS.AUTH.getActiveUser()) return;
