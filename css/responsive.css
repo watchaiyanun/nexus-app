@@ -1,0 +1,444 @@
+/**
+ * css/responsive.css
+ * ระบบปรับแต่งการแสดงผลทุกขนาดหน้าจอ (Responsive Design) สำหรับ NEXUS
+ * รองรับ Desktop, Tablet, Mobile และมือถือหน้าจอเล็ก (320px - 480px)
+ */
+
+/* ==================== 1. กฎพื้นฐานป้องกันหน้าจอล้นทุกอุปกรณ์ ==================== */
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+img,
+svg,
+video,
+iframe {
+  max-width: 100%;
+}
+
+/* ตัดคำลิงก์หรือชื่อไฟล์ยาวๆ ไม่ให้ดันการ์ดทะลุขอบจอ */
+.vault-card-title,
+.checklist-item,
+.modal-body,
+.preview-drawer {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* เลื่อนตารางและแถบสไลด์แนวนอนแบบนุ่มนวลบนจอสัมผัส */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ซ่อนแถบ Scrollbar บนแถบที่ตั้งใจให้ใช้นิ้วปัดแนวนอน */
+.filter-pills,
+#mdBreadcrumbBar,
+#bottomNav {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.filter-pills::-webkit-scrollbar,
+#mdBreadcrumbBar::-webkit-scrollbar,
+#bottomNav::-webkit-scrollbar {
+  display: none;
+}
+
+/* ==================== 2. แท็บเล็ตและหน้าจอกลาง (<= 1023px) ==================== */
+@media (max-width: 1023px) {
+  #sidebar {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 9200;
+    width: min(280px, 84vw) !important;
+    transform: translateX(-105%);
+    transition: transform 0.25s ease;
+    box-shadow: 12px 0 32px rgba(15, 23, 42, 0.22);
+  }
+
+  #sidebar.open {
+    transform: translateX(0);
+  }
+
+  #sidebarBackdrop {
+    position: fixed !important;
+    inset: 0;
+    z-index: 9150;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(2px);
+  }
+
+  .vault-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  .preview-drawer {
+    width: min(680px, 94vw) !important;
+  }
+}
+
+/* ==================== 3. มือถือทั่วไป (<= 767px) ==================== */
+@media (max-width: 767px) {
+  /* เว้นระยะด้านล่างไม่ให้แถบเมนูล่างบังเนื้อหา */
+  #mainContent,
+  .content-body,
+  .main-content {
+    padding: 12px 12px calc(84px + env(safe-area-inset-bottom, 0px)) 12px !important;
+  }
+
+  /* แถบ Header ด้านบนให้กระชับและไม่ล้น */
+  header,
+  .topbar,
+  .app-header {
+    padding: 10px 12px !important;
+    gap: 8px !important;
+    flex-wrap: wrap;
+  }
+
+  #headerPageTitle,
+  #pageTitle {
+    font-size: 1.02rem !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 52vw;
+  }
+
+  /* ช่องค้นหา Global Search ลงมาเต็มความกว้างแถวที่ 2 บนมือถือ */
+  #globalSearchInput {
+    font-size: 16px !important; /* ป้องกัน iOS Safari ซูมหน้าจอเมื่อกดพิมพ์ */
+    width: 100% !important;
+  }
+
+  .header-search,
+  .topbar-search,
+  .search-box {
+    order: 10;
+    flex: 1 1 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    margin-top: 2px;
+  }
+
+  /* แถบแจ้งเตือนโหมดจำลองมุมมองผู้ใช้ */
+  #impersonateBanner {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px !important;
+    font-size: 0.82rem;
+  }
+
+  /* แถบหัวข้อ Section และปุ่มคำสั่งด้านบน */
+  .section-header {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .section-title {
+    flex-wrap: wrap;
+    gap: 6px !important;
+    font-size: 1rem !important;
+  }
+
+  .section-actions {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 8px !important;
+    width: 100%;
+  }
+
+  .section-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 38px;
+  }
+
+  /* แถบการ์ดบัญชี Multi-Drive เปลี่ยนเป็นสไลด์แนวนอนเพื่อไม่ให้ดันรายการไฟล์ตกจอ */
+  .kpi-grid:has([data-md-select-acc]) {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scroll-snap-type: x mandatory;
+    gap: 10px !important;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kpi-grid:has([data-md-select-acc]) > .kpi-card {
+    flex: 0 0 78vw !important;
+    max-width: 280px !important;
+    scroll-snap-align: start;
+    padding: 12px !important;
+  }
+
+  /* Toolbar ค้นหาและตัวกรอง */
+  .vault-toolbar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .vault-toolbar .input-with-icon {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .vault-toolbar > div:last-child {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  /* ปุ่มกรองและ Breadcrumb ปัดซ้าย-ขวาแถวเดียว ไม่กินพื้นที่แนวตั้ง */
+  .filter-pills,
+  #mdBreadcrumbBar {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    width: 100%;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .filter-pill,
+  #mdBreadcrumbBar > * {
+    flex-shrink: 0 !important;
+    white-space: nowrap;
+  }
+
+  /* กริดเอกสารและฟอร์มเป็น 1 คอลัมน์เต็มความกว้าง */
+  .vault-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+
+  .vault-card {
+    padding: 12px !important;
+  }
+
+  .form-row {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+
+  /* ป้องกัน iOS Auto-Zoom ทุกช่องกรอกข้อมูล */
+  input[type="text"],
+  input[type="search"],
+  input[type="url"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  select,
+  textarea,
+  .form-control {
+    font-size: 16px !important;
+    min-height: 42px;
+  }
+
+  .input-group-inline {
+    display: flex;
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  /* ตารางข้อมูลบนมือถือ: อ่านง่าย กดได้ไม่ซ้อนทับ */
+  .data-table th,
+  .data-table td {
+    padding: 9px 10px !important;
+    font-size: 0.84rem !important;
+  }
+
+  /* แถบเมนูด้านล่าง (Bottom Nav) รองรับ 7 โมดูลแบบเลื่อนซ้าย-ขวาได้สบายนิ้ว */
+  #bottomNav {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    justify-content: flex-start !important;
+    gap: 2px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) 8px !important;
+    height: auto !important;
+    z-index: 9000;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  #bottomNav .bottom-nav-item {
+    flex: 0 0 auto !important;
+    min-width: 68px;
+    padding: 6px 8px !important;
+    font-size: 0.72rem !important;
+    gap: 3px !important;
+    white-space: nowrap;
+  }
+
+  /* หน้าต่าง Modal แบบ Bottom Sheet เต็มความกว้างจอมือถือ */
+  #globalModalBackdrop {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  #globalModalDialog,
+  #globalModalBackdrop .modal-dialog,
+  #globalModalBackdrop .modal-lg {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    max-height: 92vh !important;
+    max-height: 92dvh !important;
+    margin: 0 !important;
+    border-radius: 18px 18px 0 0 !important;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .modal-header {
+    padding: 14px 16px !important;
+  }
+
+  .modal-body {
+    padding: 14px 16px !important;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .modal-footer {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)) 16px !important;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .modal-footer .btn {
+    flex: 1 1 44%;
+    justify-content: center;
+    min-height: 42px;
+  }
+
+  /* หน้าต่าง Preview Drawer เต็มหน้าจอบนมือถือ */
+  #previewDrawerBackdrop .preview-drawer {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+  }
+
+  .preview-iframe-wrap,
+  .preview-iframe-wrap iframe {
+    min-height: 62vh !important;
+    height: 68dvh !important;
+    width: 100% !important;
+  }
+
+  /* ยก Toast ขึ้นเหนือแถบเมนูล่าง ไม่ให้บังปุ่มนำทาง */
+  #toastContainer {
+    left: 12px !important;
+    right: 12px !important;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+    max-width: none !important;
+  }
+}
+
+/* ==================== 4. มือถือหน้าจอเล็กมาก (<= 480px เช่น 320px - 390px) ==================== */
+@media (max-width: 480px) {
+  #mainContent,
+  .content-body,
+  .main-content {
+    padding: 10px 10px calc(82px + env(safe-area-inset-bottom, 0px)) 10px !important;
+  }
+
+  /* การ์ด KPI ทั่วไปปรับเป็น 1 คอลัมน์บนจอเล็กมาก เพื่อไม่ให้ตัวหนังสือเบียดตกบรรทัด */
+  .kpi-grid:not(:has([data-md-select-acc])) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 8px !important;
+  }
+
+  .kpi-grid:has([data-md-select-acc]) > .kpi-card {
+    flex: 0 0 84vw !important;
+  }
+
+  /* หน้าล็อกอินให้พอดีจอเล็ก */
+  #loginOverlay .login-card,
+  #loginOverlay .auth-card {
+    width: calc(100vw - 24px) !important;
+    max-width: 100% !important;
+    padding: 20px 16px !important;
+  }
+
+  .card {
+    padding: 12px !important;
+    border-radius: 12px !important;
+  }
+
+  .btn,
+  .btn-sm {
+    padding: 8px 10px !important;
+    font-size: 0.84rem !important;
+  }
+
+  .btn-icon-sm {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  /* รายการจัดการบัญชี (Checklist item) เรียงปุ่มลงล่างเมื่อจอแคบมาก */
+  .checklist-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .vault-card-head {
+    gap: 8px !important;
+  }
+
+  .vault-card-foot {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  /* แถบปุ่ม Action ด้านบนของ Multi-Drive ให้จัดเรียงเป็น 2 คอลัมน์เท่าๆ กัน */
+  .section-actions .btn {
+    flex: 1 1 calc(50% - 6px);
+    font-size: 0.8rem !important;
+  }
+
+  /* เมนูด้านล่างให้ขนาดปุ่มกะทัดรัดขึ้นเล็กน้อยบนจอ 320-360px */
+  #bottomNav .bottom-nav-item {
+    min-width: 62px;
+    font-size: 0.7rem !important;
+  }
+}
+
+/* ==================== 5. คงรูปแบบการพิมพ์ A4 (แฟ้มประวัติ Portfolio) ==================== */
+@media print {
+  #sidebar,
+  #bottomNav,
+  #toastContainer,
+  #impersonateBanner,
+  .section-actions {
+    display: none !important;
+  }
+
+  #mainContent,
+  .content-body,
+  .main-content {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+}
