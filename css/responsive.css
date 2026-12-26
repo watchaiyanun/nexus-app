@@ -1,553 +1,426 @@
 /**
- * css/responsive.css (v2.8)
- * แก้ปัญหาหน้าต่างและเนื้อหาทะลุขอบจอบนมือถือทุกรุ่น (320px - 1023px)
+ * css/responsive.css — NEXUS 3.0 Unified Design System
+ * จัดระเบียบการแสดงผลสำหรับแท็บเล็ต มือถือทั่วไป มือถือจอเล็ก (320px - 480px) และโหมดพิมพ์ A4
+ * ทำงานคู่กับ css/theme.css และ css/components.css โดยไม่ตีกันและไม่ทำให้หน้าจอกระโดด
  */
 
-/* ==================== 1. กฎฐานป้องกันการล้นจอทุกอุปกรณ์ ==================== */
-html,
-body {
-  width: 100%;
-  max-width: 100%;
-  margin: 0;
-  padding: 0;
-  overflow-x: hidden;
-  overflow-x: clip;
-  -webkit-text-size-adjust: 100%;
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-img,
-svg,
-video,
-canvas,
-iframe {
-  max-width: 100%;
-}
-
-.app-shell,
-.app-main,
-#mainContent,
-.main-content,
-.card,
-.vault-card,
-.kpi-card,
-.modal-dialog,
-.modal-body,
-.preview-drawer,
-.preview-body {
-  min-width: 0;
-}
-
+/* ==================== 1. กฎช่วยเลื่อนและตัดคำบนหน้าจอสัมผัส ==================== */
 .vault-card-title,
 .checklist-item,
 .modal-body,
-.preview-drawer,
+.preview-body,
 .topbar-title,
-td,
-th,
-p,
-a {
+.data-table td {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-.table-wrap {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  overflow-x: auto;
+.table-wrap,
+.filter-pills,
+#mdBreadcrumbBar,
+.bottom-nav {
   -webkit-overflow-scrolling: touch;
 }
 
 .filter-pills,
 #mdBreadcrumbBar,
-#bottomNav {
+.bottom-nav,
+.kpi-grid:has([data-md-select-acc]) {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
 .filter-pills::-webkit-scrollbar,
 #mdBreadcrumbBar::-webkit-scrollbar,
-#bottomNav::-webkit-scrollbar {
+.bottom-nav::-webkit-scrollbar,
+.kpi-grid:has([data-md-select-acc])::-webkit-scrollbar {
   display: none;
 }
 
-/* ซ่อนปุ่มเมนูมือถือบนจอคอมพิวเตอร์ */
-@media (min-width: 1024px) {
-  .mobile-only,
-  #btnMobileMenu,
-  #bottomNav {
-    display: none !important;
-  }
-}
-
-/* ==================== 2. แท็บเล็ตและหน้าจอ <= 1023px ==================== */
+/* ==================== 2. แท็บเล็ตและหน้าจอกลาง (<= 1023px) ==================== */
 @media (max-width: 1023px) {
-  /* ล้างโครงสร้าง Grid/Flex เดิมของ Desktop ไม่ให้ดันพื้นที่หลักตกขอบขวา */
-  #appShell,
-  .app-shell {
-    display: block !important;
-    grid-template-columns: minmax(0, 1fr) !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    padding-left: 0 !important;
-    margin-left: 0 !important;
-    overflow-x: hidden !important;
-    overflow-x: clip !important;
-  }
-
   .app-main {
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    margin-left: 0 !important;
-    padding-left: 0 !important;
-    overflow-x: hidden !important;
-    overflow-x: clip !important;
+    margin-left: 0;
   }
 
-  /* ซ่อนปุ่มพับ Sidebar ของ Desktop และแสดงปุ่มแฮมเบอร์เกอร์แทน */
-  #btnToggleSidebar {
-    display: none !important;
-  }
-
-  #btnMobileMenu,
   .mobile-only {
-    display: inline-flex !important;
+    display: inline-flex;
   }
 
-  /* Sidebar แบบลิ้นชักเลื่อนข้าง (ซ่อนสนิทเมื่อไม่ได้เปิดเพื่อไม่ให้เกิดระยะล้น) */
-  #sidebar,
+  /* เปลี่ยน Sidebar เป็นลิ้นชักเลื่อนข้างที่ซ่อนสนิทเมื่อปิด */
   .sidebar {
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    bottom: 0 !important;
-    z-index: 9200 !important;
-    width: min(280px, 84%) !important;
-    max-width: 84% !important;
-    margin: 0 !important;
-    transform: translateX(-105%) !important;
+    width: min(280px, 84vw);
+    transform: translateX(-104%);
     visibility: hidden;
     pointer-events: none;
-    transition: transform 0.25s ease, visibility 0.25s ease;
-    box-shadow: 12px 0 32px rgba(15, 23, 42, 0.22);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s ease;
+    box-shadow: none;
   }
 
-  #sidebar.open,
   .sidebar.open {
-    transform: translateX(0) !important;
+    transform: translateX(0);
     visibility: visible;
     pointer-events: auto;
+    box-shadow: var(--shadow-lg);
   }
 
-  #sidebarBackdrop,
-  .sidebar-backdrop {
-    position: fixed !important;
-    inset: 0 !important;
-    z-index: 9150 !important;
-    background: rgba(15, 23, 42, 0.48);
-    backdrop-filter: blur(2px);
+  .topbar {
+    padding: 10px 18px;
+    gap: 12px;
+  }
+
+  .main-content {
+    padding: 18px 18px 32px;
   }
 
   .vault-grid,
-  .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 12px !important;
+  .portfolio-grid,
+  .tools-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .preview-drawer {
+    width: min(720px, 94vw);
   }
 }
 
 /* ==================== 3. มือถือทั่วไป (<= 767px) ==================== */
 @media (max-width: 767px) {
-  #mainContent,
-  .main-content,
-  .content-body {
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    margin: 0 !important;
-    padding: 12px 12px calc(86px + env(safe-area-inset-bottom, 0px)) 12px !important;
-    overflow-x: hidden !important;
-    overflow-x: clip !important;
+  /* แถบแจ้งเตือนโหมดจำลองมุมมอง */
+  .impersonate-banner {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    gap: 8px;
+    font-size: 0.82rem;
   }
 
-  /* แถบ Header ด้านบนให้เรียงพอดีจอ 100% */
-  header,
-  .topbar,
-  .app-header {
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    padding: 10px 12px !important;
-    gap: 8px !important;
-    display: flex !important;
-    flex-wrap: wrap !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    height: auto !important;
+  .boot-diagnostic {
+    margin: 10px 12px 0;
+    padding: 10px 12px;
+    font-size: 0.82rem;
   }
 
-  #headerPageTitle,
-  .topbar-title,
-  #pageTitle {
-    font-size: 1rem !important;
-    white-space: nowrap;
+  /* แถบ Header ด้านบน: จัดปุ่มบนแถวแรก และย้ายช่องค้นหาลงแถวที่ 2 เต็มความกว้าง */
+  .topbar {
+    padding: 10px 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-height: auto;
+  }
+
+  .topbar-title {
+    font-size: 1.02rem;
+    max-width: 48vw;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 48vw;
-    margin: 0 !important;
   }
 
   .topbar-actions {
+    gap: 6px;
+  }
+
+  .topbar-search {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  /* พื้นที่เนื้อหาหลัก เว้นระยะด้านล่างสำหรับแถบเมนูล่างและขอบจอไร้ปุ่ม */
+  .main-content {
+    padding: 14px 12px calc(86px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* หัวข้อ Section และกลุ่มปุ่มคำสั่ง */
+  .section-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .section-title {
+    font-size: 1.04rem;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .section-actions {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .section-actions .btn {
+    flex: 1 1 auto;
+    min-height: 38px;
+  }
+
+  /* แบนเนอร์หน้าแรกและ App Launcher (2 คอลัมน์คล้ายไอคอนแอปมือถือ) */
+  .hero-banner,
+  .welcome-banner,
+  .home-hero {
+    padding: 20px 18px;
+    border-radius: var(--radius-md);
+    margin-bottom: 16px;
+  }
+
+  .app-launcher-grid,
+  .launcher-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .app-tile,
+  .launcher-card {
+    padding: 14px 13px;
+    gap: 8px;
+  }
+
+  /* แถบการ์ดบัญชี Multi-Drive: เลื่อนแนวนอนแบบ Scroll-Snap ไม่ดันรายการไฟล์ตกขอบ */
+  .kpi-grid:has([data-md-select-acc]) {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    padding-bottom: 4px;
+  }
+
+  .kpi-grid:has([data-md-select-acc]) > .kpi-card {
+    flex: 0 0 80%;
+    max-width: 280px;
+    min-width: 224px;
+    scroll-snap-align: start;
+    padding: 13px 14px;
+  }
+
+  /* แถบค้นหาและตัวกรองของ Vault / Multi-Drive */
+  .vault-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .vault-toolbar .input-with-icon {
+    min-width: 0 !important;
+    width: 100%;
+  }
+
+  .vault-toolbar > div:last-child {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  /* แถบตัวกรองและ Breadcrumb ปัดซ้าย-ขวาแถวเดียว */
+  .filter-pills,
+  #mdBreadcrumbBar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+    padding-bottom: 2px;
+  }
+
+  .filter-pill,
+  #mdBreadcrumbBar > * {
     flex-shrink: 0;
-    gap: 6px !important;
   }
 
-  /* ช่องค้นหาลงมาอยู่แถวที่ 2 เต็มความกว้าง ไม่ดันปุ่มมุมขวาตกขอบ */
-  .topbar-search,
-  .header-search,
-  .search-box {
-    order: 10;
-    flex: 1 1 100% !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    margin: 2px 0 0 0 !important;
+  /* กริดรายการและฟอร์มปรับเป็น 1 คอลัมน์เต็มหน้าจอ */
+  .vault-grid,
+  .portfolio-grid,
+  .tools-grid,
+  .form-row,
+  .perm-matrix {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
   }
 
-  .input-with-icon,
-  .input-group-inline {
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
+  .card,
+  .vault-card,
+  .portfolio-card {
+    padding: 14px;
   }
 
-  /* ป้องกัน iOS Auto-Zoom และบังคับช่องกรอกไม่ให้กว้างเกินกล่อง */
+  /* ป้องกัน iOS Safari ซูมหน้าจออัตโนมัติเมื่อแตะช่องพิมพ์ */
   input[type="text"],
   input[type="search"],
   input[type="url"],
   input[type="email"],
   input[type="password"],
   input[type="number"],
+  input[type="date"],
   select,
   textarea,
   .form-control {
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    font-size: 16px !important;
+    font-size: 16px;
     min-height: 42px;
   }
 
-  .input-group-inline > input,
-  .input-group-inline > .form-control {
-    flex: 1 1 auto !important;
-    width: auto !important;
-    min-width: 0 !important;
+  .data-table thead th,
+  .data-table tbody td {
+    padding: 10px;
+    font-size: 0.84rem;
   }
 
-  .input-group-inline > .btn {
-    flex-shrink: 0 !important;
-  }
-
-  #impersonateBanner {
-    width: 100% !important;
-    max-width: 100% !important;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 10px 12px !important;
-    font-size: 0.82rem;
-  }
-
-  /* หัวข้อ Section และกลุ่มปุ่มด้านบน */
-  .section-header {
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 10px !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    margin-bottom: 12px !important;
-  }
-
-  .section-title {
-    flex-wrap: wrap;
-    gap: 6px !important;
-    font-size: 1rem !important;
-    min-width: 0;
-  }
-
-  .section-actions {
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 8px !important;
-    width: 100% !important;
-    max-width: 100% !important;
-  }
-
-  .section-actions .btn {
-    flex: 1 1 auto;
-    justify-content: center;
-    min-height: 38px;
-    max-width: 100%;
-  }
-
-  /* การ์ดบัญชี Multi-Drive: เลื่อนแนวนอนภายในกรอบ ไม่ดันหน้าทะลุขอบ */
-  .kpi-grid:has([data-md-select-acc]) {
-    display: flex !important;
-    flex-wrap: nowrap !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    overflow-x: auto !important;
-    scroll-snap-type: x mandatory;
-    gap: 10px !important;
-    padding-bottom: 4px;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .kpi-grid:has([data-md-select-acc]) > .kpi-card {
-    flex: 0 0 80% !important;
-    max-width: 270px !important;
-    min-width: 220px !important;
-    scroll-snap-align: start;
-    padding: 12px !important;
-  }
-
-  .vault-toolbar {
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 8px !important;
-    width: 100% !important;
-    max-width: 100% !important;
-  }
-
-  .vault-toolbar > div:last-child {
-    width: 100%;
-    max-width: 100%;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .filter-pills,
-  #mdBreadcrumbBar {
-    display: flex !important;
-    flex-wrap: nowrap !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    overflow-x: auto !important;
-    padding-bottom: 2px;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .filter-pill,
-  #mdBreadcrumbBar > * {
-    flex-shrink: 0 !important;
-    white-space: nowrap;
-  }
-
-  .vault-grid,
-  .form-row {
-    grid-template-columns: minmax(0, 1fr) !important;
-    gap: 10px !important;
-    width: 100% !important;
-    max-width: 100% !important;
-  }
-
-  .card,
-  .vault-card {
-    width: 100% !important;
-    max-width: 100% !important;
-    padding: 12px !important;
-  }
-
-  /* แถบเมนูด้านล่างสำหรับมือถือ (ล็อกติดขอบซ้าย-ขวาพอดี 100%) */
-  #bottomNav,
+  /* แถบเมนูด้านล่างสำหรับมือถือ (Bottom Navigation) */
   .bottom-nav {
-    position: fixed !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    display: flex !important;
-    flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    justify-content: flex-start !important;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 350;
+    display: flex;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    overflow-x: auto;
     gap: 2px;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) 8px !important;
-    height: auto !important;
-    z-index: 9000 !important;
-    -webkit-overflow-scrolling: touch;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg-glass);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border-color);
+    box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.08);
   }
 
-  #bottomNav .bottom-nav-item {
-    flex: 0 0 auto !important;
+  .bottom-nav-item {
+    flex: 1 0 auto;
     min-width: 66px;
-    padding: 6px 8px !important;
-    font-size: 0.72rem !important;
-    gap: 3px !important;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 8px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font-heading);
+    font-size: 0.72rem;
+    font-weight: 500;
     white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
 
-  /* ==================== ล็อกหน้าต่าง Modal / Preview / Login ไม่ให้ทะลุจอเด็ดขาด ==================== */
-  #globalModalBackdrop,
+  .bottom-nav-item > svg.lucide,
+  .bottom-nav-item > [data-lucide] {
+    width: 19px;
+    height: 19px;
+  }
+
+  .bottom-nav-item.active {
+    background: var(--navy-50);
+    color: var(--navy-900);
+    font-weight: 700;
+  }
+
+  [data-theme="dark"] .bottom-nav-item.active {
+    background: var(--navy-100);
+    color: #93c5fd;
+  }
+
+  /* หน้าต่าง Modal แบบ Bottom Sheet เต็มความกว้างจอมือถือ */
   .modal-backdrop {
-    position: fixed !important;
-    inset: 0 !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    padding: 0 !important;
-    display: flex !important;
-    align-items: flex-end !important;
-    justify-content: center !important;
-    overflow: hidden !important;
+    align-items: flex-end;
+    padding: 0;
   }
 
-  #globalModalBackdrop.hidden,
-  .modal-backdrop.hidden {
-    display: none !important;
-  }
-
-  #globalModalDialog,
-  #globalModalBackdrop .modal-dialog,
-  #globalModalBackdrop .modal,
-  #globalModalBackdrop .modal-lg {
-    position: relative !important;
-    left: auto !important;
-    right: auto !important;
-    top: auto !important;
-    bottom: auto !important;
-    transform: none !important;
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    max-height: 90dvh !important;
-    margin: 0 !important;
-    border-radius: 18px 18px 0 0 !important;
-    display: flex !important;
-    flex-direction: column !important;
-    overflow: hidden !important;
+  .modal-dialog,
+  .modal-dialog.modal-lg {
+    max-width: 100%;
+    max-height: 90dvh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: none;
   }
 
   .modal-header {
-    padding: 14px 16px !important;
-    flex-shrink: 0;
+    padding: 14px 16px;
   }
 
   .modal-body {
-    padding: 14px 16px !important;
-    overflow-y: auto !important;
-    overflow-x: hidden !important;
-    flex: 1 1 auto;
-    -webkit-overflow-scrolling: touch;
+    padding: 16px;
   }
 
   .modal-footer {
-    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)) 16px !important;
-    display: flex !important;
-    flex-wrap: wrap !important;
-    gap: 8px !important;
-    flex-shrink: 0;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .modal-footer .btn {
     flex: 1 1 44%;
-    justify-content: center;
     min-height: 42px;
   }
 
-  /* หน้าต่าง Preview Drawer พอดีจอ 100% */
-  #previewDrawerBackdrop,
-  .drawer-backdrop {
-    position: fixed !important;
-    inset: 0 !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    padding: 0 !important;
-    overflow: hidden !important;
-  }
-
-  #previewDrawerBackdrop.hidden,
-  .drawer-backdrop.hidden {
-    display: none !important;
-  }
-
-  #previewDrawerBackdrop .preview-drawer,
+  /* หน้าต่าง Preview Drawer เต็มหน้าจอบนมือถือ */
   .preview-drawer {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    height: 100dvh !important;
-    margin: 0 !important;
-    border-radius: 0 !important;
-    overflow: hidden !important;
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    border-left: none;
   }
 
-  .preview-iframe-wrap,
-  .preview-iframe-wrap iframe {
-    width: 100% !important;
-    max-width: 100% !important;
-    min-height: 60dvh !important;
-    height: 68dvh !important;
+  .preview-header {
+    padding: 14px 16px;
   }
 
-  /* หน้าจอล็อกอินและหน้าจอล็อกบัญชี */
-  #loginOverlay,
-  #lockedOverlay,
+  .preview-toolbar {
+    padding: 10px 16px;
+  }
+
+  .preview-body {
+    padding: 14px 16px;
+  }
+
+  .preview-iframe-wrap {
+    height: 68dvh;
+  }
+
+  /* หน้าจอล็อกอินและ Toast แจ้งเตือนเหนือแถบเมนูล่าง */
   .login-overlay {
-    padding: 16px !important;
-    width: 100% !important;
-    max-width: 100% !important;
+    padding: 16px;
   }
 
-  #loginOverlay .login-card,
-  #lockedOverlay .login-card,
-  .login-card,
-  .auth-card {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    padding: 20px 16px !important;
-    margin: 0 !important;
+  .login-card {
+    padding: 26px 20px;
+    border-radius: var(--radius-lg);
   }
 
-  /* Toast แจ้งเตือนเหนือแถบเมนูล่าง */
-  #toastContainer,
   .toast-container {
-    left: 12px !important;
-    right: 12px !important;
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
-    width: auto !important;
-    max-width: calc(100% - 24px) !important;
+    left: 12px;
+    right: 12px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
   }
 }
 
-/* ==================== 4. มือถือหน้าจอเล็กมาก (<= 480px) ==================== */
+/* ==================== 4. มือถือหน้าจอเล็กมาก (<= 480px เช่น 320px - 390px) ==================== */
 @media (max-width: 480px) {
-  #mainContent,
-  .main-content,
-  .content-body {
-    padding: 10px 10px calc(84px + env(safe-area-inset-bottom, 0px)) 10px !important;
+  .main-content {
+    padding: 12px 10px calc(84px + env(safe-area-inset-bottom, 0px));
   }
 
   .kpi-grid:not(:has([data-md-select-acc])) {
-    grid-template-columns: minmax(0, 1fr) !important;
-    gap: 8px !important;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .kpi-grid:has([data-md-select-acc]) > .kpi-card {
+    flex: 0 0 84%;
   }
 
   .section-actions .btn {
-    flex: 1 1 calc(50% - 6px);
-    font-size: 0.8rem !important;
-    padding: 8px 8px !important;
+    flex: 1 1 calc(50% - 4px);
+    padding: 7px 10px;
+    font-size: 0.8rem;
+  }
+
+  .card,
+  .vault-card,
+  .portfolio-card {
+    padding: 12px;
   }
 
   .checklist-item {
@@ -555,26 +428,47 @@ a {
     gap: 8px;
   }
 
-  #bottomNav .bottom-nav-item {
+  .vault-card-foot {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .bottom-nav-item {
     min-width: 60px;
-    font-size: 0.68rem !important;
+    padding: 6px;
+    font-size: 0.68rem;
+  }
+
+  .login-card {
+    padding: 22px 16px;
   }
 }
 
-/* ==================== 5. คงรูปแบบการพิมพ์ A4 ==================== */
+/* ==================== 5. โหมดพิมพ์ A4 (แฟ้มประวัติ Portfolio) ==================== */
 @media print {
-  #sidebar,
-  #bottomNav,
-  #toastContainer,
-  #impersonateBanner,
+  .sidebar,
+  .sidebar-backdrop,
+  .topbar,
+  .bottom-nav,
+  .toast-container,
+  .impersonate-banner,
+  .boot-diagnostic,
   .section-actions {
     display: none !important;
   }
 
-  #mainContent,
-  .main-content,
-  .content-body {
-    padding: 0 !important;
-    margin: 0 !important;
+  .app-main {
+    margin-left: 0;
+  }
+
+  .main-content {
+    max-width: none;
+    padding: 0;
+  }
+
+  .card,
+  .portfolio-card {
+    box-shadow: none;
+    break-inside: avoid;
   }
 }
