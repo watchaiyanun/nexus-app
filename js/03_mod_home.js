@@ -1,10 +1,10 @@
 /**
- * js/03_mod_home.js
+ * js/03_mod_home.js (v6.2 — In-Place DOM Updates / Anti-Flicker)
  * หน้าแรกโฉมแอปพลิเคชัน NEXUS (Smart Life, Smart Work)
  * - ส่วนหัวกรมท่าไล่เฉด + โลโก้ NEXUS + ปุ่มแจ้งเตือน + ปุ่มตั้งค่าด่วน + แบนเนอร์ทักทาย
  * - การ์ดวันที่ พ.ศ. + พยากรณ์อากาศสดกรุงเทพฯ (Open-Meteo + แคช 30 นาที)
  * - การ์ดสถิติ 4 สี: นัดหมายวันนี้ / งานที่ต้องทำ / เวลาว่างวันนี้ / รายการโปรด
- * - วิดเจ็ต "ปฏิทินวันนี้" เชื่อม Google Calendar 2 ทาง + แตะแก้ไขหรือเพิ่มนัดหมายได้ทันที
+ * - วิดเจ็ต "ปฏิทินวันนี้" เชื่อม Google Calendar 2 ทาง + อัปเดตเฉพาะจุดไม่กระพริบทั้งหน้า
  * - ตาราง "เครื่องมือโปรด" 4x2 (8 รายการหลัก) ปรับแต่งได้ + Quick Capture + Checklist สด
  */
 window.NEXUS = window.NEXUS || {};
@@ -62,7 +62,7 @@ NEXUS.MOD_HOME = {
     const canChecklist = NEXUS.RBAC.canAccessTool('checklist');
     const canMiniUtils = NEXUS.RBAC.canAccessTool('mini_utils');
 
-    // โหลดสภาพอากาศกรุงเทพฯ และปฏิทินวันนี้แบบเบื้องหลัง (ไม่หน่วงการเปิดจอ)
+    // โหลดสภาพอากาศกรุงเทพฯ และปฏิทินวันนี้แบบเบื้องหลัง (อัปเดตเฉพาะจุด ไม่วาดหน้าซ้ำ)
     this._ensureWeatherLoaded();
     if (canCalendar) {
       this._ensureTodayCalendarLoaded();
@@ -126,7 +126,7 @@ NEXUS.MOD_HOME = {
               </button>
               <button type="button" id="btnHomeNotif" class="home-icon-btn" title="แจ้งเตือนวันนี้">
                 <i data-lucide="bell"></i>
-                ${notifCount > 0 ? `<span class="home-notif-badge">${notifCount > 99 ? '99+' : notifCount}</span>` : ''}
+                <span id="homeNotifBadge" class="home-notif-badge ${notifCount > 0 ? '' : 'hidden'}">${notifCount > 99 ? '99+' : notifCount}</span>
               </button>
               <button type="button" id="btnHomeSettings" class="home-icon-btn" title="ตั้งค่า & สแกนนิ้ว/ใบหน้า">
                 <i data-lucide="settings"></i>
@@ -272,9 +272,17 @@ NEXUS.MOD_HOME = {
     if (window.lucide) window.lucide.createIcons({ nodes: [el] });
   },
 
-  /* ==================== 2. วิดเจ็ต "ปฏิทินวันนี้" ==================== */
+  /* ==================== 2. วิดเจ็ต "ปฏิทินวันนี้" + อัปเดตเฉพาะจุด ==================== */
 
   _renderTodayCalendarCard(events, isImp, query) {
+    return `
+      <section class="home-section-card" id="homeTodayCalSection">
+        ${this._renderTodayCalendarInnerHtml(events, isImp, query)}
+      </section>
+    `;
+  },
+
+  _renderTodayCalendarInnerHtml(events, isImp, query) {
     const esc = NEXUS.UI.escapeHtml;
     const list = events.slice(0, 5);
 
@@ -295,62 +303,139 @@ NEXUS.MOD_HOME = {
     };
 
     return `
-      <section class="home-section-card">
-        <div class="home-section-head">
-          <div class="home-section-title">
-            <span class="home-title-badge badge-gold-ico"><i data-lucide="star"></i></span>
-            <span>ปฏิทินวันนี้</span>
-            ${this._calTodayFetching ? `<span class="text-xs text-muted">(กำลังซิงก์...)</span>` : ''}
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            ${!isImp ? `
-              <button type="button" id="btnHomeQuickAddEvent" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:0.76rem;">
-                <i data-lucide="plus"></i> นัดใหม่
-              </button>
-            ` : ''}
-            <button type="button" class="home-section-link" data-home-nav="calendar">
-              ดูทั้งหมด <i data-lucide="chevron-right" style="width:15px;height:15px;"></i>
-            </button>
-          </div>
+      <div class="home-section-head">
+        <div class="home-section-title">
+          <span class="home-title-badge badge-gold-ico"><i data-lucide="star"></i></span>
+          <span>ปฏิทินวันนี้</span>
+          ${this._calTodayFetching ? `<span class="text-xs text-muted">(กำลังซิงก์...)</span>` : ''}
         </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          ${!isImp ? `
+            <button type="button" id="btnHomeQuickAddEvent" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:0.76rem;">
+              <i data-lucide="plus"></i> นัดใหม่
+            </button>
+          ` : ''}
+          <button type="button" class="home-section-link" data-home-nav="calendar">
+            ดูทั้งหมด <i data-lucide="chevron-right" style="width:15px;height:15px;"></i>
+          </button>
+        </div>
+      </div>
 
-        ${list.length === 0 ? `
-          <div class="home-cal-empty">
-            <span class="text-xs text-muted">
-              ${query
-                ? 'ไม่พบนัดหมายที่ตรงกับคำค้นหา'
-                : (this._calTodayFetching ? 'กำลังดึงตารางนัดหมายจาก Google Calendar...' : 'วันนี้ยังไม่มีนัดหมายใน Google Calendar')}
-            </span>
-            ${!isImp && !query ? `
-              <button type="button" id="btnHomeEmptyAddEvent" class="btn btn-primary btn-sm">
-                <i data-lucide="calendar-plus"></i> เพิ่มนัดหมายวันนี้
+      ${list.length === 0 ? `
+        <div class="home-cal-empty">
+          <span class="text-xs text-muted">
+            ${query
+              ? 'ไม่พบนัดหมายที่ตรงกับคำค้นหา'
+              : (this._calTodayFetching ? 'กำลังดึงตารางนัดหมายจาก Google Calendar...' : 'วันนี้ยังไม่มีนัดหมายใน Google Calendar')}
+          </span>
+          ${!isImp && !query ? `
+            <button type="button" id="btnHomeEmptyAddEvent" class="btn btn-primary btn-sm">
+              <i data-lucide="calendar-plus"></i> เพิ่มนัดหมายวันนี้
+            </button>
+          ` : ''}
+        </div>
+      ` : `
+        <div class="home-cal-list">
+          ${list.map(ev => {
+            const st = catPillStyle(ev.category, ev.colorKey);
+            const timeStr = ev.allDay ? 'ทั้งวัน' : `${ev.startTime} – ${ev.endTime}`;
+            return `
+              <button type="button" class="home-cal-row" data-home-cal-ev="${esc(ev.id)}">
+                <span class="home-cal-dot" style="background:${st.dot};"></span>
+                <span class="home-cal-time">${esc(timeStr)}</span>
+                <span class="home-cal-title">${esc(ev.title)}</span>
+                <span class="home-cal-tag" style="background:${st.bg};color:${st.color};">${esc(ev.categoryLabel || 'งาน')}</span>
               </button>
-            ` : ''}
-          </div>
-        ` : `
-          <div class="home-cal-list">
-            ${list.map(ev => {
-              const st = catPillStyle(ev.category, ev.colorKey);
-              const timeStr = ev.allDay ? 'ทั้งวัน' : `${ev.startTime} – ${ev.endTime}`;
-              return `
-                <button type="button" class="home-cal-row" data-home-cal-ev="${esc(ev.id)}">
-                  <span class="home-cal-dot" style="background:${st.dot};"></span>
-                  <span class="home-cal-time">${esc(timeStr)}</span>
-                  <span class="home-cal-title">${esc(ev.title)}</span>
-                  <span class="home-cal-tag" style="background:${st.bg};color:${st.color};">${esc(ev.categoryLabel || 'งาน')}</span>
-                </button>
-              `;
-            }).join('')}
+            `;
+          }).join('')}
 
-            ${events.length > 5 ? `
-              <button type="button" class="home-cal-more-btn" data-home-nav="calendar">
-                ดูเพิ่มอีก ${events.length - 5} นัดหมายวันนี้ →
-              </button>
-            ` : ''}
-          </div>
-        `}
-      </section>
+          ${events.length > 5 ? `
+            <button type="button" class="home-cal-more-btn" data-home-nav="calendar">
+              ดูเพิ่มอีก ${events.length - 5} นัดหมายวันนี้ →
+            </button>
+          ` : ''}
+        </div>
+      `}
     `;
+  },
+
+  _bindTodayCalendarEvents(scopeEl, todayEvents) {
+    if (!scopeEl) return;
+
+    ['#btnHomeQuickAddEvent', '#btnHomeEmptyAddEvent'].forEach(sel => {
+      const btn = scopeEl.querySelector(sel);
+      if (btn) {
+        btn.addEventListener('click', () => {
+          if (NEXUS.MOD_CALENDAR) NEXUS.MOD_CALENDAR.openEventModal(null, { date: this._todayYmd() });
+          else NEXUS.APP.navigate('calendar');
+        });
+      }
+    });
+
+    scopeEl.querySelectorAll('[data-home-cal-ev]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-home-cal-ev');
+        const ev = (todayEvents || []).find(x => x.id === id);
+        if (ev && NEXUS.MOD_CALENDAR) {
+          NEXUS.MOD_CALENDAR.openEventModal(ev);
+        } else {
+          NEXUS.APP.navigate('calendar');
+        }
+      });
+    });
+
+    scopeEl.querySelectorAll('[data-home-nav]').forEach(el => {
+      el.addEventListener('click', () => {
+        const target = el.getAttribute('data-home-nav');
+        if (target) NEXUS.APP.navigate(target);
+      });
+    });
+  },
+
+  /**
+   * อัปเดตเฉพาะการ์ดปฏิทินวันนี้, ตัวเลข KPI และป้ายแจ้งเตือน โดยไม่เขียนทับทั้งหน้า
+   */
+  _updateTodayCalendarDom() {
+    if (NEXUS.STATE.activeTab !== 'home') return;
+
+    const calToday = this._getTodayCalendarData();
+    const todayEvents = Array.isArray(calToday.events) ? calToday.events : [];
+    const todayStats = calToday.stats || { freeHours: 0, totalHours: 0 };
+    const q = String(this._searchQuery || NEXUS.STATE.globalSearchQuery || '').trim();
+    const ql = q.toLowerCase();
+    const filteredEvents = ql
+      ? todayEvents.filter(ev => [ev.title, ev.location, ev.categoryLabel, ev.description].join(' ').toLowerCase().includes(ql))
+      : todayEvents;
+
+    // 1. อัปเดต KPI นัดหมายวันนี้ + เวลาว่างวันนี้
+    const kpiEvNum = document.querySelector('#btnKpiEvents .home-kpi-num');
+    if (kpiEvNum) kpiEvNum.textContent = String(todayEvents.length);
+
+    const kpiFreeNum = document.querySelector('#btnKpiFree .home-kpi-num');
+    if (kpiFreeNum) kpiFreeNum.textContent = `${todayStats.freeHours} ชม.`;
+
+    // 2. อัปเดตป้ายแจ้งเตือนมุมขวาบน
+    this._updateNotifBadgeDom();
+
+    // 3. อัปเดตเฉพาะการ์ดปฏิทินวันนี้
+    const sec = document.getElementById('homeTodayCalSection');
+    if (sec) {
+      const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
+      sec.innerHTML = this._renderTodayCalendarInnerHtml(filteredEvents, isImp, q);
+      this._bindTodayCalendarEvents(sec, todayEvents);
+      if (window.lucide) window.lucide.createIcons({ nodes: [sec] });
+    }
+  },
+
+  _updateNotifBadgeDom() {
+    const badge = document.getElementById('homeNotifBadge');
+    if (!badge) return;
+    const pendingTasksCount = this._getChecklist().filter(x => !x.done).length;
+    const calToday = this._getTodayCalendarData();
+    const evCount = Array.isArray(calToday.events) ? calToday.events.length : 0;
+    const total = pendingTasksCount + evCount;
+    badge.textContent = total > 99 ? '99+' : String(total);
+    badge.classList.toggle('hidden', total <= 0);
   },
 
   /* ==================== 3. Quick Capture Bar ==================== */
@@ -771,6 +856,9 @@ NEXUS.MOD_HOME = {
 
   async _ensureTodayCalendarLoaded(force = false) {
     if (this._calTodayFetching) return;
+    // หากระบบหลักกำลัง preloadData อยู่แล้ว ไม่ต้องยิงซ้ำซ้อน
+    if (!force && NEXUS.APP && NEXUS.APP._isSyncing) return;
+
     const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
     const today = this._todayYmd();
     const key = `${u ? u.userId : ''}:${today}`;
@@ -786,12 +874,10 @@ NEXUS.MOD_HOME = {
       if (res && res.ok) {
         NEXUS.STATE.calendarToday = res;
         if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
-        if (NEXUS.STATE.activeTab === 'home') {
-          const el = document.getElementById('mainContent');
-          if (el && !(NEXUS.APP && NEXUS.APP._isUserBusyEditing && NEXUS.APP._isUserBusyEditing())) {
-            this.render(el);
-          }
-        }
+        this._calTodayFetching = false;
+        // อัปเดตเฉพาะจุด (KPI + การ์ดปฏิทินวันนี้) ไม่วาดทั้งหน้าใหม่
+        this._updateTodayCalendarDom();
+        return;
       }
     } catch (e) {
       // กรณียังไม่ติดตั้ง 13_Service_Calendar.gs จะไม่ทำให้หน้าแรกค้าง
@@ -1057,28 +1143,9 @@ NEXUS.MOD_HOME = {
       });
     }
 
-    // วิดเจ็ตปฏิทินวันนี้
-    ['#btnHomeQuickAddEvent', '#btnHomeEmptyAddEvent'].forEach(sel => {
-      const btn = container.querySelector(sel);
-      if (btn) {
-        btn.addEventListener('click', () => {
-          if (NEXUS.MOD_CALENDAR) NEXUS.MOD_CALENDAR.openEventModal(null, { date: this._todayYmd() });
-          else NEXUS.APP.navigate('calendar');
-        });
-      }
-    });
-
-    container.querySelectorAll('[data-home-cal-ev]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const id = btn.getAttribute('data-home-cal-ev');
-        const ev = (todayEvents || []).find(x => x.id === id);
-        if (ev && NEXUS.MOD_CALENDAR) {
-          NEXUS.MOD_CALENDAR.openEventModal(ev);
-        } else {
-          NEXUS.APP.navigate('calendar');
-        }
-      });
-    });
+    // ผูกเหตุการณ์การ์ดปฏิทินวันนี้
+    const calSec = container.querySelector('#homeTodayCalSection');
+    if (calSec) this._bindTodayCalendarEvents(calSec, todayEvents);
 
     const btnClearSearch = container.querySelector('#btnHomeClearSearch');
     if (btnClearSearch) {
@@ -1118,6 +1185,7 @@ NEXUS.MOD_HOME = {
     }
 
     container.querySelectorAll('[data-home-nav]').forEach(el => {
+      if (el.closest('#homeTodayCalSection')) return;
       el.addEventListener('click', () => {
         const target = el.getAttribute('data-home-nav');
         if (!target) return;
@@ -1483,9 +1551,10 @@ NEXUS.MOD_HOME = {
     const isComplete = total > 0 && pendingCount === 0;
     const isImp = NEXUS.AUTH.isImpersonating();
 
-    // อัปเดตตัวเลขบนการ์ด KPI "งานที่ต้องทำ" ด้านบนด้วย
+    // อัปเดตตัวเลขบนการ์ด KPI "งานที่ต้องทำ" และป้ายแจ้งเตือนด้านบน
     const kpiTaskNum = document.querySelector('#btnKpiTasks .home-kpi-num');
     if (kpiTaskNum) kpiTaskNum.textContent = String(pendingCount);
+    this._updateNotifBadgeDom();
 
     const radius = 24;
     const circumference = 2 * Math.PI * radius;
