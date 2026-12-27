@@ -1,8 +1,10 @@
 /**
  * js/09_app_init.js
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * ฉบับสมบูรณ์: รวม NEXUS.UI, Multi-Drive Hub, Web Portal, Smart Notes, QR Bridge,
- * syncAllData(), ปุ่มกากบาทปิดทุกหน้าต่าง และค้นหาข้ามทุกโมดูลใน Global Search
+ * เวอร์ชันอัปเกรดประสิทธิภาพ:
+ * - Local Cache (Stale-While-Revalidate): เปิดแอปแสดงข้อมูลทันทีแล้วซิงก์ Google Sheets เบื้องหลัง
+ * - แถบเมนูล่างมือถือ 5 ปุ่มหลัก (หน้าแรก / โน้ต / คลัง / เครื่องมือ / เมนู) แบบ Native App
+ * - เชื่อม Spotlight Command Palette, QR Bridge, Smart Notes และ Personal Wallet ครบทุกโมดูล
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -17,7 +19,9 @@ NEXUS.STATE = Object.assign(
     portalItems: [],
     notesItems: [],
     usersList: [],
-    settings: {}
+    settings: {},
+    lastSyncAt: '',
+    isCacheHydrated: false
   },
   NEXUS.STATE || {}
 );
@@ -372,11 +376,29 @@ NEXUS.APP = {
   _isSyncing: false,
   _ignoreNextHash: false,
 
+  CACHE_VERSION: 2,
+  CACHE_MAX_AGE_HOURS: 72,
+
+  // ลำดับความสำคัญ 4 ปุ่มหลักบนแถบเมนูล่างมือถือ (ปุ่มที่ 5 คือ "เมนู")
+  MOBILE_NAV_PRIORITY: ['home', 'notes', 'vault', 'tools', 'portal', 'multidrive', 'portfolio', 'personal_pin', 'admin_console'],
+  MOBILE_NAV_SHORT_LABELS: {
+    home: 'หน้าแรก',
+    notes: 'โน้ต',
+    vault: 'คลัง',
+    tools: 'เครื่องมือ',
+    portal: 'ระบบงาน',
+    multidrive: 'ไดรฟ์',
+    portfolio: 'ประวัติ',
+    personal_pin: 'คลังลับ',
+    admin_console: 'แอดมิน'
+  },
+
   async init() {
     if (this._initialized) return;
     this._initialized = true;
 
     this._initTheme();
+    this._patchMobileBottomNav();
     this._bindGlobalControls();
     this._bindModalAndDrawerDismiss();
     this._checkBootDiagnostics();
@@ -396,20 +418,238 @@ NEXUS.APP = {
     NEXUS.RBAC.renderUserIdentity();
     NEXUS.RBAC.renderNavigation();
 
-    // เปิดหน้าจอทันที ไม่ต้องรอค้างหน้าโหลด
+    // 1. กู้ข้อมูลจาก Local Cache ทันที (< 10ms) เพื่อให้หน้าเว็บแสดงผลไวเหมือนแอป Native
+    this.hydrateFromLocalCache();
+
+    // 2. เปิดหน้าจอทันทีโดยไม่ต้องรอค้าง
     const startTab = this._getTabFromHash();
     const targetTab = NEXUS.RBAC.canAccessApp(startTab) ? startTab : 'home';
     this.navigate(targetTab, { forceRender: true });
 
-    // ซิงก์ข้อมูลหลักจาก Google Sheets แบบเบื้องหลัง แล้วรีเฟรชหน้าปัจจุบันเมื่อข้อมูลมาครบ
+    // 3. ซิงก์ข้อมูลสดจาก Google Sheets แบบเบื้องหลัง (Stale-While-Revalidate)
     await this.preloadData(true);
+
+    // 4. รีเฟรชหน้าปัจจุบันอย่างนุ่มนวลเฉพาะเมื่อผู้ใช้ไม่ได้กำลังพิมพ์ข้อความหรือเปิด Modal ค้างอยู่
     const currentTab = NEXUS.STATE.activeTab || 'home';
     if (['home', 'vault', 'portfolio', 'portal', 'notes'].includes(currentTab)) {
-      this.renderActiveModule();
+      if (!this._isUserBusyEditing()) {
+        this.renderActiveModule();
+      } else {
+        this._updateSyncIndicatorOnly();
+      }
     }
   },
 
-  /* -------------------- Data Preloader & Sync -------------------- */
+  /* ==================== 2. Local Cache (Stale-While-Revalidate) ==================== */
+
+  _getSwrCacheKey() {
+    const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
+    if (!u || !u.userId) return '';
+    return `nexus_swr_v${this.CACHE_VERSION}_${u.userId}`;
+  },
+
+  hydrateFromLocalCache() {
+    NEXUS.STATE.isCacheHydrated = false;
+    if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) return false;
+
+    const key = this._getSwrCacheKey();
+    if (!key) return false;
+
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return false;
+      const cached = JSON.parse(raw);
+      if (!cached || cached.v !== this.CACHE_VERSION) return false;
+
+      const ageHours = (Date.now() - Number(cached.savedAtMs || 0)) / 3600000;
+      if (ageHours > this.CACHE_MAX_AGE_HOURS) {
+        localStorage.removeItem(key);
+        return false;
+      }
+
+      const activeU = NEXUS.AUTH.getActiveUser();
+      const uid = activeU ? activeU.userId : '';
+
+      if (NEXUS.RBAC.canAccessApp('vault') && Array.isArray(cached.vaultItems)) {
+        NEXUS.STATE.vaultItems = cached.vaultItems;
+      }
+      if (NEXUS.RBAC.canAccessApp('portfolio') && Array.isArray(cached.portfolioItems)) {
+        NEXUS.STATE.portfolioItems = cached.portfolioItems;
+      }
+      if (NEXUS.RBAC.canAccessApp('portal') && Array.isArray(cached.portalItems)) {
+        NEXUS.STATE.portalItems = cached.portalItems;
+        if (NEXUS.MOD_PORTAL) {
+          NEXUS.MOD_PORTAL._items = cached.portalItems;
+          NEXUS.MOD_PORTAL._loaded = true;
+          NEXUS.MOD_PORTAL._loadedForUserId = uid;
+        }
+      }
+      if (NEXUS.RBAC.canAccessApp('notes') && Array.isArray(cached.notesItems)) {
+        NEXUS.STATE.notesItems = cached.notesItems;
+        if (NEXUS.MOD_NOTES) {
+          NEXUS.MOD_NOTES._items = cached.notesItems;
+          NEXUS.MOD_NOTES._loaded = true;
+          NEXUS.MOD_NOTES._loadedForUserId = uid;
+        }
+      }
+      if (cached.settings && typeof cached.settings === 'object') {
+        NEXUS.STATE.settings = Object.assign({}, NEXUS.STATE.settings || {}, cached.settings);
+      }
+
+      NEXUS.STATE.lastSyncAt = cached.savedAtIso || '';
+      NEXUS.STATE.isCacheHydrated = true;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  saveLocalCache() {
+    // ไม่บันทึกแคชในโหมดจำลองมุมมองผู้ใช้ และไม่แคชเอกสารส่วนตัวใน PIN Wallet
+    if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) return;
+    const key = this._getSwrCacheKey();
+    if (!key) return;
+
+    const now = new Date();
+    const payload = {
+      v: this.CACHE_VERSION,
+      savedAtMs: now.getTime(),
+      savedAtIso: now.toISOString(),
+      vaultItems: Array.isArray(NEXUS.STATE.vaultItems) ? NEXUS.STATE.vaultItems : [],
+      portfolioItems: Array.isArray(NEXUS.STATE.portfolioItems) ? NEXUS.STATE.portfolioItems : [],
+      portalItems: Array.isArray(NEXUS.STATE.portalItems) ? NEXUS.STATE.portalItems : [],
+      notesItems: Array.isArray(NEXUS.STATE.notesItems) ? NEXUS.STATE.notesItems : [],
+      settings: NEXUS.STATE.settings && typeof NEXUS.STATE.settings === 'object' ? NEXUS.STATE.settings : {}
+    };
+
+    try {
+      localStorage.setItem(key, JSON.stringify(payload));
+    } catch (err) {
+      // กรณีพื้นที่เต็ม ให้ลองล้างแคชเก่าแล้วบันทึกเฉพาะข้อมูลหลัก
+      try {
+        localStorage.removeItem(key);
+        payload.portfolioItems = [];
+        localStorage.setItem(key, JSON.stringify(payload));
+      } catch (e) {}
+    }
+  },
+
+  clearLocalCache() {
+    const key = this._getSwrCacheKey();
+    if (key) {
+      try { localStorage.removeItem(key); } catch (e) {}
+    }
+  },
+
+  _isUserBusyEditing() {
+    const modal = document.getElementById('globalModalBackdrop');
+    if (modal && !modal.classList.contains('hidden')) return true;
+
+    const drawer = document.getElementById('previewDrawerBackdrop');
+    if (drawer && !drawer.classList.contains('hidden')) return true;
+
+    const active = document.activeElement;
+    if (active && active.closest('#mainContent')) {
+      const tag = active.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    }
+    return false;
+  },
+
+  _updateSyncIndicatorOnly() {
+    const el = document.getElementById('homeSyncStatusText');
+    if (el && NEXUS.STATE.lastSyncAt) {
+      const t = new Date(NEXUS.STATE.lastSyncAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      el.textContent = `ซิงก์ล่าสุด ${t} น.`;
+    }
+  },
+
+  /* ==================== 3. แถบเมนูล่างมือถือ 5 ปุ่มหลัก (Native App Bar) ==================== */
+
+  _patchMobileBottomNav() {
+    if (!NEXUS.RBAC || typeof NEXUS.RBAC.renderNavigation !== 'function' || NEXUS.RBAC._mobileNav5Patched) return;
+    const origRenderNav = NEXUS.RBAC.renderNavigation.bind(NEXUS.RBAC);
+    NEXUS.RBAC._mobileNav5Patched = true;
+    NEXUS.RBAC.renderNavigation = () => {
+      origRenderNav();
+      this._renderCompactMobileBottomNav();
+    };
+  },
+
+  _renderCompactMobileBottomNav() {
+    const nav = document.getElementById('bottomNav') || document.querySelector('.bottom-nav');
+    if (!nav || !NEXUS.RBAC || typeof NEXUS.RBAC.getVisibleApps !== 'function') return;
+
+    const visibleApps = NEXUS.RBAC.getVisibleApps();
+    if (visibleApps.length === 0) return;
+
+    const esc = NEXUS.UI.escapeHtml;
+    const activeTab = NEXUS.STATE.activeTab || 'home';
+    const appMap = new Map(visibleApps.map(a => [a.key, a]));
+
+    // เรียงตามลำดับความสำคัญที่ใช้งานบ่อยที่สุดบนมือถือ
+    const ordered = [];
+    this.MOBILE_NAV_PRIORITY.forEach(k => {
+      if (appMap.has(k)) ordered.push(appMap.get(k));
+    });
+    visibleApps.forEach(a => {
+      if (!ordered.some(x => x.key === a.key)) ordered.push(a);
+    });
+
+    // หากมีไม่เกิน 4 หน้า แสดงตามจริง + ปุ่มเมนู (เพื่อเข้าโปรไฟล์/ธีม/ออกจากระบบได้เสมอ)
+    const primaryApps = ordered.slice(0, 4);
+    const hiddenApps = ordered.slice(4);
+    const isHiddenActive = hiddenApps.some(a => a.key === activeTab);
+
+    nav.classList.add('bottom-nav-5');
+    nav.innerHTML = `
+      ${primaryApps.map(app => {
+        const isActive = activeTab === app.key;
+        const shortLabel = this.MOBILE_NAV_SHORT_LABELS[app.key] || app.shortLabel || app.label;
+        return `
+          <button
+            type="button"
+            class="bottom-nav-item ${isActive ? 'active' : ''}"
+            data-bnav-tab="${esc(app.key)}"
+            aria-label="${esc(app.label)}"
+          >
+            <i data-lucide="${esc(app.icon || 'grid')}"></i>
+            <span>${esc(shortLabel)}</span>
+          </button>
+        `;
+      }).join('')}
+      <button
+        type="button"
+        class="bottom-nav-item ${isHiddenActive ? 'active' : ''}"
+        id="btnBottomNavMore"
+        aria-label="เปิดเมนูทั้งหมด"
+      >
+        <i data-lucide="menu"></i>
+        <span>เมนู</span>
+      </button>
+    `;
+
+    nav.querySelectorAll('[data-bnav-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-bnav-tab');
+        if (!target) return;
+        // แตะปุ่ม "เครื่องมือ" ซ้ำขณะอยู่ในหน้าเครื่องมือย่อย ให้กลับหน้าศูนย์รวมเครื่องมือ
+        if (target === 'tools' && NEXUS.MOD_TOOLS) {
+          NEXUS.MOD_TOOLS._activeTool = null;
+        }
+        this.navigate(target);
+      });
+    });
+
+    const btnMore = nav.querySelector('#btnBottomNavMore');
+    if (btnMore) {
+      btnMore.addEventListener('click', () => this._toggleMobileSidebar());
+    }
+
+    if (window.lucide) window.lucide.createIcons({ nodes: [nav] });
+  },
+
+  /* ==================== 4. Data Preloader & Sync ==================== */
 
   _withTimeout(promise, ms = 15000) {
     return Promise.race([
@@ -425,6 +665,8 @@ NEXUS.APP = {
     const btnSync = document.getElementById('btnGlobalRefresh') || document.getElementById('btnSyncAll');
     if (btnSync) btnSync.disabled = true;
 
+    let anySuccess = false;
+
     try {
       if (!silent) NEXUS.UI.showLoading('กำลังซิงก์ข้อมูลล่าสุดจาก Google Sheets...');
 
@@ -433,7 +675,10 @@ NEXUS.APP = {
       if (NEXUS.RBAC.canAccessApp('vault')) {
         tasks.push(
           this._withTimeout(NEXUS.API.call('vault_list'))
-            .then(res => { NEXUS.STATE.vaultItems = res.items || []; })
+            .then(res => {
+              NEXUS.STATE.vaultItems = res.items || [];
+              anySuccess = true;
+            })
             .catch(err => { console.warn('vault_list:', err.message); })
         );
       } else {
@@ -443,7 +688,10 @@ NEXUS.APP = {
       if (NEXUS.RBAC.canAccessApp('portfolio')) {
         tasks.push(
           this._withTimeout(NEXUS.API.call('portfolio_list'))
-            .then(res => { NEXUS.STATE.portfolioItems = res.items || []; })
+            .then(res => {
+              NEXUS.STATE.portfolioItems = res.items || [];
+              anySuccess = true;
+            })
             .catch(err => { console.warn('portfolio_list:', err.message); })
         );
       } else {
@@ -456,11 +704,10 @@ NEXUS.APP = {
             .then(res => {
               const items = Array.isArray(res.items) ? res.items : [];
               NEXUS.STATE.portalItems = items;
+              anySuccess = true;
               if (NEXUS.MOD_PORTAL) {
                 NEXUS.MOD_PORTAL._items = items;
-                if (typeof NEXUS.MOD_PORTAL._sortItems === 'function') {
-                  NEXUS.MOD_PORTAL._sortItems();
-                }
+                if (typeof NEXUS.MOD_PORTAL._sortItems === 'function') NEXUS.MOD_PORTAL._sortItems();
                 NEXUS.MOD_PORTAL._loaded = true;
                 NEXUS.MOD_PORTAL._errorMsg = '';
                 const activeU = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
@@ -479,11 +726,10 @@ NEXUS.APP = {
             .then(res => {
               const items = Array.isArray(res.items) ? res.items : [];
               NEXUS.STATE.notesItems = items;
+              anySuccess = true;
               if (NEXUS.MOD_NOTES) {
                 NEXUS.MOD_NOTES._items = items;
-                if (typeof NEXUS.MOD_NOTES._sortItems === 'function') {
-                  NEXUS.MOD_NOTES._sortItems();
-                }
+                if (typeof NEXUS.MOD_NOTES._sortItems === 'function') NEXUS.MOD_NOTES._sortItems();
                 NEXUS.MOD_NOTES._loaded = true;
                 NEXUS.MOD_NOTES._errorMsg = '';
                 const activeU = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
@@ -500,11 +746,18 @@ NEXUS.APP = {
         this._withTimeout(NEXUS.API.call('personal_settings_get'))
           .then(res => {
             NEXUS.STATE.settings = Object.assign({}, NEXUS.STATE.settings || {}, res.settings || {});
+            anySuccess = true;
           })
           .catch(err => { console.warn('personal_settings_get:', err.message); })
       );
 
       await Promise.allSettled(tasks);
+
+      if (anySuccess) {
+        NEXUS.STATE.lastSyncAt = new Date().toISOString();
+        NEXUS.STATE.isCacheHydrated = false;
+        this.saveLocalCache();
+      }
 
       if (!silent) NEXUS.UI.toast('ซิงก์ข้อมูลล่าสุดเรียบร้อยแล้ว', 'success');
     } finally {
@@ -514,31 +767,21 @@ NEXUS.APP = {
     }
   },
 
-  /**
-   * เมธอดสำหรับปุ่มทางลัด "ซิงก์ Sheets" ใน 03_mod_home.js และปุ่มรีเฟรชกลาง
-   */
   async syncAllData(silent = false) {
     await this.preloadData(silent);
     this.renderActiveModule();
   },
 
-  /* -------------------- SPA Router & Auto Container Resolver -------------------- */
+  /* ==================== 5. SPA Router & Auto Container Resolver ==================== */
 
   _getMainContainer() {
     const exact = document.getElementById('mainContent');
     if (exact) return exact;
 
     const candidateIds = [
-      'pageContent',
-      'viewContainer',
-      'appContent',
-      'contentArea',
-      'moduleContainer',
-      'mainViewport',
-      'mainView',
-      'appBody',
-      'contentBody',
-      'workspaceContent'
+      'pageContent', 'viewContainer', 'appContent', 'contentArea',
+      'moduleContainer', 'mainViewport', 'mainView', 'appBody',
+      'contentBody', 'workspaceContent'
     ];
 
     let host = null;
@@ -562,7 +805,6 @@ NEXUS.APP = {
     }
 
     if (!host) return null;
-
     host.innerHTML = '<div id="mainContent"></div>';
     return document.getElementById('mainContent');
   },
@@ -607,7 +849,6 @@ NEXUS.APP = {
     }
 
     const tab = NEXUS.STATE.activeTab || 'home';
-
     const moduleMap = {
       home: { obj: NEXUS.MOD_HOME, file: 'js/03_mod_home.js' },
       vault: { obj: NEXUS.MOD_VAULT, file: 'js/04_mod_vault.js' },
@@ -682,7 +923,7 @@ NEXUS.APP = {
     if (titleEl && meta) titleEl.textContent = meta.label;
   },
 
-  /* -------------------- Theme Switcher -------------------- */
+  /* ==================== 6. Theme Switcher ==================== */
 
   _initTheme() {
     const saved = localStorage.getItem('nexus_theme') || 'light';
@@ -715,11 +956,10 @@ NEXUS.APP = {
     }
   },
 
-  /* -------------------- Global Controls & Global Search -------------------- */
+  /* ==================== 7. Global Controls, Search & Modal Dismiss ==================== */
 
   _bindGlobalControls() {
-    const themeBtns = document.querySelectorAll('#btnThemeToggle, #btnSidebarTheme, #btnThemeToggleSidebar');
-    themeBtns.forEach(btn => {
+    document.querySelectorAll('#btnThemeToggle, #btnSidebarTheme, #btnThemeToggleSidebar').forEach(btn => {
       btn.addEventListener('click', () => this.toggleTheme());
     });
 
@@ -752,6 +992,11 @@ NEXUS.APP = {
       });
     }
 
+    // บันทึกแคชล่าสุดลงเครื่องก่อนปิดแท็บหรือสลับแอปบนมือถือ
+    window.addEventListener('pagehide', () => {
+      if (NEXUS.AUTH && NEXUS.AUTH.getActiveUser()) this.saveLocalCache();
+    });
+
     window.addEventListener('hashchange', () => {
       if (this._ignoreNextHash) {
         this._ignoreNextHash = false;
@@ -768,12 +1013,7 @@ NEXUS.APP = {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         if (!NEXUS.AUTH || !NEXUS.AUTH.getActiveUser()) return;
         e.preventDefault();
-        if (searchInput) {
-          searchInput.focus();
-          searchInput.select();
-        } else {
-          this.openGlobalSearch('');
-        }
+        this.openGlobalSearch('');
       } else if (e.key === 'Escape') {
         this._handleEscapeKey();
       }
@@ -875,250 +1115,21 @@ NEXUS.APP = {
   },
 
   openGlobalSearch(query = '') {
+    if (NEXUS.MOD_SPOTLIGHT && typeof NEXUS.MOD_SPOTLIGHT.open === 'function') {
+      NEXUS.MOD_SPOTLIGHT.open(query);
+      return;
+    }
+
     const esc = NEXUS.UI.escapeHtml;
     const q = String(query || '').trim();
-    const ql = q.toLowerCase();
-
-    const portalMatches = NEXUS.RBAC.canAccessApp('portal')
-      ? (NEXUS.STATE.portalItems || []).filter(it => {
-          if (!ql) return false;
-          const hay = [it.title, it.desc, it.category, it.url].join(' ').toLowerCase();
-          return hay.includes(ql);
-        }).slice(0, 8)
-      : [];
-
-    const notesMatches = NEXUS.RBAC.canAccessApp('notes')
-      ? (NEXUS.STATE.notesItems || []).filter(it => {
-          if (!ql) return false;
-          const hay = [
-            it.title,
-            it.content,
-            it.category,
-            (Array.isArray(it.tags) ? it.tags.join(' ') : it.tags),
-            it.ownerName
-          ].join(' ').toLowerCase();
-          return hay.includes(ql);
-        }).slice(0, 8)
-      : [];
-
-    const vaultMatches = NEXUS.RBAC.canAccessApp('vault')
-      ? (NEXUS.STATE.vaultItems || []).filter(it => {
-          if (!NEXUS.RBAC.canAccessScope(it.scope)) return false;
-          if (!ql) return false;
-          const hay = [
-            it.title,
-            it.category,
-            it.summary,
-            (Array.isArray(it.tags) ? it.tags.join(' ') : it.tags),
-            it.url
-          ].join(' ').toLowerCase();
-          return hay.includes(ql);
-        }).slice(0, 10)
-      : [];
-
-    const portMatches = NEXUS.RBAC.canAccessApp('portfolio')
-      ? (NEXUS.STATE.portfolioItems || []).filter(it => {
-          if (!ql) return false;
-          const hay = [it.title, it.category, it.location, it.eventDateTH, it.detail].join(' ').toLowerCase();
-          return hay.includes(ql);
-        }).slice(0, 8)
-      : [];
-
-    const noteColorMeta = (NEXUS.MOD_NOTES && NEXUS.MOD_NOTES.COLOR_META) ? NEXUS.MOD_NOTES.COLOR_META : {};
-
-    const bodyHtml = `
-      <div class="input-group-inline" style="margin-bottom:14px;">
-        <input type="search" id="gsModalInput" class="form-control" value="${esc(q)}" placeholder="พิมพ์คำค้นหาเว็บไซต์/ระบบ, สมุดโน้ต, เอกสาร หรือแฟ้มประวัติ..." autofocus />
-        <button type="button" id="btnGsRun" class="btn btn-primary btn-sm">ค้นหา</button>
-      </div>
-
-      ${!q ? `
-        <p class="text-sm text-muted" style="text-align:center;padding:18px 0;">พิมพ์คำค้นหาแล้วกด Enter เพื่อค้นหาข้ามศูนย์รวมระบบ สมุดโน้ต คลังเอกสาร และแฟ้มประวัติ</p>
-      ` : `
-        <div style="display:flex;flex-direction:column;gap:14px;max-height:58vh;overflow-y:auto;">
-          ${NEXUS.RBAC.canAccessApp('portal') ? `
-            <div>
-              <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">ศูนย์รวมระบบงาน (${portalMatches.length} รายการ)</div>
-              ${portalMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบเว็บไซต์/ระบบที่ตรงกัน</p>` : `
-                <div class="checklist-list" style="margin-top:0;">
-                  ${portalMatches.map(pt => `
-                    <div class="checklist-item card-interactive" data-gs-portal="${esc(pt.id)}">
-                      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                        <span style="width:28px;height:28px;border-radius:8px;background:${esc(pt.color || '#0f2544')};color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
-                          <i data-lucide="${esc(pt.icon || 'globe')}" style="width:15px;height:15px;"></i>
-                        </span>
-                        <div style="min-width:0;">
-                          <div style="font-weight:600;font-size:0.9rem;">${esc(pt.title)}</div>
-                          <div class="text-xs text-muted">${esc(pt.category || 'Web Portal')}</div>
-                        </div>
-                      </div>
-                      <span class="badge badge-info">${pt.openMode === 'iframe' ? 'เปิดในแอป' : 'แท็บใหม่'}</span>
-                    </div>
-                  `).join('')}
-                </div>
-              `}
-            </div>
-          ` : ''}
-
-          ${NEXUS.RBAC.canAccessApp('notes') ? `
-            <div>
-              <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">สมุดโน้ต (${notesMatches.length} รายการ)</div>
-              ${notesMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบบันทึกในสมุดโน้ต</p>` : `
-                <div class="checklist-list" style="margin-top:0;">
-                  ${notesMatches.map(n => {
-                    const dotColor = (noteColorMeta[n.color] && noteColorMeta[n.color].dot) ? noteColorMeta[n.color].dot : '#0f766e';
-                    const isShared = n.visibility === 'shared';
-                    const snippet = String(n.content || '').replace(/\s+/g, ' ').trim().slice(0, 72);
-                    return `
-                      <div class="checklist-item card-interactive" data-gs-note="${esc(n.id)}">
-                        <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;">
-                          <span style="width:10px;height:10px;border-radius:99px;background:${dotColor};margin-top:6px;flex-shrink:0;"></span>
-                          <div style="min-width:0;">
-                            <div style="font-weight:600;font-size:0.9rem;">${n.pinned ? '📌 ' : ''}${esc(n.title || 'บันทึกไม่มีชื่อ')}</div>
-                            <div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:440px;">
-                              ${esc(n.category || 'ทั่วไป')}${snippet ? ' • ' + esc(snippet) : ''}
-                            </div>
-                          </div>
-                        </div>
-                        <span class="badge ${isShared ? 'badge-info' : 'badge-muted'}">${isShared ? 'แชร์ทีม' : 'ส่วนตัว'}</span>
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-              `}
-            </div>
-          ` : ''}
-
-          ${NEXUS.RBAC.canAccessApp('vault') ? `
-            <div>
-              <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">คลังเอกสาร (${vaultMatches.length} รายการ)</div>
-              ${vaultMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบรายการในคลังเอกสาร</p>` : `
-                <div class="checklist-list" style="margin-top:0;">
-                  ${vaultMatches.map(v => `
-                    <div class="checklist-item card-interactive" data-gs-vault="${esc(v.id)}">
-                      <div style="min-width:0;">
-                        <div style="font-weight:600;font-size:0.9rem;">${esc(v.title)}</div>
-                        <div class="text-xs text-muted">${esc(v.category || 'ทั่วไป')}</div>
-                      </div>
-                      <span class="badge badge-navy">${esc(v.type || 'file')}</span>
-                    </div>
-                  `).join('')}
-                </div>
-              `}
-            </div>
-          ` : ''}
-
-          ${NEXUS.RBAC.canAccessApp('portfolio') ? `
-            <div>
-              <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">แฟ้มประวัติผลงาน (${portMatches.length} รายการ)</div>
-              ${portMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบรายการในแฟ้มประวัติ</p>` : `
-                <div class="checklist-list" style="margin-top:0;">
-                  ${portMatches.map(p => `
-                    <div class="checklist-item card-interactive" data-gs-port="${esc(p.id)}">
-                      <div style="min-width:0;">
-                        <div style="font-weight:600;font-size:0.9rem;">${esc(p.title)}</div>
-                        <div class="text-xs text-muted">${esc(p.eventDateTH || '-')} • ${esc(p.location || p.category || '')}</div>
-                      </div>
-                      <span class="badge badge-gold">Portfolio</span>
-                    </div>
-                  `).join('')}
-                </div>
-              `}
-            </div>
-          ` : ''}
-
-          ${NEXUS.MOD_MULTIDRIVE && NEXUS.RBAC.canAccessApp('multidrive') ? `
-            <div style="padding-top:10px;border-top:1px dashed var(--border-color);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-              <span class="text-xs text-muted">ต้องการค้นหาคำว่า <strong>"${esc(q)}"</strong> ใน Google Drive ทุกอีเมลด้วยไหม?</span>
-              <button type="button" id="btnGsJumpMultiDrive" class="btn btn-gold btn-sm">
-                <i data-lucide="hard-drive"></i> ค้นหาใน Multi-Drive Hub
-              </button>
-            </div>
-          ` : ''}
-        </div>
-      `}
-    `;
-
-    NEXUS.UI.openModal('ค้นหาด่วนทั่วระบบ (Global Search)', bodyHtml, `<button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>`, { large: true });
-
-    const inp = document.getElementById('gsModalInput');
-    const btnRun = document.getElementById('btnGsRun');
-    const rerun = () => {
-      if (inp) this.openGlobalSearch(inp.value.trim());
-    };
-    if (btnRun) btnRun.addEventListener('click', rerun);
-    if (inp) {
-      inp.addEventListener('keydown', e => {
-        if (e.key === 'Enter') { e.preventDefault(); rerun(); }
-      });
-    }
-
-    document.querySelectorAll('#globalModalBody [data-gs-portal]').forEach(row => {
-      row.addEventListener('click', () => {
-        const id = row.getAttribute('data-gs-portal');
-        const item = (NEXUS.STATE.portalItems || []).find(x => x.id === id);
-        NEXUS.UI.closeModal();
-        if (item) {
-          if (NEXUS.MOD_PORTAL && typeof NEXUS.MOD_PORTAL.openPortalItem === 'function') {
-            NEXUS.MOD_PORTAL.openPortalItem(item);
-          } else if (item.url) {
-            window.open(item.url, '_blank', 'noopener,noreferrer');
-          }
-        }
-      });
-    });
-
-    document.querySelectorAll('#globalModalBody [data-gs-note]').forEach(row => {
-      row.addEventListener('click', () => {
-        const id = row.getAttribute('data-gs-note');
-        const item = (NEXUS.STATE.notesItems || []).find(x => x.id === id);
-        NEXUS.UI.closeModal();
-        if (item) {
-          this.navigate('notes');
-          if (NEXUS.MOD_NOTES && typeof NEXUS.MOD_NOTES.openNoteReader === 'function') {
-            setTimeout(() => NEXUS.MOD_NOTES.openNoteReader(item), 60);
-          }
-        }
-      });
-    });
-
-    document.querySelectorAll('#globalModalBody [data-gs-vault]').forEach(row => {
-      row.addEventListener('click', () => {
-        const id = row.getAttribute('data-gs-vault');
-        const item = (NEXUS.STATE.vaultItems || []).find(x => x.id === id);
-        NEXUS.UI.closeModal();
-        if (item) {
-          this.navigate('vault');
-          if (NEXUS.MOD_VAULT && typeof NEXUS.MOD_VAULT.openItemPreview === 'function') {
-            setTimeout(() => NEXUS.MOD_VAULT.openItemPreview(item), 60);
-          }
-        }
-      });
-    });
-
-    document.querySelectorAll('#globalModalBody [data-gs-port]').forEach(row => {
-      row.addEventListener('click', () => {
-        NEXUS.UI.closeModal();
-        this.navigate('portfolio');
-      });
-    });
-
-    const btnJumpMd = document.getElementById('btnGsJumpMultiDrive');
-    if (btnJumpMd) {
-      btnJumpMd.addEventListener('click', () => {
-        NEXUS.UI.closeModal();
-        if (NEXUS.MOD_MULTIDRIVE) {
-          NEXUS.MOD_MULTIDRIVE._searchQuery = q;
-          this.navigate('multidrive');
-          if (typeof NEXUS.MOD_MULTIDRIVE._searchAllAccounts === 'function') {
-            NEXUS.MOD_MULTIDRIVE._searchAllAccounts();
-          }
-        }
-      });
-    }
+    NEXUS.UI.openModal(
+      'ค้นหาด่วนทั่วระบบ',
+      `<p class="text-sm text-muted">ไม่พบไฟล์ <code>js/19_mod_spotlight.js</code> (คำค้น: ${esc(q)})</p>`,
+      `<button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>`
+    );
   },
 
-  /* -------------------- Boot Diagnostic Banner -------------------- */
+  /* ==================== 8. Boot Diagnostic Banner ==================== */
 
   _checkBootDiagnostics() {
     const banner = document.getElementById('bootDiagnosticBanner') || document.getElementById('bootDiagnostic');
@@ -1135,7 +1146,8 @@ NEXUS.APP = {
       { key: 'MOD_MULTIDRIVE', file: 'js/10_mod_multidrive.js' },
       { key: 'MOD_PORTAL', file: 'js/11_mod_portal.js' },
       { key: 'MOD_QR_BRIDGE', file: 'js/12_mod_qr_bridge.js' },
-      { key: 'MOD_NOTES', file: 'js/13_mod_notes.js' }
+      { key: 'MOD_NOTES', file: 'js/13_mod_notes.js' },
+      { key: 'MOD_SPOTLIGHT', file: 'js/19_mod_spotlight.js' }
     ];
 
     checks.forEach(c => {
@@ -1156,7 +1168,6 @@ NEXUS.APP = {
   }
 };
 
-/* ==================== เริ่มรันระบบเมื่อ DOM พร้อม ==================== */
 document.addEventListener('DOMContentLoaded', () => {
   NEXUS.APP.init();
 });
