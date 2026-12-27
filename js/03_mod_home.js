@@ -1,37 +1,38 @@
 /**
- * js/03_mod_home.js (v6.2 — In-Place DOM Updates / Anti-Flicker)
- * หน้าแรกโฉมแอปพลิเคชัน NEXUS (Smart Life, Smart Work)
- * - ส่วนหัวกรมท่าไล่เฉด + โลโก้ NEXUS + ปุ่มแจ้งเตือน + ปุ่มตั้งค่าด่วน + แบนเนอร์ทักทาย
- * - การ์ดวันที่ พ.ศ. + พยากรณ์อากาศสดกรุงเทพฯ (Open-Meteo + แคช 30 นาที)
- * - การ์ดสถิติ 4 สี: นัดหมายวันนี้ / งานที่ต้องทำ / เวลาว่างวันนี้ / รายการโปรด
- * - วิดเจ็ต "ปฏิทินวันนี้" เชื่อม Google Calendar 2 ทาง + อัปเดตเฉพาะจุดไม่กระพริบทั้งหน้า
- * - ตาราง "เครื่องมือโปรด" 4x2 (8 รายการหลัก) ปรับแต่งได้ + Quick Capture + Checklist สด
+ * js/03_mod_home.js (v7.0 — Executive Navy & Gold + In-Place DOM Updates)
+ * หน้าแรกโฉมผู้บริหาร NEXUS (Command Center)
+ * - การ์ดวันที่ 2 ภาษาเต็มความกว้าง (Signature Calendar Plaque: ไทย + อังกฤษ + Live Sync Pill)
+ * - การ์ด KPI 4 ช่องพร้อมมิติข้อมูลเสริม (นัดถัดไป / Mini Progress Bar / Capacity Meter / Pin Dots)
+ * - ปฏิทินวันนี้แบบ Vertical Time-Rail พร้อมไฮไลต์นัดปัจจุบัน/ถัดไป + อัปเดตเฉพาะจุดไม่กระพริบ
+ * - เครื่องมือโปรดแบบ Floating 2.5D Glossy Squircles (4x2 ปรับแต่งได้สูงสุด 12 รายการ)
+ * - Quick Capture (Segmented Control) + Checklist (Gradient Activity Ring + Custom Checkbox)
+ * - สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด (Hairline List) และศูนย์รวมระบบงานด่วน (App Chips)
  */
 window.NEXUS = window.NEXUS || {};
 
 NEXUS.MOD_HOME = {
-  _searchQuery: '',
   _captureTarget: 'checklist',
   _captureText: '',
   _captureTitle: '',
   _captureExpanded: false,
   _checklistFilter: 'pending',
   _isSavingChecklist: false,
-  _weather: null,
-  _weatherFetching: false,
   _calTodayFetching: false,
   _calTodayFetchedKey: '',
-
-  WEATHER_CACHE_KEY: 'nexus_bkk_weather_v1',
-  WEATHER_TTL_MS: 30 * 60 * 1000, // แคชสภาพอากาศ 30 นาที
 
   TH_DAYS_FULL: ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'],
   TH_MONTHS_FULL: [
     'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
     'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
   ],
+  TH_MONTHS_SHORT: ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'],
+  EN_DAYS_FULL: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  EN_MONTHS_FULL: [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ],
 
-  // 8 เครื่องมือโปรดเริ่มต้นเรียงแบบ 4x2 ตามหน้าจอแอป
+  // 8 เครื่องมือโปรดเริ่มต้นเรียงแบบ 4x2
   DEFAULT_DOCK_KEYS: [
     'tool:pdf_studio',
     'tool:batch_image',
@@ -50,10 +51,7 @@ NEXUS.MOD_HOME = {
     if (!el) return;
 
     const esc = NEXUS.UI.escapeHtml;
-    const user = NEXUS.AUTH.getActiveUser();
     const isImp = NEXUS.AUTH.isImpersonating();
-    const q = String(this._searchQuery || NEXUS.STATE.globalSearchQuery || '').trim();
-    const ql = q.toLowerCase();
 
     const canCalendar = NEXUS.RBAC.canAccessApp('calendar');
     const canNotes = NEXUS.RBAC.canAccessApp('notes');
@@ -62,8 +60,7 @@ NEXUS.MOD_HOME = {
     const canChecklist = NEXUS.RBAC.canAccessTool('checklist');
     const canMiniUtils = NEXUS.RBAC.canAccessTool('mini_utils');
 
-    // โหลดสภาพอากาศกรุงเทพฯ และปฏิทินวันนี้แบบเบื้องหลัง (อัปเดตเฉพาะจุด ไม่วาดหน้าซ้ำ)
-    this._ensureWeatherLoaded();
+    // ซิงก์ปฏิทินวันนี้แบบเบื้องหลัง (อัปเดตเฉพาะจุด ไม่วาดหน้าซ้ำ)
     if (canCalendar) {
       this._ensureTodayCalendarLoaded();
     }
@@ -72,11 +69,17 @@ NEXUS.MOD_HOME = {
     const allVault = canVault ? this._getVaultItems() : [];
     const allPortal = canPortal ? this._getPortalItems() : [];
     const allChecklist = canChecklist ? this._getChecklist() : [];
-    const pendingTasksCount = allChecklist.filter(x => !x.done).length;
+
+    const totalTasks = allChecklist.length;
+    const doneTasks = allChecklist.filter(x => x.done).length;
+    const pendingTasks = totalTasks - doneTasks;
+    const taskPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
     const calToday = this._getTodayCalendarData();
     const todayEvents = Array.isArray(calToday.events) ? calToday.events : [];
-    const todayStats = calToday.stats || { freeHours: 0, totalHours: 0 };
+    const todayStats = calToday.stats || { freeHours: 8.5, totalHours: 0 };
+    const nextEventMeta = this._getNextEventMeta(todayEvents);
+    const freeCapacityPct = this._calcFreeCapacityPct(todayStats);
 
     const dockItems = this._resolveDockItems();
     const captureTargets = this._getAvailableCaptureTargets({ canChecklist, canNotes, canVault, canMiniUtils });
@@ -84,273 +87,288 @@ NEXUS.MOD_HOME = {
       this._captureTarget = captureTargets[0].key;
     }
 
-    const filteredEvents = ql
-      ? todayEvents.filter(ev => [ev.title, ev.location, ev.categoryLabel, ev.description].join(' ').toLowerCase().includes(ql))
-      : todayEvents;
-
-    const filteredNotes = ql
-      ? allNotes.filter(n => [n.title, n.content, n.category, (n.tags || []).join(' ')].join(' ').toLowerCase().includes(ql))
-      : allNotes;
-
-    const filteredVault = ql
-      ? allVault.filter(v => [v.title, v.category, v.summary, this._normalizeTags(v.tags).join(' '), v.url].join(' ').toLowerCase().includes(ql))
-      : allVault;
-
-    const filteredPortal = ql
-      ? allPortal.filter(p => [p.title, p.category, p.desc, p.url].join(' ').toLowerCase().includes(ql))
-      : allPortal;
-
-    const greeting = this._getGreetingMeta();
-    const fullThaiDate = this._formatFullThaiDate(new Date());
-    const weather = this._weather || this._readWeatherCache() || { temp: '--', icon: 'cloud-sun', label: 'กรุงเทพฯ' };
-    const notifCount = pendingTasksCount + todayEvents.length;
+    const now = new Date();
+    const thaiFullDate = this._formatFullThaiDate(now);
+    const engFullDate = this._formatFullEngDate(now);
+    const thaiShortMonth = this.TH_MONTHS_SHORT[now.getMonth()];
+    const dayNum = now.getDate();
     const syncLabel = this._getSyncStatusLabel();
-    const displayName = user ? (user.displayName || user.username || '') : '';
 
     el.innerHTML = `
-      <div class="home-native-shell">
-        <!-- ==================== 1. ส่วนหัวกรมท่าไล่เฉด + โลโก้ + แบนเนอร์ทักทาย ==================== -->
-        <header class="home-native-header">
-          <div class="home-native-topbar">
-            <div class="home-native-brand">
-              <div class="home-brand-n">N</div>
-              <div style="min-width:0;">
-                <div class="home-brand-title">NEXUS</div>
-                <div class="home-brand-sub">Smart Life, Smart Work</div>
-              </div>
+      <div class="nx-home-shell">
+        <div class="nx-home-backdrop-arc" aria-hidden="true"></div>
+
+        <div class="nx-home-canvas">
+          <!-- ==================== 1. การ์ดวันที่ 2 ภาษาเต็มความกว้าง (Signature Calendar Plaque) ==================== -->
+          <button type="button" class="nx-date-plaque" id="btnHomeDateCard" ${!canCalendar ? 'disabled' : ''}>
+            <div class="nx-date-leaf" aria-hidden="true">
+              <span class="nx-date-leaf-month">${esc(thaiShortMonth)}</span>
+              <strong class="nx-date-leaf-day">${dayNum}</strong>
             </div>
 
-            <div class="home-native-actions">
-              <button type="button" id="btnHomeSyncTop" class="home-icon-btn" title="ซิงก์ข้อมูลล่าสุด (${esc(syncLabel)})">
-                <i data-lucide="refresh-cw"></i>
-              </button>
-              <button type="button" id="btnHomeNotif" class="home-icon-btn" title="แจ้งเตือนวันนี้">
-                <i data-lucide="bell"></i>
-                <span id="homeNotifBadge" class="home-notif-badge ${notifCount > 0 ? '' : 'hidden'}">${notifCount > 99 ? '99+' : notifCount}</span>
-              </button>
-              <button type="button" id="btnHomeSettings" class="home-icon-btn" title="ตั้งค่า & สแกนนิ้ว/ใบหน้า">
-                <i data-lucide="settings"></i>
-              </button>
+            <div class="nx-date-copy">
+              <div class="nx-date-th">${esc(thaiFullDate)}</div>
+              <div class="nx-date-en">${esc(engFullDate)}</div>
             </div>
-          </div>
 
-          <!-- การ์ดแบนเนอร์ทักทาย -->
-          <div class="home-greeting-banner">
-            <div class="home-greeting-icon">
-              <i data-lucide="calendar-check-2"></i>
-            </div>
-            <div style="flex:1;min-width:0;">
-              <div class="home-greeting-title">
-                ${esc(greeting.text)}ครับ${displayName ? `, ${esc(displayName)}` : ''}
-              </div>
-              <div class="home-greeting-sub">
-                ${isImp ? 'กำลังใช้งานในโหมดจำลองมุมมองผู้ใช้' : esc(greeting.sub)}
-              </div>
-            </div>
-            <button type="button" class="home-greeting-cmd-btn" data-open-spotlight="1" title="ค้นหาด่วนและคำสั่ง (Ctrl+K)">
-              <i data-lucide="search"></i>
-            </button>
-          </div>
-        </header>
-
-        <!-- ==================== 2. แผ่นเนื้อหามุมโค้งสไตล์แอปมือถือ ==================== -->
-        <div class="home-native-sheet">
-          ${q ? `
-            <div class="card" style="padding:10px 14px;border-left:4px solid var(--gold-500);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-              <span class="text-sm">กำลังกรองด้วย: <strong>"${esc(q)}"</strong></span>
-              <div style="display:flex;gap:6px;">
-                <button type="button" class="btn btn-primary btn-sm" data-open-spotlight="1" data-spotlight-query="${esc(q)}">
-                  <i data-lucide="sparkles"></i> ค้นหาใน Spotlight
-                </button>
-                <button type="button" id="btnHomeClearSearch" class="btn btn-outline btn-sm">
-                  <i data-lucide="x"></i> ล้าง
-                </button>
-              </div>
-            </div>
-          ` : ''}
-
-          <!-- แถววันที่ พ.ศ. + สภาพอากาศสดกรุงเทพฯ -->
-          <div class="home-meta-row">
-            <button type="button" class="home-date-card" id="btnHomeDateCard" ${!canCalendar ? 'disabled' : ''}>
-              <span class="home-date-icon">
-                <i data-lucide="calendar-days"></i>
+            <div class="nx-date-right">
+              <span class="nx-sync-pill">
+                <span class="nx-live-dot" aria-hidden="true"></span>
+                <span id="homeSyncStatusText">${esc(syncLabel)}</span>
               </span>
-              <div style="min-width:0;text-align:left;">
-                <div class="home-date-main">${esc(fullThaiDate)}</div>
-                <div class="home-date-sub">วันนี้ • <span id="homeSyncStatusText">${esc(syncLabel)}</span></div>
+              ${canCalendar ? `<i data-lucide="chevron-right" class="nx-date-chevron"></i>` : ''}
+            </div>
+          </button>
+
+          <!-- ==================== 2. แถวการ์ดสถิติ 4 ช่องพร้อมมิติข้อมูลเสริม (Precision KPI Metrics) ==================== -->
+          <div class="nx-kpi-grid">
+            <!-- 2.1 นัดหมายวันนี้ -->
+            <button type="button" class="nx-kpi-card kpi-navy" id="btnKpiEvents" ${!canCalendar ? 'disabled' : ''}>
+              <div class="nx-kpi-top">
+                <span class="nx-kpi-ico"><i data-lucide="calendar-clock"></i></span>
+                <span class="nx-kpi-lbl">นัดหมายวันนี้</span>
+              </div>
+              <div class="nx-kpi-val-row">
+                <strong class="nx-kpi-num" id="kpiEventsNum">${canCalendar ? todayEvents.length : '-'}</strong>
+                <span class="nx-kpi-unit">${canCalendar ? 'รายการ' : ''}</span>
+              </div>
+              <div class="nx-kpi-micro" id="kpiEventsMicro">
+                <span class="nx-kpi-dot ${nextEventMeta.stateClass}"></span>
+                <span>${canCalendar ? esc(nextEventMeta.text) : 'ไม่มีสิทธิ์ใช้งาน'}</span>
               </div>
             </button>
 
-            <button type="button" class="home-weather-card" id="btnHomeWeatherCard" title="คลิกเพื่ออัปเดตสภาพอากาศกรุงเทพฯ">
-              <span class="home-weather-icon" id="homeWeatherIconWrap">
-                <i data-lucide="${esc(weather.icon || 'cloud-sun')}"></i>
-              </span>
-              <div style="min-width:0;text-align:left;">
-                <div class="home-weather-temp" id="homeWeatherTemp">${esc(String(weather.temp))}°C</div>
-                <div class="home-weather-loc" id="homeWeatherLoc">${esc(weather.label || 'กรุงเทพฯ')}</div>
+            <!-- 2.2 งานที่ต้องทำ -->
+            <button type="button" class="nx-kpi-card kpi-emerald" id="btnKpiTasks">
+              <div class="nx-kpi-top">
+                <span class="nx-kpi-ico"><i data-lucide="check-circle-2"></i></span>
+                <span class="nx-kpi-lbl">งานที่ต้องทำ</span>
+              </div>
+              <div class="nx-kpi-val-row">
+                <strong class="nx-kpi-num" id="kpiTasksNum">${pendingTasks}</strong>
+                <span class="nx-kpi-unit">ค้างทำ</span>
+              </div>
+              <div class="nx-kpi-meter-wrap">
+                <div class="nx-kpi-meter-track">
+                  <div class="nx-kpi-meter-fill" id="kpiTasksBar" style="width:${taskPct}%;"></div>
+                </div>
+                <span class="nx-kpi-meter-txt" id="kpiTasksMeta">เสร็จ ${doneTasks}/${totalTasks}</span>
+              </div>
+            </button>
+
+            <!-- 2.3 เวลาว่างวันนี้ -->
+            <button type="button" class="nx-kpi-card kpi-indigo" id="btnKpiFree" ${!canCalendar ? 'disabled' : ''}>
+              <div class="nx-kpi-top">
+                <span class="nx-kpi-ico"><i data-lucide="clock-3"></i></span>
+                <span class="nx-kpi-lbl">เวลาว่างวันนี้</span>
+              </div>
+              <div class="nx-kpi-val-row">
+                <strong class="nx-kpi-num" id="kpiFreeNum">${canCalendar ? todayStats.freeHours : '-'}</strong>
+                <span class="nx-kpi-unit">${canCalendar ? 'ชม.' : ''}</span>
+              </div>
+              <div class="nx-kpi-meter-wrap">
+                <div class="nx-kpi-meter-track">
+                  <div class="nx-kpi-meter-fill" id="kpiFreeBar" style="width:${canCalendar ? freeCapacityPct : 0}%;"></div>
+                </div>
+                <span class="nx-kpi-meter-txt" id="kpiFreeMeta">${canCalendar ? `ว่าง ${freeCapacityPct}%` : '-'}</span>
+              </div>
+            </button>
+
+            <!-- 2.4 รายการโปรด -->
+            <button type="button" class="nx-kpi-card kpi-gold" id="btnKpiFavs" ${isImp ? 'disabled' : ''}>
+              <div class="nx-kpi-top">
+                <span class="nx-kpi-ico"><i data-lucide="sparkles"></i></span>
+                <span class="nx-kpi-lbl">เครื่องมือโปรด</span>
+              </div>
+              <div class="nx-kpi-val-row">
+                <strong class="nx-kpi-num">${dockItems.length}</strong>
+                <span class="nx-kpi-unit">ทางลัด</span>
+              </div>
+              <div class="nx-kpi-dots-row" aria-hidden="true">
+                ${dockItems.slice(0, 6).map(d => `<span class="nx-kpi-pin-dot" style="background:${esc(d.shadowColor || '#0f2544')};"></span>`).join('')}
+                ${dockItems.length > 6 ? `<span class="nx-kpi-pin-more">+${dockItems.length - 6}</span>` : ''}
               </div>
             </button>
           </div>
 
-          <!-- แถวการ์ดสถิติพาสเทล 4 สี -->
-          <div class="home-kpi-grid">
-            <button type="button" class="home-kpi-card kpi-blue" id="btnKpiEvents" ${!canCalendar ? 'disabled' : ''}>
-              <span class="home-kpi-icon"><i data-lucide="calendar"></i></span>
-              <strong class="home-kpi-num">${canCalendar ? todayEvents.length : '-'}</strong>
-              <span class="home-kpi-lbl">นัดหมายวันนี้</span>
-            </button>
+          <!-- ==================== 3. วิดเจ็ต "ปฏิทินวันนี้" (Vertical Time-Rail) ==================== -->
+          ${canCalendar ? this._renderTodayCalendarCard(todayEvents, isImp) : ''}
 
-            <button type="button" class="home-kpi-card kpi-green" id="btnKpiTasks">
-              <span class="home-kpi-icon"><i data-lucide="check-circle-2"></i></span>
-              <strong class="home-kpi-num">${pendingTasksCount}</strong>
-              <span class="home-kpi-lbl">งานที่ต้องทำ</span>
-            </button>
-
-            <button type="button" class="home-kpi-card kpi-purple" id="btnKpiFree" ${!canCalendar ? 'disabled' : ''}>
-              <span class="home-kpi-icon"><i data-lucide="clock"></i></span>
-              <strong class="home-kpi-num">${canCalendar ? `${todayStats.freeHours} ชม.` : '-'}</strong>
-              <span class="home-kpi-lbl">เวลาว่างวันนี้</span>
-            </button>
-
-            <button type="button" class="home-kpi-card kpi-orange" id="btnKpiFavs" ${isImp ? 'disabled' : ''}>
-              <span class="home-kpi-icon"><i data-lucide="star"></i></span>
-              <strong class="home-kpi-num">${dockItems.length}</strong>
-              <span class="home-kpi-lbl">รายการโปรด</span>
-            </button>
-          </div>
-
-          <!-- ==================== 3. วิดเจ็ต "ปฏิทินวันนี้" ==================== -->
-          ${canCalendar ? this._renderTodayCalendarCard(filteredEvents, isImp, q) : ''}
-
-          <!-- ==================== 4. วิดเจ็ต "เครื่องมือโปรด" (4x2 Squircle Grid) ==================== -->
-          <section class="home-section-card">
-            <div class="home-section-head">
-              <div class="home-section-title">
-                <span class="home-title-badge badge-blue-ico"><i data-lucide="layout-grid"></i></span>
-                <span>เครื่องมือโปรด</span>
+          <!-- ==================== 4. วิดเจ็ต "เครื่องมือโปรด" (Floating 2.5D Glossy Squircles 4x2) ==================== -->
+          <section class="nx-card">
+            <div class="nx-card-head">
+              <div class="nx-card-title-group">
+                <span class="nx-title-ico ico-navy"><i data-lucide="layout-grid"></i></span>
+                <div>
+                  <h3 class="nx-card-title">เครื่องมือโปรด</h3>
+                </div>
               </div>
-              <button type="button" id="btnHomeCustomizeDock" class="home-section-link" ${isImp ? 'disabled' : ''}>
-                ปรับแต่ง <i data-lucide="chevron-right" style="width:15px;height:15px;"></i>
+              <button type="button" id="btnHomeCustomizeDock" class="nx-link-btn" ${isImp ? 'disabled' : ''}>
+                ปรับแต่ง <i data-lucide="chevron-right"></i>
               </button>
             </div>
 
-            <div class="home-fav-grid">
+            <div class="nx-fav-grid">
               ${dockItems.map(item => `
-                <button type="button" class="home-fav-item" data-dock-launch="${esc(item.dockKey)}" title="${esc(item.desc || item.label)}">
-                  <span class="home-fav-squircle" style="background:${esc(item.bg)};box-shadow:0 8px 16px -6px ${esc(item.shadowColor || 'rgba(15,37,68,0.42)')};">
+                <button type="button" class="nx-fav-btn" data-dock-launch="${esc(item.dockKey)}" title="${esc(item.desc || item.label)}">
+                  <span class="nx-squircle" style="background:${esc(item.bg)};--sq-glow:${esc(item.shadowColor || 'rgba(15,37,68,0.45)')};">
                     <i data-lucide="${esc(item.icon)}"></i>
                   </span>
-                  <span class="home-fav-label">${esc(item.label)}</span>
+                  <span class="nx-fav-label">${esc(item.label)}</span>
                 </button>
               `).join('')}
             </div>
           </section>
 
-          <!-- ==================== 5. โซนจัดการงานด่วน (Quick Capture + Checklist สด) ==================== -->
+          <!-- ==================== 5. บันทึกด่วน (Segmented Control) + งานที่ต้องทำ (Gradient Ring) ==================== -->
           ${(captureTargets.length > 0 || canChecklist) ? `
-            <div class="home-bento-grid">
+            <div class="nx-bento-2">
               ${captureTargets.length > 0 ? this._renderQuickCaptureWidget(captureTargets, isImp) : ''}
               ${canChecklist ? this._renderInteractiveChecklistWidget(allChecklist, isImp) : ''}
             </div>
           ` : ''}
 
-          <!-- ==================== 6. สมุดโน้ตล่าสุด + คลังเอกสารล่าสุด ==================== -->
+          <!-- ==================== 6. สมุดโน้ตล่าสุด + คลังเอกสารล่าสุด (Hairline Clean List) ==================== -->
           ${(canNotes || canVault) ? `
-            <div class="home-bento-grid">
-              ${canNotes ? this._renderNotesHomeCard(filteredNotes, allNotes.length, isImp, q) : ''}
-              ${canVault ? this._renderVaultHomeCard(filteredVault, allVault.length, isImp, q) : ''}
+            <div class="nx-bento-2">
+              ${canNotes ? this._renderNotesHomeCard(allNotes, isImp) : ''}
+              ${canVault ? this._renderVaultHomeCard(allVault, isImp) : ''}
             </div>
           ` : ''}
 
-          <!-- ==================== 7. ศูนย์รวมระบบงานด่วน ==================== -->
-          ${canPortal && (filteredPortal.length > 0 || !q) ? this._renderPortalHomeCard(filteredPortal, allPortal.length, q) : ''}
+          <!-- ==================== 7. ศูนย์รวมระบบงานด่วน (App Chips) ==================== -->
+          ${canPortal ? this._renderPortalHomeCard(allPortal) : ''}
         </div>
       </div>
     `;
 
     this._bindEvents(el, captureTargets, todayEvents);
+    if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
+      NEXUS.APP.updateGlobalNotifBadge();
+    }
     if (window.lucide) window.lucide.createIcons({ nodes: [el] });
   },
 
-  /* ==================== 2. วิดเจ็ต "ปฏิทินวันนี้" + อัปเดตเฉพาะจุด ==================== */
+  /* ==================== 2. วิดเจ็ต "ปฏิทินวันนี้" (Vertical Time-Rail) + อัปเดตเฉพาะจุด ==================== */
 
-  _renderTodayCalendarCard(events, isImp, query) {
+  _renderTodayCalendarCard(events, isImp) {
     return `
-      <section class="home-section-card" id="homeTodayCalSection">
-        ${this._renderTodayCalendarInnerHtml(events, isImp, query)}
+      <section class="nx-card" id="homeTodayCalSection">
+        ${this._renderTodayCalendarInnerHtml(events, isImp)}
       </section>
     `;
   },
 
-  _renderTodayCalendarInnerHtml(events, isImp, query) {
+  _renderTodayCalendarInnerHtml(events, isImp) {
     const esc = NEXUS.UI.escapeHtml;
     const list = events.slice(0, 5);
+    const nowMin = this._getNowMinutes();
 
-    const catPillStyle = (cat, colorKey) => {
+    const getCatStyle = (cat, colorKey) => {
       if (cat === 'personal' || colorKey === 'green') {
-        return { bg: '#dcfce7', color: '#15803d', dot: '#16a34a' };
+        return { rail: '#16a34a', bg: 'rgba(22,163,74,0.12)', text: '#15803d' };
       }
       if (colorKey === 'orange') {
-        return { bg: '#ffedd5', color: '#c2410c', dot: '#ea580c' };
+        return { rail: '#ea580c', bg: 'rgba(234,88,12,0.12)', text: '#c2410c' };
       }
       if (cat === 'other' || colorKey === 'purple') {
-        return { bg: '#ede9fe', color: '#6d28d9', dot: '#7c3aed' };
+        return { rail: '#7c3aed', bg: 'rgba(124,58,237,0.12)', text: '#6d28d9' };
       }
       if (colorKey === 'red') {
-        return { bg: '#fee2e2', color: '#b91c1c', dot: '#dc2626' };
+        return { rail: '#dc2626', bg: 'rgba(220,38,38,0.12)', text: '#b91c1c' };
       }
-      return { bg: '#dbeafe', color: '#1d4ed8', dot: '#2563eb' };
+      return { rail: '#1d4ed8', bg: 'rgba(37,99,235,0.12)', text: '#1d4ed8' };
     };
 
+    // หา id ของนัดที่กำลังดำเนินการ หรือนัดถัดไปที่ใกล้ที่สุด
+    let highlightId = '';
+    let highlightLabel = '';
+    for (const ev of list) {
+      if (ev.allDay) continue;
+      const st = this._parseHmToMin(ev.startTime);
+      const en = this._parseHmToMin(ev.endTime);
+      if (st != null && en != null && nowMin >= st && nowMin < en) {
+        highlightId = ev.id;
+        highlightLabel = 'ตอนนี้';
+        break;
+      }
+      if (st != null && st > nowMin && !highlightId) {
+        highlightId = ev.id;
+        highlightLabel = 'ถัดไป';
+      }
+    }
+
     return `
-      <div class="home-section-head">
-        <div class="home-section-title">
-          <span class="home-title-badge badge-gold-ico"><i data-lucide="star"></i></span>
-          <span>ปฏิทินวันนี้</span>
-          ${this._calTodayFetching ? `<span class="text-xs text-muted">(กำลังซิงก์...)</span>` : ''}
+      <div class="nx-card-head">
+        <div class="nx-card-title-group">
+          <span class="nx-title-ico ico-gold"><i data-lucide="calendar-days"></i></span>
+          <h3 class="nx-card-title">ปฏิทินวันนี้</h3>
+          <span class="nx-count-pill">${events.length}</span>
+          ${this._calTodayFetching ? `<span class="text-xs text-muted">กำลังซิงก์...</span>` : ''}
         </div>
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div class="nx-head-actions">
           ${!isImp ? `
-            <button type="button" id="btnHomeQuickAddEvent" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:0.76rem;">
+            <button type="button" id="btnHomeQuickAddEvent" class="nx-soft-btn">
               <i data-lucide="plus"></i> นัดใหม่
             </button>
           ` : ''}
-          <button type="button" class="home-section-link" data-home-nav="calendar">
-            ดูทั้งหมด <i data-lucide="chevron-right" style="width:15px;height:15px;"></i>
+          <button type="button" class="nx-link-btn" data-home-nav="calendar">
+            ดูทั้งหมด <i data-lucide="chevron-right"></i>
           </button>
         </div>
       </div>
 
       ${list.length === 0 ? `
-        <div class="home-cal-empty">
-          <span class="text-xs text-muted">
-            ${query
-              ? 'ไม่พบนัดหมายที่ตรงกับคำค้นหา'
-              : (this._calTodayFetching ? 'กำลังดึงตารางนัดหมายจาก Google Calendar...' : 'วันนี้ยังไม่มีนัดหมายใน Google Calendar')}
-          </span>
-          ${!isImp && !query ? `
+        <div class="nx-empty-inline">
+          <div class="nx-empty-inline-left">
+            <span class="nx-empty-ico"><i data-lucide="calendar-check"></i></span>
+            <div>
+              <div class="nx-empty-title">${this._calTodayFetching ? 'กำลังดึงตารางนัดหมายจาก Google Calendar...' : 'วันนี้ยังไม่มีนัดหมายในตาราง'}</div>
+              <div class="text-xs text-muted">จัดการตารางงานและซิงก์แจ้งเตือน 2 ทางกับ Google Calendar</div>
+            </div>
+          </div>
+          ${!isImp ? `
             <button type="button" id="btnHomeEmptyAddEvent" class="btn btn-primary btn-sm">
-              <i data-lucide="calendar-plus"></i> เพิ่มนัดหมายวันนี้
+              <i data-lucide="calendar-plus"></i> เพิ่มนัดหมาย
             </button>
           ` : ''}
         </div>
       ` : `
-        <div class="home-cal-list">
+        <div class="nx-timerail-list">
           ${list.map(ev => {
-            const st = catPillStyle(ev.category, ev.colorKey);
-            const timeStr = ev.allDay ? 'ทั้งวัน' : `${ev.startTime} – ${ev.endTime}`;
+            const st = getCatStyle(ev.category, ev.colorKey);
+            const isHighlighted = ev.id && ev.id === highlightId;
             return `
-              <button type="button" class="home-cal-row" data-home-cal-ev="${esc(ev.id)}">
-                <span class="home-cal-dot" style="background:${st.dot};"></span>
-                <span class="home-cal-time">${esc(timeStr)}</span>
-                <span class="home-cal-title">${esc(ev.title)}</span>
-                <span class="home-cal-tag" style="background:${st.bg};color:${st.color};">${esc(ev.categoryLabel || 'งาน')}</span>
+              <button type="button" class="nx-timerail-row ${isHighlighted ? 'is-featured' : ''}" data-home-cal-ev="${esc(ev.id)}">
+                <div class="nx-tr-time">
+                  ${ev.allDay
+                    ? `<span class="nx-tr-allday">ทั้งวัน</span>`
+                    : `<strong class="nx-tr-start">${esc(ev.startTime || '--:--')}</strong><span class="nx-tr-end">${esc(ev.endTime || '')}</span>`
+                  }
+                </div>
+
+                <span class="nx-tr-rail" style="background:${st.rail};"></span>
+
+                <div class="nx-tr-body">
+                  <div class="nx-tr-title-row">
+                    <span class="nx-tr-title">${esc(ev.title || 'นัดหมาย')}</span>
+                    ${isHighlighted ? `<span class="nx-tr-now-chip">${esc(highlightLabel)}</span>` : ''}
+                  </div>
+                  ${ev.location ? `
+                    <div class="nx-tr-loc">
+                      <i data-lucide="map-pin"></i>
+                      <span>${esc(ev.location)}</span>
+                    </div>
+                  ` : ''}
+                </div>
+
+                <span class="nx-soft-pill" style="background:${st.bg};color:${st.text};">${esc(ev.categoryLabel || 'งาน')}</span>
               </button>
             `;
           }).join('')}
 
           ${events.length > 5 ? `
-            <button type="button" class="home-cal-more-btn" data-home-nav="calendar">
+            <button type="button" class="nx-list-more-btn" data-home-nav="calendar">
               ดูเพิ่มอีก ${events.length - 5} นัดหมายวันนี้ →
             </button>
           ` : ''}
@@ -393,52 +411,48 @@ NEXUS.MOD_HOME = {
   },
 
   /**
-   * อัปเดตเฉพาะการ์ดปฏิทินวันนี้, ตัวเลข KPI และป้ายแจ้งเตือน โดยไม่เขียนทับทั้งหน้า
+   * อัปเดตเฉพาะการ์ดปฏิทินวันนี้, การ์ด KPI 1 & 3 และป้ายแจ้งเตือน โดยไม่เขียนทับหน้าแรกทั้งหน้า
    */
   _updateTodayCalendarDom() {
     if (NEXUS.STATE.activeTab !== 'home') return;
 
     const calToday = this._getTodayCalendarData();
     const todayEvents = Array.isArray(calToday.events) ? calToday.events : [];
-    const todayStats = calToday.stats || { freeHours: 0, totalHours: 0 };
-    const q = String(this._searchQuery || NEXUS.STATE.globalSearchQuery || '').trim();
-    const ql = q.toLowerCase();
-    const filteredEvents = ql
-      ? todayEvents.filter(ev => [ev.title, ev.location, ev.categoryLabel, ev.description].join(' ').toLowerCase().includes(ql))
-      : todayEvents;
+    const todayStats = calToday.stats || { freeHours: 8.5, totalHours: 0 };
+    const nextEventMeta = this._getNextEventMeta(todayEvents);
+    const freePct = this._calcFreeCapacityPct(todayStats);
 
-    // 1. อัปเดต KPI นัดหมายวันนี้ + เวลาว่างวันนี้
-    const kpiEvNum = document.querySelector('#btnKpiEvents .home-kpi-num');
+    const kpiEvNum = document.getElementById('kpiEventsNum');
     if (kpiEvNum) kpiEvNum.textContent = String(todayEvents.length);
 
-    const kpiFreeNum = document.querySelector('#btnKpiFree .home-kpi-num');
-    if (kpiFreeNum) kpiFreeNum.textContent = `${todayStats.freeHours} ชม.`;
+    const kpiEvMicro = document.getElementById('kpiEventsMicro');
+    if (kpiEvMicro) {
+      kpiEvMicro.innerHTML = `<span class="nx-kpi-dot ${nextEventMeta.stateClass}"></span><span>${NEXUS.UI.escapeHtml(nextEventMeta.text)}</span>`;
+    }
 
-    // 2. อัปเดตป้ายแจ้งเตือนมุมขวาบน
-    this._updateNotifBadgeDom();
+    const kpiFreeNum = document.getElementById('kpiFreeNum');
+    if (kpiFreeNum) kpiFreeNum.textContent = String(todayStats.freeHours);
 
-    // 3. อัปเดตเฉพาะการ์ดปฏิทินวันนี้
+    const kpiFreeBar = document.getElementById('kpiFreeBar');
+    if (kpiFreeBar) kpiFreeBar.style.width = `${freePct}%`;
+
+    const kpiFreeMeta = document.getElementById('kpiFreeMeta');
+    if (kpiFreeMeta) kpiFreeMeta.textContent = `ว่าง ${freePct}%`;
+
+    if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
+      NEXUS.APP.updateGlobalNotifBadge();
+    }
+
     const sec = document.getElementById('homeTodayCalSection');
     if (sec) {
       const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
-      sec.innerHTML = this._renderTodayCalendarInnerHtml(filteredEvents, isImp, q);
+      sec.innerHTML = this._renderTodayCalendarInnerHtml(todayEvents, isImp);
       this._bindTodayCalendarEvents(sec, todayEvents);
       if (window.lucide) window.lucide.createIcons({ nodes: [sec] });
     }
   },
 
-  _updateNotifBadgeDom() {
-    const badge = document.getElementById('homeNotifBadge');
-    if (!badge) return;
-    const pendingTasksCount = this._getChecklist().filter(x => !x.done).length;
-    const calToday = this._getTodayCalendarData();
-    const evCount = Array.isArray(calToday.events) ? calToday.events.length : 0;
-    const total = pendingTasksCount + evCount;
-    badge.textContent = total > 99 ? '99+' : String(total);
-    badge.classList.toggle('hidden', total <= 0);
-  },
-
-  /* ==================== 3. Quick Capture Bar ==================== */
+  /* ==================== 3. Quick Capture Bar (Segmented Control) ==================== */
 
   _renderQuickCaptureWidget(targets, isImp) {
     const esc = NEXUS.UI.escapeHtml;
@@ -449,49 +463,47 @@ NEXUS.MOD_HOME = {
     const isUrl = /^https?:\/\//i.test(this._captureText.trim());
 
     return `
-      <section class="card home-widget-card" id="homeQuickCaptureCard" style="border-top:4px solid var(--navy-800);">
-        <div class="section-header" style="margin-bottom:0;">
-          <div class="section-title" style="font-size:0.96rem;">
-            <i data-lucide="zap" style="color:var(--gold-600);"></i>
-            <span>บันทึกด่วน (Quick Capture)</span>
+      <section class="nx-card nx-widget-card" id="homeQuickCaptureCard">
+        <div class="nx-card-head">
+          <div class="nx-card-title-group">
+            <span class="nx-title-ico ico-gold"><i data-lucide="zap"></i></span>
+            <h3 class="nx-card-title">บันทึกด่วน</h3>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span class="badge badge-navy" id="qcTargetBadge">${esc(active.label)}</span>
+          <div class="nx-head-actions">
             ${!isDesktop ? `
               <button type="button" id="btnQcToggleExpand" class="btn-icon-sm" title="${isExpanded ? 'พับเก็บ' : 'ขยายช่องพิมพ์'}">
                 <i data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}"></i>
               </button>
-            ` : ''}
+            ` : `<span class="nx-subtle-hint">Ctrl+Enter ส่งทันที</span>`}
           </div>
         </div>
 
-        <div class="qc-target-pills" id="qcTargetPills">
+        <!-- Segmented Control สไตล์ iOS -->
+        <div class="nx-seg-control" id="qcTargetPills" role="tablist">
           ${targets.map(t => `
-            <button type="button" class="qc-pill ${t.key === active.key ? 'active' : ''}" data-qc-target="${t.key}">
-              <i data-lucide="${t.icon}" style="width:13px;height:13px;"></i>
+            <button type="button" class="nx-seg-btn ${t.key === active.key ? 'active' : ''}" data-qc-target="${t.key}" role="tab" aria-selected="${t.key === active.key ? 'true' : 'false'}">
+              <i data-lucide="${t.icon}"></i>
               <span>${esc(t.label)}</span>
             </button>
           `).join('')}
         </div>
 
-        <form id="qcCaptureForm" style="display:flex;flex-direction:column;gap:8px;flex:1;">
+        <form id="qcCaptureForm" class="nx-qc-form">
           ${!isExpanded ? `
-            <div class="input-group-inline" id="qcCompactRow">
-              <input
-                type="text"
-                id="qcCompactTriggerInput"
-                class="form-control"
-                placeholder="${esc(active.placeholder)}"
-                readonly
-                style="cursor:text;"
-              />
-            </div>
+            <input
+              type="text"
+              id="qcCompactTriggerInput"
+              class="nx-clean-input"
+              placeholder="${esc(active.placeholder)}"
+              readonly
+              style="cursor:text;"
+            />
           ` : `
             <div id="qcTitleWrap" class="${showTitleInput ? '' : 'hidden'}">
               <input
                 type="text"
                 id="qcTitleInput"
-                class="form-control"
+                class="nx-clean-input"
                 value="${esc(this._captureTitle)}"
                 placeholder="${active.key === 'vault' ? 'ชื่อลิงก์/เอกสาร (เว้นว่าง = อัตโนมัติ)' : 'หัวข้อโน้ต (เว้นว่าง = ดึงจากบรรทัดแรก)'}"
                 autocomplete="off"
@@ -500,19 +512,18 @@ NEXUS.MOD_HOME = {
 
             <textarea
               id="qcBodyInput"
-              class="form-control font-doc"
+              class="nx-clean-textarea font-doc"
               rows="3"
-              style="font-size:0.96rem;line-height:1.55;resize:vertical;min-height:82px;"
               placeholder="${esc(active.placeholder)}"
             >${esc(this._captureText)}</textarea>
 
-            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:auto;">
-              <div style="display:flex;align-items:center;gap:6px;">
+            <div class="nx-qc-foot">
+              <div>
                 ${isUrl && NEXUS.RBAC.canAccessTool('qr_bridge') ? `
-                  <button type="button" id="btnQcOpenQr" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:0.74rem;">
-                    <i data-lucide="qr-code"></i> QR Bridge
+                  <button type="button" id="btnQcOpenQr" class="nx-soft-btn">
+                    <i data-lucide="qr-code"></i> ส่งเข้า QR Bridge
                   </button>
-                ` : `<span class="text-xs text-muted">Ctrl+Enter ส่งทันที</span>`}
+                ` : ''}
               </div>
 
               <div style="display:flex;gap:6px;">
@@ -528,7 +539,7 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  /* ==================== 4. Interactive Quick Checklist Widget ==================== */
+  /* ==================== 4. Interactive Checklist (Gradient Activity Ring + Custom Checkbox) ==================== */
 
   _renderInteractiveChecklistWidget(items, isImp) {
     const total = items.length;
@@ -541,71 +552,76 @@ NEXUS.MOD_HOME = {
     const isComplete = total > 0 && pendingCount === 0;
 
     return `
-      <section class="card home-widget-card" id="homeChecklistCard" style="border-top:4px solid var(--gold-500);">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-            <div class="activity-ring-wrap" style="width:54px;height:54px;">
-              <svg class="activity-ring-svg" viewBox="0 0 60 60" style="width:54px;height:54px;">
-                <circle class="activity-ring-track" cx="30" cy="30" r="${radius}" />
+      <section class="nx-card nx-widget-card" id="homeChecklistCard">
+        <div class="nx-card-head">
+          <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+            <div class="nx-ring-wrap">
+              <svg class="nx-ring-svg" viewBox="0 0 60 60">
+                <defs>
+                  <linearGradient id="nxClRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#d97706" />
+                    <stop offset="55%" stop-color="#f59e0b" />
+                    <stop offset="100%" stop-color="#16a34a" />
+                  </linearGradient>
+                </defs>
+                <circle class="nx-ring-track" cx="30" cy="30" r="${radius}" />
                 <circle
                   id="homeClRingCircle"
-                  class="activity-ring-progress ${isComplete ? 'is-complete' : ''}"
+                  class="nx-ring-progress ${isComplete ? 'is-complete' : ''}"
                   cx="30"
                   cy="30"
                   r="${radius}"
+                  stroke="url(#nxClRingGrad)"
                   stroke-dasharray="${circumference.toFixed(2)}"
                   stroke-dashoffset="${dashOffset.toFixed(2)}"
                 />
               </svg>
-              <span class="activity-ring-text" id="homeClRingPct">${pct}%</span>
+              <span class="nx-ring-pct" id="homeClRingPct">${pct}%</span>
             </div>
 
             <div style="min-width:0;">
-              <div class="section-title" style="font-size:0.96rem;">
-                <span>งานที่ต้องทำ (Checklist)</span>
-              </div>
-              <div class="text-xs text-muted" id="homeClSubtitle" style="margin-top:1px;">
+              <h3 class="nx-card-title">งานที่ต้องทำ</h3>
+              <div class="text-xs text-muted" id="homeClSubtitle" style="margin-top:2px;">
                 ${this._isSavingChecklist
                   ? 'กำลังซิงก์ขึ้น Google Sheets...'
-                  : (isComplete ? '🎉 เคลียร์ครบทุกงานแล้ว!' : `ค้าง ${pendingCount} • เสร็จ ${doneCount}/${total}`)}
+                  : (isComplete ? '🎉 เคลียร์ครบทุกงานแล้ว!' : `ค้างทำ ${pendingCount} • เสร็จแล้ว ${doneCount}/${total}`)}
               </div>
             </div>
           </div>
 
-          <button type="button" class="btn btn-ghost btn-sm" data-home-tool="checklist">
+          <button type="button" class="nx-link-btn" data-home-tool="checklist">
             เต็มจอ <i data-lucide="chevron-right"></i>
           </button>
         </div>
 
-        <form id="homeClAddForm" class="input-group-inline" autocomplete="off">
+        <form id="homeClAddForm" class="nx-cl-add-row" autocomplete="off">
           <input
             type="text"
             id="homeClNewInput"
-            class="form-control"
+            class="nx-clean-input"
             placeholder="พิมพ์งานใหม่แล้วกด Enter..."
             ${isImp ? 'disabled' : ''}
           />
-          <button type="submit" class="btn btn-primary btn-sm" ${isImp ? 'disabled' : ''}>
+          <button type="submit" class="btn btn-primary btn-sm" ${isImp ? 'disabled' : ''} style="flex-shrink:0;">
             <i data-lucide="plus"></i> เพิ่ม
           </button>
         </form>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
-          <div class="tabs-bar" id="homeClFilterTabs">
-            <button type="button" class="tab-btn ${this._checklistFilter === 'pending' ? 'active' : ''}" data-hcl-filter="pending">ค้างทำ (${pendingCount})</button>
-            <button type="button" class="tab-btn ${this._checklistFilter === 'all' ? 'active' : ''}" data-hcl-filter="all">ทั้งหมด (${total})</button>
+        <div class="nx-cl-toolbar">
+          <div class="nx-seg-mini" id="homeClFilterTabs">
+            <button type="button" class="nx-seg-mini-btn ${this._checklistFilter === 'pending' ? 'active' : ''}" data-hcl-filter="pending">ค้างทำ (${pendingCount})</button>
+            <button type="button" class="nx-seg-mini-btn ${this._checklistFilter === 'all' ? 'active' : ''}" data-hcl-filter="all">ทั้งหมด (${total})</button>
           </div>
           <button
             type="button"
             id="btnHomeClClearDone"
-            class="btn btn-ghost btn-sm ${doneCount > 0 && !isImp ? '' : 'hidden'}"
-            style="color:var(--danger);font-size:0.74rem;"
+            class="nx-danger-link ${doneCount > 0 && !isImp ? '' : 'hidden'}"
           >
             ล้างที่เสร็จ (${doneCount})
           </button>
         </div>
 
-        <div id="homeClListWrap" class="checklist-list" style="margin-top:0;max-height:190px;overflow-y:auto;">
+        <div id="homeClListWrap" class="nx-hairline-list nx-cl-scroll">
           ${this._renderChecklistRowsHtml(items, isImp)}
         </div>
       </section>
@@ -620,22 +636,23 @@ NEXUS.MOD_HOME = {
 
     if (filtered.length === 0) {
       return `
-        <div class="empty-state" style="padding:14px 10px;">
-          <p class="text-xs text-muted">
-            ${allItems.length === 0 ? 'ยังไม่มีรายการงานวันนี้' : '🎉 ไม่มีงานค้างทำแล้ว'}
-          </p>
+        <div class="nx-empty-mini">
+          ${allItems.length === 0 ? 'ยังไม่มีรายการงานวันนี้ พิมพ์เพิ่มด้านบนได้เลย' : '🎉 ไม่มีงานค้างทำแล้ว'}
         </div>
       `;
     }
 
     return filtered.slice(0, 10).map(it => `
-      <div class="checklist-item ${it.done ? 'done' : ''}">
-        <label class="checklist-left" style="display:flex;align-items:center;gap:9px;flex:1;min-width:0;cursor:pointer;">
-          <input type="checkbox" data-hcl-toggle="${esc(it.id)}" ${it.done ? 'checked' : ''} ${isImp ? 'disabled' : ''} />
-          <span class="checklist-text text-sm" style="word-break:break-word;">${esc(it.text)}</span>
+      <div class="nx-cl-row ${it.done ? 'is-done' : ''}">
+        <label class="nx-cl-label">
+          <input type="checkbox" class="nx-cl-native-chk" data-hcl-toggle="${esc(it.id)}" ${it.done ? 'checked' : ''} ${isImp ? 'disabled' : ''} />
+          <span class="nx-cl-check" aria-hidden="true">
+            <i data-lucide="check"></i>
+          </span>
+          <span class="nx-cl-text">${esc(it.text)}</span>
         </label>
         ${!isImp ? `
-          <button type="button" class="btn-icon-sm" data-hcl-del="${esc(it.id)}" title="ลบรายการนี้" style="color:var(--danger);">
+          <button type="button" class="nx-row-del-btn" data-hcl-del="${esc(it.id)}" title="ลบรายการนี้" aria-label="ลบรายการนี้">
             <i data-lucide="trash-2"></i>
           </button>
         ` : ''}
@@ -643,49 +660,45 @@ NEXUS.MOD_HOME = {
     `).join('');
   },
 
-  /* ==================== 5. สมุดโน้ตล่าสุด, คลังเอกสาร, ศูนย์รวมระบบ ==================== */
+  /* ==================== 5. สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด, ศูนย์รวมระบบ (Hairline & App Chips) ==================== */
 
-  _renderNotesHomeCard(filteredNotes, totalCount, isImp, query) {
+  _renderNotesHomeCard(allNotes, isImp) {
     const esc = NEXUS.UI.escapeHtml;
-    const list = filteredNotes.slice(0, 4);
+    const list = allNotes.slice(0, 4);
     const colorMeta = (NEXUS.MOD_NOTES && NEXUS.MOD_NOTES.COLOR_META) ? NEXUS.MOD_NOTES.COLOR_META : {};
 
     return `
-      <section class="card home-widget-card" style="border-top:4px solid #0f766e;">
-        <div class="section-header" style="margin-bottom:0;">
-          <div class="section-title" style="font-size:0.96rem;">
-            <i data-lucide="notebook-pen" style="color:#0f766e;"></i>
-            <span>สมุดโน้ตล่าสุด</span>
-            <span class="badge badge-navy">${totalCount}</span>
+      <section class="nx-card nx-widget-card">
+        <div class="nx-card-head">
+          <div class="nx-card-title-group">
+            <span class="nx-title-ico ico-teal"><i data-lucide="notebook-pen"></i></span>
+            <h3 class="nx-card-title">สมุดโน้ตล่าสุด</h3>
+            <span class="nx-count-pill">${allNotes.length}</span>
           </div>
-          <div style="display:flex;gap:4px;">
-            ${!isImp ? `<button type="button" id="btnHomeCardAddNote" class="btn btn-outline btn-sm"><i data-lucide="plus"></i></button>` : ''}
-            <button type="button" class="btn btn-ghost btn-sm" data-home-nav="notes">ทั้งหมด <i data-lucide="chevron-right"></i></button>
+          <div class="nx-head-actions">
+            ${!isImp ? `<button type="button" id="btnHomeCardAddNote" class="nx-soft-btn" title="จดโน้ตใหม่"><i data-lucide="plus"></i></button>` : ''}
+            <button type="button" class="nx-link-btn" data-home-nav="notes">ทั้งหมด <i data-lucide="chevron-right"></i></button>
           </div>
         </div>
 
         ${list.length === 0 ? `
-          <div class="empty-state" style="padding:14px 10px;">
-            <p class="text-xs text-muted">${query ? 'ไม่พบโน้ตที่ตรงกัน' : 'ยังไม่มีบันทึกในสมุดโน้ต'}</p>
-          </div>
+          <div class="nx-empty-mini">ยังไม่มีบันทึกในสมุดโน้ต</div>
         ` : `
-          <div class="checklist-list" style="margin-top:0;">
+          <div class="nx-hairline-list">
             ${list.map(n => {
               const dot = (colorMeta[n.color] && colorMeta[n.color].dot) ? colorMeta[n.color].dot : '#0f766e';
               const isShared = n.visibility === 'shared';
               return `
-                <div class="checklist-item card-interactive" data-home-note="${esc(n.id)}" style="align-items:flex-start;">
-                  <div style="display:flex;align-items:flex-start;gap:9px;min-width:0;flex:1;">
-                    <span style="width:8px;height:8px;border-radius:99px;background:${dot};margin-top:6px;flex-shrink:0;"></span>
-                    <div style="min-width:0;flex:1;">
-                      <div style="font-weight:600;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                        ${n.pinned ? '📌 ' : ''}${esc(n.title || 'บันทึกไม่มีชื่อ')}
-                      </div>
-                      <div class="text-xs text-muted" style="margin-top:2px;">${esc(n.category || 'ทั่วไป')} • ${esc(NEXUS.UI.formatDateTH(n.updatedAt))}</div>
-                    </div>
+                <button type="button" class="nx-list-row" data-home-note="${esc(n.id)}">
+                  <span class="nx-row-ico" style="background:${dot}18;color:${dot};">
+                    <i data-lucide="file-pen-line"></i>
+                  </span>
+                  <div class="nx-row-body">
+                    <div class="nx-row-title">${n.pinned ? '📌 ' : ''}${esc(n.title || 'บันทึกไม่มีชื่อ')}</div>
+                    <div class="nx-row-meta">${esc(n.category || 'ทั่วไป')} • ${esc(NEXUS.UI.formatDateTH(n.updatedAt))}</div>
                   </div>
-                  <span class="badge ${isShared ? 'badge-info' : 'badge-muted'}" style="flex-shrink:0;">${isShared ? 'แชร์' : 'ส่วนตัว'}</span>
-                </div>
+                  <span class="nx-soft-pill ${isShared ? 'pill-info' : 'pill-muted'}">${isShared ? 'แชร์' : 'ส่วนตัว'}</span>
+                </button>
               `;
             }).join('')}
           </div>
@@ -694,42 +707,49 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  _renderVaultHomeCard(filteredVault, totalCount, isImp, query) {
+  _renderVaultHomeCard(allVault, isImp) {
     const esc = NEXUS.UI.escapeHtml;
-    const list = filteredVault.slice(0, 4);
+    const list = allVault.slice(0, 4);
+
+    const getVaultTypeMeta = (v) => {
+      if (v.type === 'image') return { icon: 'image', bg: 'rgba(37,99,235,0.12)', color: '#2563eb', label: 'รูป' };
+      if (v.type === 'link') return { icon: 'link-2', bg: 'rgba(79,70,229,0.12)', color: '#4f46e5', label: 'ลิงก์' };
+      const titleLower = String(v.title || '').toLowerCase();
+      if (titleLower.endsWith('.pdf')) return { icon: 'file-text', bg: 'rgba(190,18,60,0.12)', color: '#be123c', label: 'PDF' };
+      return { icon: 'file-text', bg: 'rgba(15,37,68,0.10)', color: '#0f2544', label: 'ไฟล์' };
+    };
 
     return `
-      <section class="card home-widget-card" style="border-top:4px solid #1d4ed8;">
-        <div class="section-header" style="margin-bottom:0;">
-          <div class="section-title" style="font-size:0.96rem;">
-            <i data-lucide="folder-kanban" style="color:#1d4ed8;"></i>
-            <span>คลังเอกสารล่าสุด</span>
-            <span class="badge badge-navy">${totalCount}</span>
+      <section class="nx-card nx-widget-card">
+        <div class="nx-card-head">
+          <div class="nx-card-title-group">
+            <span class="nx-title-ico ico-navy"><i data-lucide="folder-kanban"></i></span>
+            <h3 class="nx-card-title">คลังเอกสารล่าสุด</h3>
+            <span class="nx-count-pill">${allVault.length}</span>
           </div>
-          <div style="display:flex;gap:4px;">
-            ${!isImp ? `<button type="button" id="btnHomeCardAddVault" class="btn btn-outline btn-sm"><i data-lucide="plus"></i></button>` : ''}
-            <button type="button" class="btn btn-ghost btn-sm" data-home-nav="vault">ทั้งหมด <i data-lucide="chevron-right"></i></button>
+          <div class="nx-head-actions">
+            ${!isImp ? `<button type="button" id="btnHomeCardAddVault" class="nx-soft-btn" title="เพิ่มเอกสาร/ลิงก์"><i data-lucide="plus"></i></button>` : ''}
+            <button type="button" class="nx-link-btn" data-home-nav="vault">ทั้งหมด <i data-lucide="chevron-right"></i></button>
           </div>
         </div>
 
         ${list.length === 0 ? `
-          <div class="empty-state" style="padding:14px 10px;">
-            <p class="text-xs text-muted">${query ? 'ไม่พบเอกสารที่ตรงกัน' : 'ยังไม่มีรายการในคลังเอกสาร'}</p>
-          </div>
+          <div class="nx-empty-mini">ยังไม่มีรายการในคลังเอกสาร</div>
         ` : `
-          <div class="checklist-list" style="margin-top:0;">
+          <div class="nx-hairline-list">
             ${list.map(v => {
-              const typeBadge = v.type === 'image' ? 'รูป' : (v.type === 'link' ? 'ลิงก์' : 'ไฟล์');
+              const tm = getVaultTypeMeta(v);
               return `
-                <div class="checklist-item card-interactive" data-home-vault="${esc(v.id)}">
-                  <div style="min-width:0;flex:1;">
-                    <div style="font-weight:600;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                      ${v.pinned ? '📌 ' : ''}${esc(v.title || 'ไม่มีชื่อ')}
-                    </div>
-                    <div class="text-xs text-muted" style="margin-top:2px;">${esc(v.category || 'ทั่วไป')} • ${esc(NEXUS.UI.formatDateTH(v.updatedAt))}</div>
+                <button type="button" class="nx-list-row" data-home-vault="${esc(v.id)}">
+                  <span class="nx-row-ico" style="background:${tm.bg};color:${tm.color};">
+                    <i data-lucide="${tm.icon}"></i>
+                  </span>
+                  <div class="nx-row-body">
+                    <div class="nx-row-title">${v.pinned ? '📌 ' : ''}${esc(v.title || 'ไม่มีชื่อ')}</div>
+                    <div class="nx-row-meta">${esc(v.category || 'ทั่วไป')} • ${esc(NEXUS.UI.formatDateTH(v.updatedAt))}</div>
                   </div>
-                  <span class="badge badge-muted" style="flex-shrink:0;">${typeBadge}</span>
-                </div>
+                  <span class="nx-soft-pill" style="background:${tm.bg};color:${tm.color};">${tm.label}</span>
+                </button>
               `;
             }).join('')}
           </div>
@@ -738,43 +758,35 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  _renderPortalHomeCard(filteredPortal, totalCount, query) {
+  _renderPortalHomeCard(allPortal) {
     const esc = NEXUS.UI.escapeHtml;
-    const list = filteredPortal.slice(0, 6);
+    const list = allPortal.slice(0, 6);
 
     return `
-      <section class="card" style="display:flex;flex-direction:column;gap:10px;border-top:4px solid #4338ca;">
-        <div class="section-header" style="margin-bottom:0;">
-          <div class="section-title" style="font-size:0.96rem;">
-            <i data-lucide="globe" style="color:#4338ca;"></i>
-            <span>ศูนย์รวมระบบงานด่วน</span>
-            <span class="badge badge-navy">${totalCount}</span>
+      <section class="nx-card">
+        <div class="nx-card-head">
+          <div class="nx-card-title-group">
+            <span class="nx-title-ico ico-indigo"><i data-lucide="globe"></i></span>
+            <h3 class="nx-card-title">ศูนย์รวมระบบงานด่วน</h3>
+            <span class="nx-count-pill">${allPortal.length}</span>
           </div>
-          <button type="button" class="btn btn-ghost btn-sm" data-home-nav="portal">ทั้งหมด <i data-lucide="chevron-right"></i></button>
+          <button type="button" class="nx-link-btn" data-home-nav="portal">ทั้งหมด <i data-lucide="chevron-right"></i></button>
         </div>
 
         ${list.length === 0 ? `
-          <div class="empty-state" style="padding:14px 10px;">
-            <p class="text-xs text-muted">${query ? 'ไม่พบเว็บไซต์ที่ตรงกัน' : 'ยังไม่มีเว็บไซต์ในศูนย์รวมระบบ'}</p>
-          </div>
+          <div class="nx-empty-mini">ยังไม่มีเว็บไซต์ในศูนย์รวมระบบ</div>
         ` : `
-          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;">
+          <div class="nx-portal-grid">
             ${list.map(pt => `
-              <button
-                type="button"
-                class="card-interactive"
-                data-home-portal="${esc(pt.id)}"
-                style="text-align:left;padding:9px 10px;border-radius:var(--radius-sm);border:1px solid var(--border-color);background:var(--bg-subtle);display:flex;align-items:center;gap:8px;min-width:0;"
-              >
-                <span style="width:30px;height:30px;border-radius:8px;background:${esc(pt.color || '#0f2544')};color:#ffffff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
-                  <i data-lucide="${esc(pt.icon || 'globe')}" style="width:15px;height:15px;"></i>
+              <button type="button" class="nx-portal-chip" data-home-portal="${esc(pt.id)}">
+                <span class="nx-portal-ico" style="background:${esc(pt.color || '#0f2544')};">
+                  <i data-lucide="${esc(pt.icon || 'globe')}"></i>
                 </span>
-                <div style="min-width:0;flex:1;">
-                  <div style="font-weight:600;font-size:0.84rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    ${pt.pinned ? '📌 ' : ''}${esc(pt.title)}
-                  </div>
-                  <div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pt.category || 'ระบบงาน')}</div>
+                <div class="nx-portal-body">
+                  <div class="nx-portal-title">${pt.pinned ? '📌 ' : ''}${esc(pt.title)}</div>
+                  <div class="nx-portal-cat">${esc(pt.category || 'ระบบงาน')}</div>
                 </div>
+                <i data-lucide="arrow-up-right" class="nx-portal-arrow"></i>
               </button>
             `).join('')}
           </div>
@@ -783,69 +795,7 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  /* ==================== 6. โหลดสภาพอากาศสดกรุงเทพฯ & ปฏิทินวันนี้ ==================== */
-
-  _readWeatherCache() {
-    try {
-      const raw = localStorage.getItem(this.WEATHER_CACHE_KEY);
-      if (!raw) return null;
-      const obj = JSON.parse(raw);
-      if (obj && (Date.now() - Number(obj.savedAt || 0)) < this.WEATHER_TTL_MS) {
-        return obj;
-      }
-    } catch (e) {}
-    return null;
-  },
-
-  async _ensureWeatherLoaded(force = false) {
-    if (this._weatherFetching) return;
-    if (!force) {
-      const cached = this._readWeatherCache();
-      if (cached) {
-        this._weather = cached;
-        return;
-      }
-    }
-
-    this._weatherFetching = true;
-    try {
-      const url = 'https://api.open-meteo.com/v1/forecast?latitude=13.7563&longitude=100.5018&current=temperature_2m,weather_code&timezone=Asia%2FBangkok';
-      const resp = await fetch(url);
-      if (!resp.ok) throw new Error('weather fetch failed');
-      const data = await resp.json();
-      const cur = data && data.current ? data.current : null;
-      if (!cur || typeof cur.temperature_2m !== 'number') return;
-
-      const temp = Math.round(cur.temperature_2m);
-      const code = Number(cur.weather_code || 0);
-      const icon = this._mapWeatherCodeToIcon(code);
-      const obj = { temp, icon, label: 'กรุงเทพฯ', savedAt: Date.now() };
-
-      this._weather = obj;
-      try { localStorage.setItem(this.WEATHER_CACHE_KEY, JSON.stringify(obj)); } catch (e) {}
-
-      const tempEl = document.getElementById('homeWeatherTemp');
-      const iconWrap = document.getElementById('homeWeatherIconWrap');
-      if (tempEl) tempEl.textContent = `${temp}°C`;
-      if (iconWrap) {
-        iconWrap.innerHTML = `<i data-lucide="${icon}"></i>`;
-        if (window.lucide) window.lucide.createIcons({ nodes: [iconWrap] });
-      }
-    } catch (e) {
-      // ไม่ต้องแจ้ง Error รบกวนหากออฟไลน์
-    } finally {
-      this._weatherFetching = false;
-    }
-  },
-
-  _mapWeatherCodeToIcon(code) {
-    if (code === 0) return 'sun';
-    if (code >= 1 && code <= 3) return 'cloud-sun';
-    if (code >= 45 && code <= 48) return 'cloud';
-    if (code >= 51 && code <= 82) return 'cloud-rain';
-    if (code >= 95) return 'cloud-lightning';
-    return 'cloud-sun';
-  },
+  /* ==================== 6. โหลดปฏิทินวันนี้ & คำนวณมิติข้อมูล ==================== */
 
   _getTodayCalendarData() {
     const today = this._todayYmd();
@@ -856,7 +806,6 @@ NEXUS.MOD_HOME = {
 
   async _ensureTodayCalendarLoaded(force = false) {
     if (this._calTodayFetching) return;
-    // หากระบบหลักกำลัง preloadData อยู่แล้ว ไม่ต้องยิงซ้ำซ้อน
     if (!force && NEXUS.APP && NEXUS.APP._isSyncing) return;
 
     const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
@@ -875,15 +824,60 @@ NEXUS.MOD_HOME = {
         NEXUS.STATE.calendarToday = res;
         if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
         this._calTodayFetching = false;
-        // อัปเดตเฉพาะจุด (KPI + การ์ดปฏิทินวันนี้) ไม่วาดทั้งหน้าใหม่
         this._updateTodayCalendarDom();
         return;
       }
     } catch (e) {
-      // กรณียังไม่ติดตั้ง 13_Service_Calendar.gs จะไม่ทำให้หน้าแรกค้าง
+      // กรณียังไม่ได้เปิดสิทธิ์หรือติดตั้ง Calendar Service
     } finally {
       this._calTodayFetching = false;
     }
+  },
+
+  _getNextEventMeta(events) {
+    if (!Array.isArray(events) || events.length === 0) {
+      return { text: 'ว่างทั้งวัน', stateClass: 'dot-muted' };
+    }
+    const nowMin = this._getNowMinutes();
+    let nextTimed = null;
+
+    for (const ev of events) {
+      if (ev.allDay) continue;
+      const st = this._parseHmToMin(ev.startTime);
+      const en = this._parseHmToMin(ev.endTime);
+      if (st != null && en != null && nowMin >= st && nowMin < en) {
+        return { text: `กำลังดำเนินการ`, stateClass: 'dot-live' };
+      }
+      if (st != null && st > nowMin && !nextTimed) {
+        nextTimed = ev;
+      }
+    }
+
+    if (nextTimed) {
+      return { text: `ถัดไป ${nextTimed.startTime} น.`, stateClass: 'dot-navy' };
+    }
+    if (events.some(e => e.allDay)) {
+      return { text: 'กิจกรรมทั้งวัน', stateClass: 'dot-navy' };
+    }
+    return { text: 'ผ่านครบทุกนัดแล้ว', stateClass: 'dot-done' };
+  },
+
+  _calcFreeCapacityPct(stats) {
+    const free = Number(stats && stats.freeHours != null ? stats.freeHours : 8.5);
+    const busy = Number(stats && stats.totalHours != null ? stats.totalHours : 0);
+    const base = Math.max(8.5, free + busy);
+    return Math.max(0, Math.min(100, Math.round((free / base) * 100)));
+  },
+
+  _getNowMinutes() {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  },
+
+  _parseHmToMin(hm) {
+    const m = String(hm || '').match(/^(\d{1,2}):(\d{2})/);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
   },
 
   /* ==================== 7. Modal แจ้งเตือนวันนี้ & Modal ตั้งค่าด่วน ==================== */
@@ -988,7 +982,7 @@ NEXUS.MOD_HOME = {
               <i data-lucide="sliders-horizontal" style="color:#d97706;"></i>
               <div>
                 <div style="font-weight:600;font-size:0.9rem;">ปรับแต่งเครื่องมือโปรดหน้าแรก (App Dock)</div>
-                <div class="text-xs text-muted">เลือกและเรียงลำดับ 8–10 ปุ่มลัดที่ใช้บ่อยที่สุด</div>
+                <div class="text-xs text-muted">เลือกและเรียงลำดับ 8–12 ปุ่มลัดที่ใช้บ่อยที่สุด</div>
               </div>
             </div>
             <i data-lucide="chevron-right" style="color:var(--text-muted);"></i>
@@ -1086,43 +1080,15 @@ NEXUS.MOD_HOME = {
 
   /* ==================== 8. Event Binding ==================== */
 
-  setSearch(query) {
-    this._searchQuery = String(query || '').trim();
-    if (NEXUS.STATE.activeTab === 'home') this.render();
+  setSearch() {
+    // การค้นหาหลักย้ายไปแสดงแบบ Live Dropdown ในแถบค้นหาล็อกด้านบน (09_app_init.js) แล้ว
   },
 
   _bindEvents(container, captureTargets, todayEvents) {
-    const btnSyncTop = container.querySelector('#btnHomeSyncTop');
-    if (btnSyncTop) {
-      btnSyncTop.addEventListener('click', async () => {
-        this._ensureWeatherLoaded(true);
-        if (NEXUS.APP && typeof NEXUS.APP.syncAllData === 'function') {
-          await NEXUS.APP.syncAllData(false);
-        }
-        if (NEXUS.RBAC.canAccessApp('calendar')) {
-          await this._ensureTodayCalendarLoaded(true);
-        }
-      });
-    }
-
-    const btnNotif = container.querySelector('#btnHomeNotif');
-    if (btnNotif) btnNotif.addEventListener('click', () => this.openNotificationsModal());
-
-    const btnSettings = container.querySelector('#btnHomeSettings');
-    if (btnSettings) btnSettings.addEventListener('click', () => this.openQuickSettingsModal());
-
     const btnDateCard = container.querySelector('#btnHomeDateCard');
     if (btnDateCard) btnDateCard.addEventListener('click', () => NEXUS.APP.navigate('calendar'));
 
-    const btnWeather = container.querySelector('#btnHomeWeatherCard');
-    if (btnWeather) {
-      btnWeather.addEventListener('click', () => {
-        this._ensureWeatherLoaded(true);
-        NEXUS.UI.toast('กำลังอัปเดตสภาพอากาศกรุงเทพฯ...', 'info');
-      });
-    }
-
-    // ปุ่มการ์ด KPI 4 สี
+    // ปุ่มการ์ด KPI 4 ช่อง
     const btnKpiEvents = container.querySelector('#btnKpiEvents');
     const btnKpiTasks = container.querySelector('#btnKpiTasks');
     const btnKpiFree = container.querySelector('#btnKpiFree');
@@ -1146,17 +1112,6 @@ NEXUS.MOD_HOME = {
     // ผูกเหตุการณ์การ์ดปฏิทินวันนี้
     const calSec = container.querySelector('#homeTodayCalSection');
     if (calSec) this._bindTodayCalendarEvents(calSec, todayEvents);
-
-    const btnClearSearch = container.querySelector('#btnHomeClearSearch');
-    if (btnClearSearch) {
-      btnClearSearch.addEventListener('click', () => {
-        this._searchQuery = '';
-        NEXUS.STATE.globalSearchQuery = '';
-        const inp = document.getElementById('globalSearchInput');
-        if (inp) inp.value = '';
-        this.render();
-      });
-    }
 
     container.querySelectorAll('[data-dock-launch]').forEach(btn => {
       btn.addEventListener('click', () => this._launchDockKey(btn.getAttribute('data-dock-launch')));
@@ -1199,7 +1154,7 @@ NEXUS.MOD_HOME = {
         const toolKey = el.getAttribute('data-home-tool');
         if (!toolKey) return;
         if (toolKey === 'qr_bridge') {
-          if (NEXUS.MOD_QR_BRIDGE) NEXUS.MOD_QR_BRIDGE.open({ url: '', autoCamera: false });
+          if (NEXUS.APP) NEXUS.APP.openInstantQrScanner();
           return;
         }
         if (NEXUS.MOD_TOOLS) NEXUS.MOD_TOOLS._activeTool = toolKey;
@@ -1551,10 +1506,19 @@ NEXUS.MOD_HOME = {
     const isComplete = total > 0 && pendingCount === 0;
     const isImp = NEXUS.AUTH.isImpersonating();
 
-    // อัปเดตตัวเลขบนการ์ด KPI "งานที่ต้องทำ" และป้ายแจ้งเตือนด้านบน
-    const kpiTaskNum = document.querySelector('#btnKpiTasks .home-kpi-num');
+    // อัปเดตการ์ด KPI 2 (งานที่ต้องทำ + แถบความคืบหน้า) และป้ายแจ้งเตือนด้านบน
+    const kpiTaskNum = document.getElementById('kpiTasksNum');
     if (kpiTaskNum) kpiTaskNum.textContent = String(pendingCount);
-    this._updateNotifBadgeDom();
+
+    const kpiTaskBar = document.getElementById('kpiTasksBar');
+    if (kpiTaskBar) kpiTaskBar.style.width = `${pct}%`;
+
+    const kpiTaskMeta = document.getElementById('kpiTasksMeta');
+    if (kpiTaskMeta) kpiTaskMeta.textContent = `เสร็จ ${doneCount}/${total}`;
+
+    if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
+      NEXUS.APP.updateGlobalNotifBadge();
+    }
 
     const radius = 24;
     const circumference = 2 * Math.PI * radius;
@@ -1573,7 +1537,7 @@ NEXUS.MOD_HOME = {
     if (subEl) {
       subEl.textContent = this._isSavingChecklist
         ? 'กำลังซิงก์ขึ้น Google Sheets...'
-        : (isComplete ? '🎉 เคลียร์ครบทุกงานแล้ว!' : `ค้าง ${pendingCount} • เสร็จ ${doneCount}/${total}`);
+        : (isComplete ? '🎉 เคลียร์ครบทุกงานแล้ว!' : `ค้างทำ ${pendingCount} • เสร็จแล้ว ${doneCount}/${total}`);
     }
 
     const tabPending = card.querySelector('[data-hcl-filter="pending"]');
@@ -1600,14 +1564,15 @@ NEXUS.MOD_HOME = {
     const list = [];
     if (NEXUS.RBAC.canAccessApp('tools')) {
       NEXUS.RBAC.getVisibleTools().forEach(t => {
+        const baseColor = t.color || '#0f2544';
         list.push({
           dockKey: 'tool:' + t.key,
           group: 'เครื่องมือด่วน (Quick Tools)',
           label: t.label,
           desc: t.desc,
           icon: t.icon,
-          bg: t.color || '#0f2544',
-          shadowColor: t.color || '#0f2544'
+          bg: `linear-gradient(145deg, ${baseColor} 0%, #091733 135%)`,
+          shadowColor: baseColor
         });
       });
     }
@@ -1621,21 +1586,22 @@ NEXUS.MOD_HOME = {
           label: a.shortLabel || a.label,
           desc: a.desc,
           icon: a.icon,
-          bg: a.gradient || 'linear-gradient(135deg, #0f2544 0%, #1f4878 100%)',
-          shadowColor: 'rgba(15,37,68,0.45)'
+          bg: a.gradient || 'linear-gradient(145deg, #1d4ed8 0%, #091733 100%)',
+          shadowColor: '#1d4ed8'
         });
       });
 
     if (NEXUS.RBAC.canAccessApp('portal')) {
       this._getPortalItems().forEach(p => {
+        const baseColor = p.color || '#4338ca';
         list.push({
           dockKey: 'portal:' + p.id,
           group: 'ศูนย์รวมระบบ (Web Portal)',
           label: p.title,
           desc: p.category || p.url,
           icon: p.icon || 'globe',
-          bg: p.color || '#4338ca',
-          shadowColor: p.color || '#4338ca'
+          bg: `linear-gradient(145deg, ${baseColor} 0%, #091733 140%)`,
+          shadowColor: baseColor
         });
       });
     }
@@ -1893,7 +1859,7 @@ NEXUS.MOD_HOME = {
     if (canNotes) {
       arr.push({
         key: 'note',
-        label: 'สมุดโน้ต',
+        label: 'โน้ต',
         icon: 'notebook-pen',
         actionLabel: 'บันทึกโน้ต',
         placeholder: 'จดบันทึกงานหรือไอเดียลงสมุดโน้ตทันที...'
@@ -1902,7 +1868,7 @@ NEXUS.MOD_HOME = {
     if (canVault) {
       arr.push({
         key: 'vault',
-        label: 'คลังเอกสาร',
+        label: 'คลัง',
         icon: 'folder-kanban',
         actionLabel: 'เก็บลงคลัง',
         placeholder: 'วางลิงก์ https://... หรือข้อความเก็บเข้าคลัง...'
@@ -1920,15 +1886,12 @@ NEXUS.MOD_HOME = {
     return arr;
   },
 
-  _getGreetingMeta() {
-    const h = new Date().getHours();
-    if (h < 12) return { text: 'สวัสดีตอนเช้า', sub: 'ขอให้วันนี้เป็นวันที่ราบรื่นและสำเร็จทุกภารกิจครับ' };
-    if (h < 17) return { text: 'สวัสดีตอนบ่าย', sub: 'ขอให้มีพลังทำงานและจัดการตารางได้อย่างลงตัวครับ' };
-    return { text: 'สวัสดีตอนเย็น', sub: 'ขอให้วันนี้เป็นวันที่ดี มีความสุขครับ' };
+  _formatFullThaiDate(d) {
+    return `วัน${this.TH_DAYS_FULL[d.getDay()]}ที่ ${d.getDate()} ${this.TH_MONTHS_FULL[d.getMonth()]} ${d.getFullYear() + 543}`;
   },
 
-  _formatFullThaiDate(d) {
-    return `${this.TH_DAYS_FULL[d.getDay()]}ที่ ${d.getDate()} ${this.TH_MONTHS_FULL[d.getMonth()]} ${d.getFullYear() + 543}`;
+  _formatFullEngDate(d) {
+    return `${this.EN_DAYS_FULL[d.getDay()]}, ${this.EN_MONTHS_FULL[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
   },
 
   _todayYmd() {
@@ -1995,12 +1958,6 @@ NEXUS.MOD_HOME = {
     try {
       localStorage.setItem(this._getCacheKey(name), typeof val === 'string' ? val : JSON.stringify(val));
     } catch (e) {}
-  },
-
-  _normalizeTags(tags) {
-    if (Array.isArray(tags)) return tags.map(t => String(t || '').trim()).filter(Boolean);
-    if (typeof tags === 'string') return tags.split(',').map(t => t.trim()).filter(Boolean);
-    return [];
   },
 
   _extractHost(rawUrl) {
