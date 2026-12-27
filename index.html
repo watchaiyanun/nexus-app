@@ -9,7 +9,7 @@
   <title>NEXUS — Command Center</title>
   <link rel="manifest" href="manifest.json" />
 
-  <!-- Pre-Paint Anti-Flicker Script: ทำงานทันทีก่อนเบราว์เซอร์วาดหน้าจอแม้แต่พิกเซลเดียว -->
+  <!-- Pre-Paint Anti-Flicker Script: ทำงานทันทีก่อนเบราว์เซอร์วาดหน้าจอ -->
   <script>
     (function () {
       var docEl = document.documentElement;
@@ -22,13 +22,17 @@
         }
       } catch (e) {}
 
-      // 2. ซ่อน Topbar มือถือล่วงหน้าหากกำลังเปิดหน้าแรกหรือปฏิทิน (กันหน้าจอกระตุกขยับขึ้น)
+      // 2. ระบุหน้าเริ่มต้นล่วงหน้า เพื่อแสดง/ซ่อนหัวแอปได้ถูกต้องตั้งแต่เฟรมแรก
       var rawHash = String(window.location.hash || '').replace(/^#/, '').split('?')[0].trim().toLowerCase();
-      if (!rawHash || rawHash === 'home' || rawHash === 'calendar') {
+      if (!rawHash || rawHash === 'home') {
+        docEl.classList.add('nexus-page-home');
+        docEl.classList.add('nexus-native-hero-active');
+      } else if (rawHash === 'calendar') {
+        docEl.classList.add('nexus-page-calendar');
         docEl.classList.add('nexus-native-hero-active');
       }
 
-      // 3. หากมี Token ค้างในเครื่อง ให้ซ่อนหน้า Login ไว้ก่อนระหว่างตรวจเซสชัน (กันหน้า Login โผล่แวบ)
+      // 3. หากมี Token ค้างในเครื่อง ให้ซ่อนหน้า Login ไว้ก่อนระหว่างตรวจเซสชัน
       var hasSessionToken = false;
       try {
         for (var i = 0; i < localStorage.length; i++) {
@@ -42,7 +46,6 @@
 
       if (hasSessionToken) {
         docEl.classList.add('nexus-boot-auth');
-        // Failsafe: หากสคริปต์ค้างหรือเน็ตหลุดเกิน 6 วินาที ให้คลายล็อกอัตโนมัติ
         window.__NEXUS_BOOT_GUARD__ = setTimeout(function () {
           docEl.classList.remove('nexus-boot-auth');
         }, 6000);
@@ -58,7 +61,7 @@
     })();
   </script>
 
-  <!-- Inline Critical CSS: ทำงานทันทีก่อนไฟล์ CSS ภายนอกดาวน์โหลดเสร็จ -->
+  <!-- Inline Critical CSS: ป้องกันการกระพริบของธีม หน้าล็อกอิน และแถบหัวแอปก่อน CSS โหลดเสร็จ -->
   <style>
     html[data-theme="dark"],
     html[data-theme="dark"] body {
@@ -67,6 +70,15 @@
     }
 
     html.nexus-boot-auth #loginOverlay {
+      display: none !important;
+    }
+
+    html.nexus-page-home .topbar,
+    html.nexus-page-home header.topbar {
+      display: none !important;
+    }
+
+    html:not(.nexus-page-home) #nexusHomeHeroBar {
       display: none !important;
     }
 
@@ -84,12 +96,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <!-- โหลด CSS ครบทั้ง 4 ไฟล์ตามลำดับ (app_patches.css อยู่ล่างสุดเสมอ) -->
-  <link rel="stylesheet" href="css/theme.css?v=6.2" />
-  <link rel="stylesheet" href="css/components.css?v=6.2" />
-  <link rel="stylesheet" href="css/responsive.css?v=6.2" />
-  <link rel="stylesheet" href="css/app_patches.css?v=6.2" />
+  <link rel="stylesheet" href="css/theme.css?v=7.0" />
+  <link rel="stylesheet" href="css/components.css?v=7.0" />
+  <link rel="stylesheet" href="css/responsive.css?v=7.0" />
+  <link rel="stylesheet" href="css/app_patches.css?v=7.0" />
 
-  <!-- ไลบรารี CDN ใช้ defer เพื่อไม่ให้บล็อกการแสดงผลครั้งแรก (รันตามลำดับก่อนโมดูลแอป) -->
+  <!-- ไลบรารี CDN ใช้ defer เพื่อไม่ให้บล็อกการแสดงผลครั้งแรก -->
   <script defer src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
@@ -192,7 +204,7 @@
         </div>
       </div>
 
-      <!-- รายการเมนูหลัก (สร้างอัตโนมัติโดย 02_auth_rbac.js + ปฏิทินจาก 09_app_init.js) -->
+      <!-- รายการเมนูหลัก -->
       <nav id="sidebarNav" class="sidebar-nav" aria-label="เมนูหลัก"></nav>
 
       <!-- ท้าย Sidebar -->
@@ -210,8 +222,32 @@
 
     <!-- พื้นที่ทำงานด้านขวา -->
     <div class="app-main">
-      <!-- แถบ Header ด้านบน (ซ่อนอัตโนมัติบนมือถือในหน้า Home & Calendar) -->
-      <header class="topbar">
+      <!-- 4.1 แถบหัวแอป Executive Navy & Gold (แสดงเฉพาะหน้าแรก — เลื่อนพ้นจอได้เมื่อไถลง) -->
+      <header id="nexusHomeHeroBar" class="nx-hero-brandbar">
+        <div class="nx-hero-brand-left">
+          <div class="nx-hero-logo">N</div>
+          <div style="min-width:0;">
+            <div class="nx-hero-title">NEXUS</div>
+            <div class="nx-hero-sub">Executive Command Center</div>
+          </div>
+        </div>
+
+        <div class="nx-hero-actions">
+          <button type="button" id="btnHeroSync" class="nx-hero-icon-btn" title="ซิงก์ข้อมูลล่าสุด">
+            <i data-lucide="refresh-cw"></i>
+          </button>
+          <button type="button" id="btnHeroNotif" class="nx-hero-icon-btn" title="ศูนย์แจ้งเตือนวันนี้">
+            <i data-lucide="bell"></i>
+            <span id="homeNotifBadge" class="nx-notif-badge hidden">0</span>
+          </button>
+          <button type="button" id="btnHeroSettings" class="nx-hero-icon-btn" title="ตั้งค่าด่วน & สแกนนิ้ว/ใบหน้า">
+            <i data-lucide="settings"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- 4.2 แถบ Header สำหรับหน้าย่อย (ซ่อนบนหน้าแรก และซ่อนบนมือถือหน้าปฏิทิน — ไม่มีช่องค้นหาซ้ำซ้อน) -->
+      <header class="topbar nx-subpage-topbar">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;">
           <button type="button" id="btnMobileMenu" class="btn-icon-sm mobile-only" title="เปิดเมนู">
             <i data-lucide="menu"></i>
@@ -219,23 +255,7 @@
           <h2 id="headerPageTitle" class="topbar-title">หน้าแรก</h2>
         </div>
 
-        <div class="topbar-search">
-          <div class="input-with-icon">
-            <i data-lucide="search"></i>
-            <input
-              type="search"
-              id="globalSearchInput"
-              class="form-control"
-              placeholder="ค้นหาเว็บไซต์/ระบบ, เอกสาร หรือแฟ้มประวัติ..."
-              autocomplete="off"
-            />
-          </div>
-        </div>
-
-        <div class="topbar-actions" style="display:flex;align-items:center;gap:8px;">
-          <button type="button" id="btnOpenQrBridge" class="btn-icon-sm" title="สแกน QR ↔ เปิดลิงก์และพรีวิวหน้าเว็บ">
-            <i data-lucide="scan-line"></i>
-          </button>
+        <div class="topbar-actions" style="display:flex;align-items:center;gap:8px;margin-left:auto;">
           <button type="button" id="btnGlobalRefresh" class="btn-icon-sm" title="ซิงก์ข้อมูลล่าสุด">
             <i data-lucide="refresh-cw"></i>
           </button>
@@ -247,6 +267,40 @@
           </button>
         </div>
       </header>
+
+      <!-- 4.3 แถบค้นหากลาง + ปุ่มสแกน QR Code (ล็อกติดด้านบนตลอดเวลาในทุกหน้าของแอป) -->
+      <div id="globalStickyBar" class="nx-sticky-search-shell">
+        <div class="nx-sticky-search-inner">
+          <div class="nx-search-field-wrap" id="globalSearchFieldWrap">
+            <span class="nx-search-lead-ico" aria-hidden="true">
+              <i data-lucide="search"></i>
+            </span>
+
+            <input
+              type="search"
+              id="globalSearchInput"
+              class="nx-search-input"
+              placeholder="ค้นหาระบบ, เครื่องมือ, เอกสาร, โน้ต หรือพิมพ์ /คำสั่ง..."
+              autocomplete="off"
+              spellcheck="false"
+            />
+
+            <button type="button" id="btnGlobalSearchClear" class="nx-search-clear-btn hidden" aria-label="ล้างคำค้นหา" title="ล้างคำค้นหา">
+              <i data-lucide="x"></i>
+            </button>
+
+            <span class="nx-search-divider" aria-hidden="true"></span>
+
+            <button type="button" id="btnGlobalQrScan" class="nx-search-qr-btn" aria-label="สแกน QR Code" title="สแกน QR Code ด้วยกล้องทันที">
+              <i data-lucide="scan-line"></i>
+              <span class="nx-qr-btn-label">QR</span>
+            </button>
+          </div>
+
+          <!-- กล่องผลลัพธ์ค้นหาสดแบบลอย (Live Dropdown) -->
+          <div id="globalSearchDropdown" class="nx-search-dropdown hidden" role="listbox" aria-label="ผลลัพธ์การค้นหา"></div>
+        </div>
+      </div>
 
       <!-- แถบตรวจจับไฟล์สคริปต์โหลดไม่ครบ (Boot Diagnostic) -->
       <div id="bootDiagnosticBanner" class="boot-diagnostic hidden"></div>
@@ -311,28 +365,28 @@
 
   <div id="toastContainer" class="toast-container"></div>
 
-  <!-- ==================== 6. โหลดโมดูล NEXUS ครบ 22 ไฟล์ด้วย defer (รันเรียงลำดับเดิมเป๊ะ) ==================== -->
-  <script defer src="js/01_config_api.js?v=6.2" onerror="__trackScriptError('js/01_config_api.js')"></script>
-  <script defer src="js/02_auth_rbac.js?v=6.2" onerror="__trackScriptError('js/02_auth_rbac.js')"></script>
-  <script defer src="js/03_mod_home.js?v=6.2" onerror="__trackScriptError('js/03_mod_home.js')"></script>
-  <script defer src="js/04_mod_vault.js?v=6.2" onerror="__trackScriptError('js/04_mod_vault.js')"></script>
-  <script defer src="js/05_mod_portfolio.js?v=6.2" onerror="__trackScriptError('js/05_mod_portfolio.js')"></script>
-  <script defer src="js/06_mod_tools.js?v=6.2" onerror="__trackScriptError('js/06_mod_tools.js')"></script>
-  <script defer src="js/07_mod_pin.js?v=6.2" onerror="__trackScriptError('js/07_mod_pin.js')"></script>
-  <script defer src="js/08_mod_admin.js?v=6.2" onerror="__trackScriptError('js/08_mod_admin.js')"></script>
-  <script defer src="js/10_mod_multidrive.js?v=6.2" onerror="__trackScriptError('js/10_mod_multidrive.js')"></script>
-  <script defer src="js/11_mod_portal.js?v=6.2" onerror="__trackScriptError('js/11_mod_portal.js')"></script>
-  <script defer src="js/12_mod_qr_bridge.js?v=6.2" onerror="__trackScriptError('js/12_mod_qr_bridge.js')"></script>
-  <script defer src="js/13_mod_notes.js?v=6.2" onerror="__trackScriptError('js/13_mod_notes.js')"></script>
-  <script defer src="js/14_tool_pdf_studio.js?v=6.2" onerror="__trackScriptError('js/14_tool_pdf_studio.js')"></script>
-  <script defer src="js/15_tool_batch_image.js?v=6.2" onerror="__trackScriptError('js/15_tool_batch_image.js')"></script>
-  <script defer src="js/16_tool_drive_links.js?v=6.2" onerror="__trackScriptError('js/16_tool_drive_links.js')"></script>
-  <script defer src="js/17_tool_line_builder.js?v=6.2" onerror="__trackScriptError('js/17_tool_line_builder.js')"></script>
-  <script defer src="js/18_tool_batch_renamer.js?v=6.2" onerror="__trackScriptError('js/18_tool_batch_renamer.js')"></script>
-  <script defer src="js/19_mod_spotlight.js?v=6.2" onerror="__trackScriptError('js/19_mod_spotlight.js')"></script>
-  <script defer src="js/20_tool_cert_copy.js?v=6.2" onerror="__trackScriptError('js/20_tool_cert_copy.js')"></script>
-  <script defer src="js/21_mod_biometric.js?v=6.2" onerror="__trackScriptError('js/21_mod_biometric.js')"></script>
-  <script defer src="js/22_mod_calendar.js?v=6.2" onerror="__trackScriptError('js/22_mod_calendar.js')"></script>
-  <script defer src="js/09_app_init.js?v=6.2" onerror="__trackScriptError('js/09_app_init.js')"></script>
+  <!-- ==================== 6. โหลดโมดูล NEXUS ครบ 22 ไฟล์ด้วย defer (v7.0) ==================== -->
+  <script defer src="js/01_config_api.js?v=7.0" onerror="__trackScriptError('js/01_config_api.js')"></script>
+  <script defer src="js/02_auth_rbac.js?v=7.0" onerror="__trackScriptError('js/02_auth_rbac.js')"></script>
+  <script defer src="js/03_mod_home.js?v=7.0" onerror="__trackScriptError('js/03_mod_home.js')"></script>
+  <script defer src="js/04_mod_vault.js?v=7.0" onerror="__trackScriptError('js/04_mod_vault.js')"></script>
+  <script defer src="js/05_mod_portfolio.js?v=7.0" onerror="__trackScriptError('js/05_mod_portfolio.js')"></script>
+  <script defer src="js/06_mod_tools.js?v=7.0" onerror="__trackScriptError('js/06_mod_tools.js')"></script>
+  <script defer src="js/07_mod_pin.js?v=7.0" onerror="__trackScriptError('js/07_mod_pin.js')"></script>
+  <script defer src="js/08_mod_admin.js?v=7.0" onerror="__trackScriptError('js/08_mod_admin.js')"></script>
+  <script defer src="js/10_mod_multidrive.js?v=7.0" onerror="__trackScriptError('js/10_mod_multidrive.js')"></script>
+  <script defer src="js/11_mod_portal.js?v=7.0" onerror="__trackScriptError('js/11_mod_portal.js')"></script>
+  <script defer src="js/12_mod_qr_bridge.js?v=7.0" onerror="__trackScriptError('js/12_mod_qr_bridge.js')"></script>
+  <script defer src="js/13_mod_notes.js?v=7.0" onerror="__trackScriptError('js/13_mod_notes.js')"></script>
+  <script defer src="js/14_tool_pdf_studio.js?v=7.0" onerror="__trackScriptError('js/14_tool_pdf_studio.js')"></script>
+  <script defer src="js/15_tool_batch_image.js?v=7.0" onerror="__trackScriptError('js/15_tool_batch_image.js')"></script>
+  <script defer src="js/16_tool_drive_links.js?v=7.0" onerror="__trackScriptError('js/16_tool_drive_links.js')"></script>
+  <script defer src="js/17_tool_line_builder.js?v=7.0" onerror="__trackScriptError('js/17_tool_line_builder.js')"></script>
+  <script defer src="js/18_tool_batch_renamer.js?v=7.0" onerror="__trackScriptError('js/18_tool_batch_renamer.js')"></script>
+  <script defer src="js/19_mod_spotlight.js?v=7.0" onerror="__trackScriptError('js/19_mod_spotlight.js')"></script>
+  <script defer src="js/20_tool_cert_copy.js?v=7.0" onerror="__trackScriptError('js/20_tool_cert_copy.js')"></script>
+  <script defer src="js/21_mod_biometric.js?v=7.0" onerror="__trackScriptError('js/21_mod_biometric.js')"></script>
+  <script defer src="js/22_mod_calendar.js?v=7.0" onerror="__trackScriptError('js/22_mod_calendar.js')"></script>
+  <script defer src="js/09_app_init.js?v=7.0" onerror="__trackScriptError('js/09_app_init.js')"></script>
 </body>
 </html>
