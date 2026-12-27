@@ -9,23 +9,92 @@
   <title>NEXUS — Command Center</title>
   <link rel="manifest" href="manifest.json" />
 
+  <!-- Pre-Paint Anti-Flicker Script: ทำงานทันทีก่อนเบราว์เซอร์วาดหน้าจอแม้แต่พิกเซลเดียว -->
+  <script>
+    (function () {
+      var docEl = document.documentElement;
+
+      // 1. ตั้งค่าธีมทันที ป้องกันหน้าจอขาววาบก่อนเข้าโหมด War Room
+      try {
+        var savedTheme = localStorage.getItem('nexus_theme');
+        if (savedTheme === 'dark' || savedTheme === 'light') {
+          docEl.setAttribute('data-theme', savedTheme);
+        }
+      } catch (e) {}
+
+      // 2. ซ่อน Topbar มือถือล่วงหน้าหากกำลังเปิดหน้าแรกหรือปฏิทิน (กันหน้าจอกระตุกขยับขึ้น)
+      var rawHash = String(window.location.hash || '').replace(/^#/, '').split('?')[0].trim().toLowerCase();
+      if (!rawHash || rawHash === 'home' || rawHash === 'calendar') {
+        docEl.classList.add('nexus-native-hero-active');
+      }
+
+      // 3. หากมี Token ค้างในเครื่อง ให้ซ่อนหน้า Login ไว้ก่อนระหว่างตรวจเซสชัน (กันหน้า Login โผล่แวบ)
+      var hasSessionToken = false;
+      try {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && /nexus.*token/i.test(k) && String(localStorage.getItem(k) || '').trim()) {
+            hasSessionToken = true;
+            break;
+          }
+        }
+      } catch (e) {}
+
+      if (hasSessionToken) {
+        docEl.classList.add('nexus-boot-auth');
+        // Failsafe: หากสคริปต์ค้างหรือเน็ตหลุดเกิน 6 วินาที ให้คลายล็อกอัตโนมัติ
+        window.__NEXUS_BOOT_GUARD__ = setTimeout(function () {
+          docEl.classList.remove('nexus-boot-auth');
+        }, 6000);
+      }
+
+      // 4. ตัวเก็บรายชื่อสคริปต์ที่โหลดไม่สำเร็จ (Boot Diagnostic)
+      window.__NEXUS_SCRIPT_ERRORS__ = [];
+      window.__trackScriptError = function (file) {
+        if (window.__NEXUS_SCRIPT_ERRORS__.indexOf(file) === -1) {
+          window.__NEXUS_SCRIPT_ERRORS__.push(file);
+        }
+      };
+    })();
+  </script>
+
+  <!-- Inline Critical CSS: ทำงานทันทีก่อนไฟล์ CSS ภายนอกดาวน์โหลดเสร็จ -->
+  <style>
+    html[data-theme="dark"],
+    html[data-theme="dark"] body {
+      background-color: #0b1120;
+      color: #f8fafc;
+    }
+
+    html.nexus-boot-auth #loginOverlay {
+      display: none !important;
+    }
+
+    @media (max-width: 768px) {
+      html.nexus-native-hero-active .topbar,
+      html.nexus-native-hero-active header.topbar {
+        display: none !important;
+      }
+    }
+  </style>
+
   <!-- ฟอนต์ภาษาไทย (Sarabun & Prompt) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700;800&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <!-- โหลด CSS ครบทั้ง 4 ไฟล์ตามลำดับ (app_patches.css อยู่ล่างสุดเสมอ) -->
-  <link rel="stylesheet" href="css/theme.css?v=6.0" />
-  <link rel="stylesheet" href="css/components.css?v=6.0" />
-  <link rel="stylesheet" href="css/responsive.css?v=6.0" />
-  <link rel="stylesheet" href="css/app_patches.css?v=6.0" />
+  <link rel="stylesheet" href="css/theme.css?v=6.2" />
+  <link rel="stylesheet" href="css/components.css?v=6.2" />
+  <link rel="stylesheet" href="css/responsive.css?v=6.2" />
+  <link rel="stylesheet" href="css/app_patches.css?v=6.2" />
 
-  <!-- ไลบรารีไอคอน Lucide, สร้าง QR Code และอ่าน/สแกน QR Code (jsQR) ผ่าน jsDelivr -->
-  <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <!-- ไลบรารี CDN ใช้ defer เพื่อไม่ให้บล็อกการแสดงผลครั้งแรก (รันตามลำดับก่อนโมดูลแอป) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 </head>
 <body>
   <!-- ==================== 1. แถบแจ้งเตือนโหมดจำลองมุมมองผู้ใช้ (Impersonation) ==================== -->
@@ -126,7 +195,7 @@
       <!-- รายการเมนูหลัก (สร้างอัตโนมัติโดย 02_auth_rbac.js + ปฏิทินจาก 09_app_init.js) -->
       <nav id="sidebarNav" class="sidebar-nav" aria-label="เมนูหลัก"></nav>
 
-      <!-- ท้าย Sidebar (21_mod_biometric.js จะแทรกปุ่มสแกนนิ้วเหนือปุ่มโหมด War Room อัตโนมัติ) -->
+      <!-- ท้าย Sidebar -->
       <div class="sidebar-footer">
         <button type="button" id="btnSidebarTheme" class="nav-item">
           <i data-lucide="moon"></i>
@@ -191,12 +260,11 @@
       </main>
     </div>
 
-    <!-- แถบเมนูด้านล่างสำหรับมือถือ 5 ช่อง + ปุ่ม (+) ลอยกลาง (สร้างโดย 09_app_init.js) -->
+    <!-- แถบเมนูด้านล่างสำหรับมือถือ 5 ช่อง + ปุ่ม (+) ลอยกลาง -->
     <nav id="bottomNav" class="bottom-nav" aria-label="เมนูล่างมือถือ"></nav>
   </div>
 
   <!-- ==================== 5. หน้าต่าง Modal, Preview Drawer, Lightbox, Loading & Toast ==================== -->
-  <!-- Global Modal -->
   <div id="globalModalBackdrop" class="modal-backdrop hidden">
     <div id="globalModalDialog" class="modal-dialog" role="dialog" aria-modal="true">
       <div class="modal-header">
@@ -210,7 +278,6 @@
     </div>
   </div>
 
-  <!-- Preview Drawer -->
   <div id="previewDrawerBackdrop" class="drawer-backdrop hidden">
     <div class="preview-drawer" role="dialog" aria-modal="true">
       <div class="preview-header">
@@ -227,7 +294,6 @@
     </div>
   </div>
 
-  <!-- Image Lightbox -->
   <div id="lightboxBackdrop" class="lightbox-backdrop hidden">
     <button type="button" id="btnCloseLightbox" class="btn-icon-sm lightbox-close" onclick="NEXUS.UI.closeLightbox()" aria-label="ปิด">
       <i data-lucide="x"></i>
@@ -236,7 +302,6 @@
     <div id="lightboxCaption" class="lightbox-caption"></div>
   </div>
 
-  <!-- Loading Overlay -->
   <div id="loadingOverlay" class="loading-overlay hidden">
     <div class="loading-box">
       <div class="spinner"></div>
@@ -244,40 +309,30 @@
     </div>
   </div>
 
-  <!-- Toast Notifications -->
   <div id="toastContainer" class="toast-container"></div>
 
-  <!-- ==================== 6. ตัวตรวจจับโหลดสคริปต์และโหลดโมดูล NEXUS ==================== -->
-  <script>
-    window.__NEXUS_SCRIPT_ERRORS__ = [];
-    window.__trackScriptError = function (file) {
-      if (!window.__NEXUS_SCRIPT_ERRORS__.includes(file)) {
-        window.__NEXUS_SCRIPT_ERRORS__.push(file);
-      }
-    };
-  </script>
-
-  <script src="js/01_config_api.js?v=4.5" onerror="__trackScriptError('js/01_config_api.js')"></script>
-  <script src="js/02_auth_rbac.js?v=4.5" onerror="__trackScriptError('js/02_auth_rbac.js')"></script>
-  <script src="js/03_mod_home.js?v=6.0" onerror="__trackScriptError('js/03_mod_home.js')"></script>
-  <script src="js/04_mod_vault.js?v=6.0" onerror="__trackScriptError('js/04_mod_vault.js')"></script>
-  <script src="js/05_mod_portfolio.js?v=4.5" onerror="__trackScriptError('js/05_mod_portfolio.js')"></script>
-  <script src="js/06_mod_tools.js?v=4.5" onerror="__trackScriptError('js/06_mod_tools.js')"></script>
-  <script src="js/07_mod_pin.js?v=4.5" onerror="__trackScriptError('js/07_mod_pin.js')"></script>
-  <script src="js/08_mod_admin.js?v=4.5" onerror="__trackScriptError('js/08_mod_admin.js')"></script>
-  <script src="js/10_mod_multidrive.js?v=4.5" onerror="__trackScriptError('js/10_mod_multidrive.js')"></script>
-  <script src="js/11_mod_portal.js?v=4.5" onerror="__trackScriptError('js/11_mod_portal.js')"></script>
-  <script src="js/12_mod_qr_bridge.js?v=4.5" onerror="__trackScriptError('js/12_mod_qr_bridge.js')"></script>
-  <script src="js/13_mod_notes.js?v=4.5" onerror="__trackScriptError('js/13_mod_notes.js')"></script>
-  <script src="js/14_tool_pdf_studio.js?v=4.5" onerror="__trackScriptError('js/14_tool_pdf_studio.js')"></script>
-  <script src="js/15_tool_batch_image.js?v=4.5" onerror="__trackScriptError('js/15_tool_batch_image.js')"></script>
-  <script src="js/16_tool_drive_links.js?v=4.5" onerror="__trackScriptError('js/16_tool_drive_links.js')"></script>
-  <script src="js/17_tool_line_builder.js?v=4.5" onerror="__trackScriptError('js/17_tool_line_builder.js')"></script>
-  <script src="js/18_tool_batch_renamer.js?v=4.5" onerror="__trackScriptError('js/18_tool_batch_renamer.js')"></script>
-  <script src="js/19_mod_spotlight.js?v=4.8" onerror="__trackScriptError('js/19_mod_spotlight.js')"></script>
-  <script src="js/20_tool_cert_copy.js?v=6.0" onerror="__trackScriptError('js/20_tool_cert_copy.js')"></script>
-  <script src="js/21_mod_biometric.js?v=6.0" onerror="__trackScriptError('js/21_mod_biometric.js')"></script>
-  <script src="js/22_mod_calendar.js?v=6.0" onerror="__trackScriptError('js/22_mod_calendar.js')"></script>
-  <script src="js/09_app_init.js?v=6.0" onerror="__trackScriptError('js/09_app_init.js')"></script>
+  <!-- ==================== 6. โหลดโมดูล NEXUS ครบ 22 ไฟล์ด้วย defer (รันเรียงลำดับเดิมเป๊ะ) ==================== -->
+  <script defer src="js/01_config_api.js?v=6.2" onerror="__trackScriptError('js/01_config_api.js')"></script>
+  <script defer src="js/02_auth_rbac.js?v=6.2" onerror="__trackScriptError('js/02_auth_rbac.js')"></script>
+  <script defer src="js/03_mod_home.js?v=6.2" onerror="__trackScriptError('js/03_mod_home.js')"></script>
+  <script defer src="js/04_mod_vault.js?v=6.2" onerror="__trackScriptError('js/04_mod_vault.js')"></script>
+  <script defer src="js/05_mod_portfolio.js?v=6.2" onerror="__trackScriptError('js/05_mod_portfolio.js')"></script>
+  <script defer src="js/06_mod_tools.js?v=6.2" onerror="__trackScriptError('js/06_mod_tools.js')"></script>
+  <script defer src="js/07_mod_pin.js?v=6.2" onerror="__trackScriptError('js/07_mod_pin.js')"></script>
+  <script defer src="js/08_mod_admin.js?v=6.2" onerror="__trackScriptError('js/08_mod_admin.js')"></script>
+  <script defer src="js/10_mod_multidrive.js?v=6.2" onerror="__trackScriptError('js/10_mod_multidrive.js')"></script>
+  <script defer src="js/11_mod_portal.js?v=6.2" onerror="__trackScriptError('js/11_mod_portal.js')"></script>
+  <script defer src="js/12_mod_qr_bridge.js?v=6.2" onerror="__trackScriptError('js/12_mod_qr_bridge.js')"></script>
+  <script defer src="js/13_mod_notes.js?v=6.2" onerror="__trackScriptError('js/13_mod_notes.js')"></script>
+  <script defer src="js/14_tool_pdf_studio.js?v=6.2" onerror="__trackScriptError('js/14_tool_pdf_studio.js')"></script>
+  <script defer src="js/15_tool_batch_image.js?v=6.2" onerror="__trackScriptError('js/15_tool_batch_image.js')"></script>
+  <script defer src="js/16_tool_drive_links.js?v=6.2" onerror="__trackScriptError('js/16_tool_drive_links.js')"></script>
+  <script defer src="js/17_tool_line_builder.js?v=6.2" onerror="__trackScriptError('js/17_tool_line_builder.js')"></script>
+  <script defer src="js/18_tool_batch_renamer.js?v=6.2" onerror="__trackScriptError('js/18_tool_batch_renamer.js')"></script>
+  <script defer src="js/19_mod_spotlight.js?v=6.2" onerror="__trackScriptError('js/19_mod_spotlight.js')"></script>
+  <script defer src="js/20_tool_cert_copy.js?v=6.2" onerror="__trackScriptError('js/20_tool_cert_copy.js')"></script>
+  <script defer src="js/21_mod_biometric.js?v=6.2" onerror="__trackScriptError('js/21_mod_biometric.js')"></script>
+  <script defer src="js/22_mod_calendar.js?v=6.2" onerror="__trackScriptError('js/22_mod_calendar.js')"></script>
+  <script defer src="js/09_app_init.js?v=6.2" onerror="__trackScriptError('js/09_app_init.js')"></script>
 </body>
 </html>
