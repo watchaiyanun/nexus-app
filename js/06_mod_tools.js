@@ -1,130 +1,270 @@
 /**
  * js/06_mod_tools.js
- * โมดูลเครื่องมือช่วยงานด่วน (Quick Tools)
- * - QR <-> Web Bridge (เชื่อมต่อไปยัง 12_mod_qr_bridge.js)
- * - Quick Checklist ประจำวัน (ซิงก์ Google Sheets + แคชสำรองในเบราว์เซอร์)
+ * ศูนย์เครื่องมือด่วนแบบแยกหน้า (Modular Quick Tools Hub)
+ * - แสดงการ์ดเฉพาะเครื่องมือที่ได้รับสิทธิ์จาก NEXUS.RBAC.getVisibleTools()
+ * - กดเข้าใช้งานแต่ละเครื่องมือแบบเต็มหน้า พร้อมแถบสลับเครื่องมือด่วนด้านบน
+ * - มีเครื่องมือพร้อมใช้ในตัว: QR Bridge (เชื่อม 12_mod_qr_bridge.js), Quick Checklist และ มินิทูล 3-in-1 (วันที่ พ.ศ. / คลิปบอร์ดข้ามเครื่อง / แก้พิมพ์ลืมเปลี่ยนภาษา)
+ * - รองรับไฟล์เครื่องมือแยกทั้ง 5 ตัวใน NEXUS.TOOLS: pdf_studio, batch_image, drive_links, line_builder, batch_renamer
  */
 window.NEXUS = window.NEXUS || {};
+window.NEXUS.TOOLS = window.NEXUS.TOOLS || {};
 
 NEXUS.MOD_TOOLS = {
-  _checklistFilter: 'all', // 'all' | 'pending' | 'done'
+  _activeTool: null,        // null = หน้าศูนย์รวมเครื่องมือ | หรือ key ของเครื่องมือที่กำลังเปิด
+  _checklistFilter: 'all',  // 'all' | 'pending' | 'done'
   _isSavingChecklist: false,
+  _miniTab: 'date',         // 'date' | 'scratchpad' | 'keyboard'
+  _isSavingScratchpad: false,
+  _kbInput: '',
+  _kbOutput: '',
 
-  /**
-   * เรนเดอร์หน้าเครื่องมือทั้งหมด
-   */
+  // วันหยุดราชการประจำปีคงที่ (เดือน-วัน) สำหรับตัวเลือกข้ามวันหยุดในตัวคำนวณวันทำการ
+  FIXED_TH_HOLIDAYS: [
+    '01-01', // วันขึ้นปีใหม่
+    '04-06', // วันจักรี
+    '04-13', // วันสงกรานต์
+    '04-14', // วันสงกรานต์
+    '04-15', // วันสงกรานต์
+    '05-04', // วันฉัตรมงคล
+    '06-03', // วันเฉลิมฯ พระราชินี
+    '07-28', // วันเฉลิมฯ ร.10
+    '08-12', // วันแม่แห่งชาติ
+    '10-13', // วันนวมินทรมหาราช
+    '10-23', // วันปิยมหาราช
+    '12-05', // วันพ่อแห่งชาติ
+    '12-10', // วันรัฐธรรมนูญ
+    '12-31'  // วันสิ้นปี
+  ],
+
+  // แผนที่ไฟล์แยกของเครื่องมือทั้ง 5 ตัว (ใช้แจ้งสถานะและตรวจโหลดไฟล์)
+  EXTERNAL_TOOL_FILES: {
+    pdf_studio: 'js/14_tool_pdf_studio.js',
+    batch_image: 'js/15_tool_batch_image.js',
+    drive_links: 'js/16_tool_drive_links.js',
+    line_builder: 'js/17_tool_line_builder.js',
+    batch_renamer: 'js/18_tool_batch_renamer.js'
+  },
+
+  /* ==================== 1. Router หลักของหน้าเครื่องมือด่วน ==================== */
+
   render(container) {
     const el = container || document.getElementById('mainContent');
     if (!el) return;
 
-    const canChecklist = NEXUS.RBAC.can('tools', 'checklist') || this._isAdmin();
-    const activeCount = 1 + (canChecklist ? 1 : 0); // QR Bridge + Checklist
+    const visibleTools = this._getVisibleTools();
 
-    el.innerHTML = `
-      <div class="section-header">
-        <div class="section-title">
-          <i data-lucide="wrench"></i>
-          <span>เครื่องมือช่วยงานด่วน (Quick Tools)</span>
-          <span class="badge badge-navy">${activeCount} เครื่องมือ</span>
-        </div>
-        <div class="section-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-open-qr-bridge="1" data-qr-autocam="1">
-            <i data-lucide="scan-line"></i> สแกน QR ↔ พรีวิวเว็บ
-          </button>
-        </div>
-      </div>
+    // หากเคยเปิดเครื่องมือค้างไว้แต่ถูกปิดสิทธิ์ ให้เด้งกลับหน้าศูนย์รวม
+    if (this._activeTool && !visibleTools.some(t => t.key === this._activeTool)) {
+      this._activeTool = null;
+    }
 
-      ${this._renderQrBridgeBanner()}
-
-      ${canChecklist ? `
-        <div style="display:flex;flex-direction:column;gap:16px;">
-          ${this._renderChecklistCard()}
-        </div>
-      ` : ''}
-    `;
-
-    this._bindQrBridgeBannerEvents(el);
-    if (canChecklist) {
-      this._bindChecklistEvents(el);
+    if (!this._activeTool) {
+      this._renderHub(el, visibleTools);
+    } else {
+      this._renderToolPage(el, this._activeTool, visibleTools);
     }
 
     if (window.lucide) window.lucide.createIcons();
   },
 
-  /* ==================== 1. แถบทางเข้าด่วน QR <-> Web Bridge ==================== */
-
-  _renderQrBridgeBanner() {
-    return `
-      <section class="card" style="margin-bottom:16px;padding:16px 18px;border-left:4px solid var(--navy-800);display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-            <div class="vault-type-icon" style="width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg, #0f2544 0%, #1d4ed8 100%);color:#ffffff;">
-              <i data-lucide="scan-line"></i>
-            </div>
-            <div style="min-width:0;">
-              <div style="font-family:var(--font-heading);font-weight:700;font-size:1rem;color:var(--text-primary);">
-                QR ↔ Web Bridge (สแกน QR • แปลงลิงก์ • พรีวิวหน้าเว็บ 2 ทาง)
-              </div>
-              <div class="text-xs text-muted">
-                สแกน QR จากกล้อง/รูป/Ctrl+V เพื่อแสดงลิงก์พร้อมหน้าเว็บจริง หรือวางลิงก์เว็บเพื่อรับ QR Code และพรีวิวคู่กัน
-              </div>
-            </div>
-          </div>
-
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" data-open-qr-bridge="1" data-qr-autocam="1">
-              <i data-lucide="camera"></i> เปิดกล้องสแกน
-            </button>
-            <button type="button" class="btn btn-outline btn-sm" data-open-qr-bridge="1">
-              <i data-lucide="panel-right-open"></i> เปิดหน้าต่างเต็ม
-            </button>
-          </div>
-        </div>
-
-        <div class="input-group-inline">
-          <div class="input-with-icon" style="flex:1;">
-            <i data-lucide="link-2"></i>
-            <input
-              type="url"
-              id="toolQrbQuickInput"
-              class="form-control"
-              placeholder="วางลิงก์ https://... แล้วกด Enter เพื่อเปิดหน้าเว็บคู่กับ QR Code ทันที"
-              autocomplete="off"
-            />
-          </div>
-          <button type="button" id="btnToolQrbOpen" class="btn btn-gold btn-sm">
-            <i data-lucide="qr-code"></i> เปิดพรีวิว + QR
-          </button>
-        </div>
-      </section>
-    `;
-  },
-
-  _bindQrBridgeBannerEvents(container) {
-    const quickInput = container.querySelector('#toolQrbQuickInput');
-    const btnOpen = container.querySelector('#btnToolQrbOpen');
-
-    const launchWithInput = () => {
-      const urlVal = quickInput ? quickInput.value.trim() : '';
-      if (NEXUS.MOD_QR_BRIDGE && typeof NEXUS.MOD_QR_BRIDGE.open === 'function') {
-        NEXUS.MOD_QR_BRIDGE.open({ url: urlVal, autoCamera: false });
-      } else {
-        NEXUS.UI.toast('ยังไม่พบไฟล์โมดูล js/12_mod_qr_bridge.js', 'error');
-      }
-    };
-
-    if (btnOpen) btnOpen.addEventListener('click', launchWithInput);
-    if (quickInput) {
-      quickInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          launchWithInput();
-        }
-      });
+  openTool(toolKey) {
+    if (!toolKey) {
+      this._activeTool = null;
+      this.render();
+      return;
     }
+
+    // QR Bridge เปิดเป็นหน้าต่าง Modal กว้างได้ทันทีจากทุกที่
+    if (toolKey === 'qr_bridge') {
+      if (NEXUS.MOD_QR_BRIDGE && typeof NEXUS.MOD_QR_BRIDGE.open === 'function') {
+        NEXUS.MOD_QR_BRIDGE.open({ url: '', autoCamera: false });
+      } else {
+        NEXUS.UI.toast('ยังไม่พบไฟล์ js/12_mod_qr_bridge.js', 'error');
+      }
+      return;
+    }
+
+    this._activeTool = toolKey;
+    this.render();
   },
 
-  /* ==================== 2. การ์ด Quick Checklist ประจำวัน ==================== */
+  /* ==================== 2. หน้าศูนย์รวมเครื่องมือ (Hub View) ==================== */
+
+  _renderHub(el, visibleTools) {
+    const esc = NEXUS.UI.escapeHtml;
+    const pendingTasks = this._getChecklist().filter(x => !x.done).length;
+    const todayTH = this._formatFullThaiDate(new Date());
+
+    el.innerHTML = `
+      <div class="section-header">
+        <div class="section-title">
+          <i data-lucide="wrench"></i>
+          <span>ศูนย์เครื่องมือด่วน (Quick Tools Hub)</span>
+          <span class="badge badge-navy">${visibleTools.length} เครื่องมือ</span>
+        </div>
+        <div class="section-actions">
+          <span class="badge badge-muted">
+            <i data-lucide="calendar" style="width:13px;height:13px;"></i>
+            ${esc(todayTH)}
+          </span>
+        </div>
+      </div>
+
+      ${visibleTools.length === 0 ? `
+        <div class="empty-state">
+          <i data-lucide="lock"></i>
+          <h3 style="margin-bottom:6px;">ยังไม่ได้เปิดใช้งานเครื่องมือย่อยในบัญชีนี้</h3>
+          <p class="text-sm text-muted">ติดต่อผู้ดูแลระบบเพื่อเปิดสิทธิ์เครื่องมือที่ต้องการในหน้าศูนย์แอดมิน</p>
+        </div>
+      ` : `
+        <div class="vault-grid">
+          ${visibleTools.map(tool => {
+            const isInstalled = this._isToolReady(tool.key);
+            const badgeHtml = this._getToolStatusBadge(tool.key, isInstalled, pendingTasks);
+
+            return `
+              <article class="vault-card card-interactive" data-hub-open="${esc(tool.key)}" style="border-top:4px solid ${esc(tool.color || '#0f2544')};">
+                <div class="vault-card-head">
+                  <div
+                    class="vault-type-icon"
+                    style="width:46px;height:46px;border-radius:14px;background:${esc(tool.color || '#0f2544')};color:#ffffff;box-shadow:0 6px 14px ${esc(tool.color || '#0f2544')}33;"
+                  >
+                    <i data-lucide="${esc(tool.icon || 'wrench')}"></i>
+                  </div>
+
+                  <div style="flex:1;min-width:0;">
+                    <div class="vault-card-title">${esc(tool.label)}</div>
+                    <div style="margin-top:4px;">${badgeHtml}</div>
+                  </div>
+                </div>
+
+                <p class="vault-card-summary">${esc(tool.desc || '')}</p>
+
+                <div class="vault-card-foot">
+                  ${tool.key === 'qr_bridge' ? `
+                    <button type="button" class="btn btn-outline btn-sm" data-open-qr-bridge="1" data-qr-autocam="1" onclick="event.stopPropagation();">
+                      <i data-lucide="camera"></i> เปิดกล้องสแกน
+                    </button>
+                  ` : `
+                    <span class="text-xs text-muted">${isInstalled ? 'คลิกเพื่อเปิดหน้าเครื่องมือ' : 'รอติดตั้งไฟล์ ' + esc(this.EXTERNAL_TOOL_FILES[tool.key] || '')}</span>
+                  `}
+                  <span class="btn btn-ghost btn-sm" style="padding:4px 8px;">
+                    เปิดใช้งาน <i data-lucide="chevron-right"></i>
+                  </span>
+                </div>
+              </article>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+
+    el.querySelectorAll('[data-hub-open]').forEach(card => {
+      card.addEventListener('click', () => {
+        this.openTool(card.getAttribute('data-hub-open'));
+      });
+    });
+  },
+
+  /* ==================== 3. โครงหน้าเครื่องมือแยกทีละตัว (Single Tool View) ==================== */
+
+  _renderToolPage(el, toolKey, visibleTools) {
+    const esc = NEXUS.UI.escapeHtml;
+    const meta = visibleTools.find(t => t.key === toolKey) || { key: toolKey, label: toolKey, icon: 'wrench', color: '#0f2544', desc: '' };
+
+    el.innerHTML = `
+      <!-- แถบหัวหน้าและปุ่มย้อนกลับ -->
+      <div class="section-header" style="margin-bottom:12px;">
+        <div class="section-title" style="gap:10px;">
+          <button type="button" id="btnToolBackHub" class="btn btn-outline btn-sm">
+            <i data-lucide="arrow-left"></i> กลับศูนย์เครื่องมือ
+          </button>
+          <span
+            class="vault-type-icon"
+            style="width:34px;height:34px;border-radius:10px;background:${esc(meta.color || '#0f2544')};color:#fff;"
+          >
+            <i data-lucide="${esc(meta.icon || 'wrench')}" style="width:17px;height:17px;"></i>
+          </span>
+          <span>${esc(meta.label)}</span>
+        </div>
+      </div>
+
+      <!-- แถบสลับเครื่องมือด่วนโดยไม่ต้องกดย้อนกลับ -->
+      <div class="filter-pills" style="margin-bottom:16px;" id="toolQuickSwitcher">
+        ${visibleTools.map(t => `
+          <button
+            type="button"
+            class="filter-pill ${t.key === toolKey ? 'active' : ''}"
+            data-switch-tool="${esc(t.key)}"
+          >
+            ${esc(t.label)}
+          </button>
+        `).join('')}
+      </div>
+
+      <!-- พื้นที่ทำงานเต็มหน้าของเครื่องมือที่เลือก -->
+      <div id="toolWorkspaceHost"></div>
+    `;
+
+    const btnBack = el.querySelector('#btnToolBackHub');
+    if (btnBack) btnBack.addEventListener('click', () => this.openTool(null));
+
+    el.querySelectorAll('#toolQuickSwitcher [data-switch-tool]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextKey = btn.getAttribute('data-switch-tool');
+        if (nextKey !== toolKey) this.openTool(nextKey);
+      });
+    });
+
+    const host = el.querySelector('#toolWorkspaceHost');
+    if (!host) return;
+
+    if (toolKey === 'checklist') {
+      host.innerHTML = this._renderChecklistCard();
+      this._bindChecklistEvents(host);
+      return;
+    }
+
+    if (toolKey === 'mini_utils') {
+      this._renderMiniUtilsPage(host);
+      return;
+    }
+
+    // เครื่องมือแยกไฟล์ภายนอก 5 ตัวใน NEXUS.TOOLS[toolKey]
+    const extTool = NEXUS.TOOLS && NEXUS.TOOLS[toolKey];
+    if (extTool && typeof extTool.render === 'function') {
+      try {
+        extTool.render(host);
+      } catch (err) {
+        host.innerHTML = `
+          <div class="empty-state">
+            <i data-lucide="alert-triangle" style="color:var(--danger);"></i>
+            <h3 style="margin-bottom:6px;">เกิดข้อผิดพลาดขณะเปิดเครื่องมือ ${esc(meta.label)}</h3>
+            <p class="text-sm text-muted">${esc(err.message || String(err))}</p>
+          </div>
+        `;
+      }
+      return;
+    }
+
+    const expectedFile = this.EXTERNAL_TOOL_FILES[toolKey] || '';
+    host.innerHTML = `
+      <div class="empty-state">
+        <i data-lucide="package-plus" style="color:var(--navy-700);"></i>
+        <h3 style="margin-bottom:6px;">พร้อมเชื่อมต่อไฟล์เครื่องมือ ${esc(meta.label)}</h3>
+        <p class="text-sm text-muted" style="margin-bottom:14px;">
+          วางไฟล์ <code>${esc(expectedFile)}</code> และเพิ่มแท็ก <code>&lt;script&gt;</code> ใน <code>index.html</code> เพื่อเปิดใช้งานหน้านี้ได้ทันที
+        </p>
+        <button type="button" class="btn btn-outline btn-sm" id="btnToolPlaceholderBack">
+          <i data-lucide="arrow-left"></i> กลับไปเลือกเครื่องมืออื่น
+        </button>
+      </div>
+    `;
+    const btnPhBack = host.querySelector('#btnToolPlaceholderBack');
+    if (btnPhBack) btnPhBack.addEventListener('click', () => this.openTool(null));
+  },
+
+  /* ==================== 4. หน้า Quick Checklist ประจำวัน ==================== */
 
   _renderChecklistCard() {
     const items = this._getChecklist();
@@ -134,29 +274,27 @@ NEXUS.MOD_TOOLS = {
     const percent = total > 0 ? Math.round((doneCount / total) * 100) : 0;
 
     return `
-      <section class="card" id="toolCardChecklist" style="display:flex;flex-direction:column;gap:12px;">
+      <section class="card" id="toolCardChecklist" style="display:flex;flex-direction:column;gap:14px;">
         <div class="section-header" style="margin-bottom:0;">
-          <div class="section-title" style="font-size:1rem;">
+          <div class="section-title" style="font-size:1.02rem;">
             <i data-lucide="check-square"></i>
-            <span>Quick Checklist ประจำวัน</span>
+            <span>รายการงานประจำวัน (Quick Checklist)</span>
           </div>
           <span class="badge ${pendingCount === 0 && total > 0 ? 'badge-success' : 'badge-gold'}" id="clStatusBadge">
             ค้าง ${pendingCount} / ${total}
           </span>
         </div>
 
-        <!-- แถบความคืบหน้า -->
         <div>
           <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--text-muted);margin-bottom:5px;">
             <span id="clSyncLabel">${this._isSavingChecklist ? 'กำลังบันทึกลง Google Sheets...' : 'ซิงก์ข้อมูลกับ Google Sheets อัตโนมัติ'}</span>
             <span id="clPercentLabel">${percent}%</span>
           </div>
-          <div style="height:7px;border-radius:var(--radius-pill);background:var(--bg-subtle);overflow:hidden;">
+          <div style="height:8px;border-radius:var(--radius-pill);background:var(--bg-subtle);overflow:hidden;">
             <div id="clProgressBar" style="height:100%;width:${percent}%;background:linear-gradient(90deg, var(--navy-700), var(--gold-500));transition:width 0.25s ease;"></div>
           </div>
         </div>
 
-        <!-- ฟอร์มเพิ่มรายการใหม่ (กดปุ่มหรือ Enter ได้ทันที) -->
         <form id="clAddForm" class="input-group-inline" autocomplete="off">
           <input
             type="text"
@@ -169,7 +307,6 @@ NEXUS.MOD_TOOLS = {
           </button>
         </form>
 
-        <!-- ตัวกรองย่อย -->
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
           <div class="tabs-bar" id="clFilterTabs">
             <button type="button" class="tab-btn ${this._checklistFilter === 'all' ? 'active' : ''}" data-cl-filter="all">ทั้งหมด</button>
@@ -186,8 +323,7 @@ NEXUS.MOD_TOOLS = {
           </button>
         </div>
 
-        <!-- รายการ Checklist -->
-        <div id="clListWrap" class="checklist-list" style="margin-top:0;max-height:420px;overflow-y:auto;">
+        <div id="clListWrap" class="checklist-list" style="margin-top:0;max-height:520px;overflow-y:auto;">
           ${this._renderChecklistItemsHtml()}
         </div>
       </section>
@@ -256,7 +392,6 @@ NEXUS.MOD_TOOLS = {
       });
     }
 
-    // ใช้ Event Delegation บน #clListWrap เพื่อให้ติ๊ก/ลบทำงานได้ตลอดโดยไม่ต้องผูกใหม่ทุกครั้ง
     if (listWrap) {
       listWrap.addEventListener('change', (e) => {
         const chk = e.target.closest('[data-cl-toggle]');
@@ -304,7 +439,6 @@ NEXUS.MOD_TOOLS = {
     inputEl.value = '';
     inputEl.focus();
 
-    // หากกำลังกรองดูเฉพาะ "เสร็จแล้ว" ให้สลับกลับมา "ทั้งหมด" เพื่อให้เห็นรายการที่เพิ่งเพิ่มทันที
     if (this._checklistFilter === 'done') {
       this._checklistFilter = 'all';
       document.querySelectorAll('#clFilterTabs [data-cl-filter]').forEach(b => {
@@ -324,16 +458,13 @@ NEXUS.MOD_TOOLS = {
 
     if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
     NEXUS.STATE.settings.checklist = nextList;
-    this._saveLocalCache(nextList);
+    this._saveLocalCache('checklist', nextList);
 
     this._isSavingChecklist = true;
     this._updateChecklistDom();
 
     try {
-      await NEXUS.API.call('personal_settings_save', {
-        key: 'checklist',
-        value: nextList
-      });
+      await NEXUS.API.call('personal_settings_save', { key: 'checklist', value: nextList });
       this._isSavingChecklist = false;
       const syncLbl = document.getElementById('clSyncLabel');
       if (syncLbl) syncLbl.textContent = 'บันทึกขึ้น Google Sheets แล้ว';
@@ -359,9 +490,7 @@ NEXUS.MOD_TOOLS = {
     }
 
     const syncLbl = document.getElementById('clSyncLabel');
-    if (syncLbl && this._isSavingChecklist) {
-      syncLbl.textContent = 'กำลังบันทึกลง Google Sheets...';
-    }
+    if (syncLbl && this._isSavingChecklist) syncLbl.textContent = 'กำลังบันทึกลง Google Sheets...';
 
     const pctLbl = document.getElementById('clPercentLabel');
     if (pctLbl) pctLbl.textContent = `${percent}%`;
@@ -381,21 +510,702 @@ NEXUS.MOD_TOOLS = {
     }
   },
 
-  /* ==================== 3. Helpers & Local Fallback Cache ==================== */
+  /* ==================== 5. หน้ามินิทูล 3-in-1 (วันที่ พ.ศ. • คลิปบอร์ดข้ามเครื่อง • แก้แป้นพิมพ์) ==================== */
 
-  _isAdmin() {
-    const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
-    return Boolean(u && u.rolePreset === 'admin');
+  _renderMiniUtilsPage(host) {
+    host.innerHTML = `
+      <div class="card" style="padding:12px 14px;margin-bottom:16px;">
+        <div class="tabs-bar" id="muSubTabs" style="width:100%;justify-content:flex-start;flex-wrap:wrap;">
+          <button type="button" class="tab-btn ${this._miniTab === 'date' ? 'active' : ''}" data-mu-tab="date">
+            <i data-lucide="calendar-clock"></i> วันที่ &amp; คำนวณวันทำการ พ.ศ.
+          </button>
+          <button type="button" class="tab-btn ${this._miniTab === 'scratchpad' ? 'active' : ''}" data-mu-tab="scratchpad">
+            <i data-lucide="clipboard-paste"></i> คลิปบอร์ดข้ามเครื่อง (คอม ↔ มือถือ)
+          </button>
+          <button type="button" class="tab-btn ${this._miniTab === 'keyboard' ? 'active' : ''}" data-mu-tab="keyboard">
+            <i data-lucide="keyboard"></i> แก้พิมพ์ลืมเปลี่ยนภาษา
+          </button>
+        </div>
+      </div>
+
+      <div id="muTabBody"></div>
+    `;
+
+    host.querySelectorAll('#muSubTabs [data-mu-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this._miniTab = btn.getAttribute('data-mu-tab') || 'date';
+        host.querySelectorAll('#muSubTabs [data-mu-tab]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-mu-tab') === this._miniTab);
+        });
+        this._renderMiniTabBody();
+      });
+    });
+
+    this._renderMiniTabBody();
   },
 
-  _getCacheKey() {
-    const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
-    return 'nexus_checklist_' + (u && u.userId ? u.userId : 'default');
+  _renderMiniTabBody() {
+    const body = document.getElementById('muTabBody');
+    if (!body) return;
+
+    if (this._miniTab === 'date') {
+      this._renderDateMiniTool(body);
+    } else if (this._miniTab === 'scratchpad') {
+      this._renderScratchpadMiniTool(body);
+    } else {
+      this._renderKeyboardMiniTool(body);
+    }
+
+    if (window.lucide) window.lucide.createIcons({ nodes: [body] });
   },
 
-  _saveLocalCache(list) {
+  /* ---------- 5.1 มินิทูลวันที่ & คำนวณวันทำการ พ.ศ. ---------- */
+
+  _renderDateMiniTool(body) {
+    const esc = NEXUS.UI.escapeHtml;
+    const now = new Date();
+    const todayIso = this._toLocalIsoDate(now);
+    const fullTH = this._formatFullThaiDate(now);
+    const shortTH = this._formatShortThaiDate(now);
+    const thaiDigitsFull = this._toThaiDigits(fullTH);
+    const beCode = `${now.getFullYear() + 543}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+
+    const plus7 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+    const plus7Iso = this._toLocalIsoDate(plus7);
+
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <!-- การ์ดวันที่วันนี้พร้อมคัดลอก 1 คลิก -->
+        <section class="card" style="border-left:4px solid var(--gold-500);">
+          <div class="section-header" style="margin-bottom:10px;">
+            <div class="section-title" style="font-size:1rem;">
+              <i data-lucide="calendar-days"></i>
+              <span>วันที่วันนี้ (คัดลอกด่วน 1 คลิก)</span>
+            </div>
+            <span class="badge badge-gold">พ.ศ. ${now.getFullYear() + 543}</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+            <button type="button" class="card-interactive" data-mu-copy="${esc(fullTH)}" style="text-align:left;padding:12px;border:1px solid var(--border-color);border-radius:var(--radius-sm);background:var(--bg-subtle);">
+              <div class="text-xs text-muted">แบบเต็ม (เลขอารบิก)</div>
+              <div style="font-weight:600;font-size:0.94rem;margin-top:3px;">${esc(fullTH)}</div>
+            </button>
+
+            <button type="button" class="card-interactive" data-mu-copy="${esc(thaiDigitsFull)}" style="text-align:left;padding:12px;border:1px solid var(--border-color);border-radius:var(--radius-sm);background:var(--bg-subtle);">
+              <div class="text-xs text-muted">แบบหนังสือราชการ (เลขไทย)</div>
+              <div class="font-doc" style="font-weight:700;font-size:1rem;margin-top:3px;">${esc(thaiDigitsFull)}</div>
+            </button>
+
+            <button type="button" class="card-interactive" data-mu-copy="${esc(shortTH)}" style="text-align:left;padding:12px;border:1px solid var(--border-color);border-radius:var(--radius-sm);background:var(--bg-subtle);">
+              <div class="text-xs text-muted">แบบย่อ</div>
+              <div style="font-weight:600;font-size:0.94rem;margin-top:3px;">${esc(shortTH)}</div>
+            </button>
+
+            <button type="button" class="card-interactive" data-mu-copy="${esc(beCode)}" style="text-align:left;padding:12px;border:1px solid var(--border-color);border-radius:var(--radius-sm);background:var(--bg-subtle);">
+              <div class="text-xs text-muted">รหัสตั้งชื่อไฟล์ (ปปปปดดวว พ.ศ.)</div>
+              <div style="font-weight:600;font-size:0.94rem;margin-top:3px;"><code>${esc(beCode)}</code></div>
+            </button>
+          </div>
+        </section>
+
+        <div class="tools-grid">
+          <!-- ตัวคำนวณที่ 1: บวก/ลบจำนวนวันหาวันครบกำหนด -->
+          <section class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="section-title" style="font-size:1rem;">
+              <i data-lucide="calendar-plus"></i>
+              <span>คำนวณวันครบกำหนด (บวก/ลบวัน)</span>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="muStartDate">วันเริ่มต้น</label>
+                <input type="date" id="muStartDate" value="${todayIso}" />
+              </div>
+              <div class="form-group">
+                <label for="muOffsetDays">จำนวนวัน (+ เพิ่ม / - ย้อนหลัง)</label>
+                <input type="number" id="muOffsetDays" value="7" />
+              </div>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="btn btn-outline btn-sm" data-mu-quick-days="3">+3 วัน</button>
+              <button type="button" class="btn btn-outline btn-sm" data-mu-quick-days="5">+5 วัน</button>
+              <button type="button" class="btn btn-outline btn-sm" data-mu-quick-days="7">+7 วัน</button>
+              <button type="button" class="btn btn-outline btn-sm" data-mu-quick-days="15">+15 วัน</button>
+              <button type="button" class="btn btn-outline btn-sm" data-mu-quick-days="30">+30 วัน</button>
+            </div>
+
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <label class="check-chip">
+                <input type="checkbox" id="muWorkdaysOnly" checked />
+                <span>นับเฉพาะวันทำการ (ข้าม ส.-อา.)</span>
+              </label>
+              <label class="check-chip">
+                <input type="checkbox" id="muSkipHolidays" checked />
+                <span>ข้ามวันหยุดราชการประจำปี</span>
+              </label>
+            </div>
+
+            <div id="muDeadlineResult" style="padding:14px;border-radius:var(--radius-md);background:var(--navy-50);border:1px solid var(--border-strong);margin-top:auto;"></div>
+          </section>
+
+          <!-- ตัวคำนวณที่ 2: นับระยะห่างระหว่าง 2 วันที่ -->
+          <section class="card" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="section-title" style="font-size:1rem;">
+              <i data-lucide="hourglass"></i>
+              <span>นับระยะเวลา / นับถอยหลังเดดไลน์</span>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="muDiffStart">ตั้งแต่วันที่</label>
+                <input type="date" id="muDiffStart" value="${todayIso}" />
+              </div>
+              <div class="form-group">
+                <label for="muDiffEnd">ถึงวันที่</label>
+                <input type="date" id="muDiffEnd" value="${plus7Iso}" />
+              </div>
+            </div>
+
+            <div id="muDiffResult" style="padding:14px;border-radius:var(--radius-md);background:var(--bg-subtle);border:1px solid var(--border-color);margin-top:auto;"></div>
+          </section>
+        </div>
+      </div>
+    `;
+
+    // ปุ่มคัดลอกวันที่วันนี้
+    body.querySelectorAll('[data-mu-copy]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        NEXUS.UI.copyText(btn.getAttribute('data-mu-copy'), 'คัดลอกวันที่แล้ว');
+      });
+    });
+
+    const startEl = body.querySelector('#muStartDate');
+    const daysEl = body.querySelector('#muOffsetDays');
+    const workOnlyEl = body.querySelector('#muWorkdaysOnly');
+    const skipHolEl = body.querySelector('#muSkipHolidays');
+    const deadlineBox = body.querySelector('#muDeadlineResult');
+
+    const updateDeadline = () => {
+      if (!startEl || !daysEl || !deadlineBox) return;
+      const base = this._parseLocalIsoDate(startEl.value);
+      const offset = parseInt(daysEl.value || '0', 10) || 0;
+      const workOnly = Boolean(workOnlyEl && workOnlyEl.checked);
+      const skipHol = Boolean(skipHolEl && skipHolEl.checked);
+
+      if (!base) {
+        deadlineBox.innerHTML = `<span class="text-xs text-muted">กรุณาเลือกวันเริ่มต้น</span>`;
+        return;
+      }
+
+      const target = this._calculateTargetDate(base, offset, workOnly, skipHol);
+      const targetFull = this._formatFullThaiDate(target);
+      const targetThaiNum = this._toThaiDigits(targetFull);
+      const calDiff = Math.round((target.getTime() - base.getTime()) / 86400000);
+
+      deadlineBox.innerHTML = `
+        <div class="text-xs text-muted">วันครบกำหนดที่คำนวณได้ (${workOnly ? 'นับเฉพาะวันทำการ' : 'นับตามปฏิทิน'}):</div>
+        <div style="font-family:var(--font-heading);font-weight:700;font-size:1.08rem;color:var(--navy-900);margin:4px 0;">
+          ${esc(targetFull)}
+        </div>
+        <div class="text-xs text-muted" style="margin-bottom:8px;">
+          รวมระยะห่างตามปฏิทิน <strong>${Math.abs(calDiff)} วัน</strong> ${calDiff >= 0 ? 'ถัดไป' : 'ย้อนหลัง'}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="btnMuCopyTarget">${'คัดลอกวันที่'}</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnMuCopyTargetThai">คัดลอก (เลขไทย)</button>
+        </div>
+      `;
+
+      const b1 = deadlineBox.querySelector('#btnMuCopyTarget');
+      const b2 = deadlineBox.querySelector('#btnMuCopyTargetThai');
+      if (b1) b1.addEventListener('click', () => NEXUS.UI.copyText(targetFull, 'คัดลอกวันครบกำหนดแล้ว'));
+      if (b2) b2.addEventListener('click', () => NEXUS.UI.copyText(targetThaiNum, 'คัดลอกวันครบกำหนด (เลขไทย) แล้ว'));
+    };
+
+    [startEl, daysEl, workOnlyEl, skipHolEl].forEach(el => {
+      if (el) el.addEventListener('input', updateDeadline);
+      if (el) el.addEventListener('change', updateDeadline);
+    });
+
+    body.querySelectorAll('[data-mu-quick-days]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (daysEl) {
+          daysEl.value = btn.getAttribute('data-mu-quick-days');
+          updateDeadline();
+        }
+      });
+    });
+
+    // ตัวคำนวณระยะห่างระหว่าง 2 วันที่
+    const diffStartEl = body.querySelector('#muDiffStart');
+    const diffEndEl = body.querySelector('#muDiffEnd');
+    const diffBox = body.querySelector('#muDiffResult');
+
+    const updateDiff = () => {
+      if (!diffStartEl || !diffEndEl || !diffBox) return;
+      const d1 = this._parseLocalIsoDate(diffStartEl.value);
+      const d2 = this._parseLocalIsoDate(diffEndEl.value);
+      if (!d1 || !d2) {
+        diffBox.innerHTML = `<span class="text-xs text-muted">กรุณาเลือกวันที่ทั้ง 2 ช่อง</span>`;
+        return;
+      }
+
+      const rawDays = Math.round((d2.getTime() - d1.getTime()) / 86400000);
+      const absDays = Math.abs(rawDays);
+      const weeks = Math.floor(absDays / 7);
+      const remDays = absDays % 7;
+      const workDays = this._countWorkdaysBetween(d1, d2, true);
+
+      diffBox.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:8px;">
+          <div style="padding:10px;border-radius:var(--radius-sm);background:var(--bg-surface);border:1px solid var(--border-color);">
+            <div class="text-xs text-muted">รวมวันปฏิทิน</div>
+            <div style="font-family:var(--font-heading);font-weight:700;font-size:1.25rem;color:var(--navy-900);">${absDays} วัน</div>
+            <div class="text-xs text-muted">${weeks > 0 ? `(${weeks} สัปดาห์ ${remDays} วัน)` : (rawDays < 0 ? 'เลยกำหนดแล้ว' : 'นับจากวันเริ่ม')}</div>
+          </div>
+          <div style="padding:10px;border-radius:var(--radius-sm);background:var(--bg-surface);border:1px solid var(--border-color);">
+            <div class="text-xs text-muted">วันทำการ (ไม่รวมหยุด)</div>
+            <div style="font-family:var(--font-heading);font-weight:700;font-size:1.25rem;color:var(--gold-600);">${workDays} วันทำการ</div>
+            <div class="text-xs text-muted">จันทร์–ศุกร์ หักวันหยุดคงที่</div>
+          </div>
+        </div>
+        <div class="text-xs text-muted">
+          ${rawDays === 0 ? 'เป็นวันเดียวกัน' : (rawDays > 0 ? 'นับไปข้างหน้า ' + absDays + ' วัน (รวมวันเริ่มและวันจบ = ' + (absDays + 1) + ' วัน)' : 'ผ่านเลยมาแล้ว ' + absDays + ' วัน')}
+        </div>
+      `;
+    };
+
+    [diffStartEl, diffEndEl].forEach(el => {
+      if (el) el.addEventListener('change', updateDiff);
+    });
+
+    updateDeadline();
+    updateDiff();
+  },
+
+  /* ---------- 5.2 มินิทูลคลิปบอร์ดข้ามเครื่อง (Cloud Scratchpad) ---------- */
+
+  _renderScratchpadMiniTool(body) {
+    const esc = NEXUS.UI.escapeHtml;
+    const savedText = this._getScratchpad();
+    const canNotes = NEXUS.RBAC.canAccessApp('notes') && NEXUS.MOD_NOTES;
+
+    body.innerHTML = `
+      <section class="card" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="section-header" style="margin-bottom:0;">
+          <div class="section-title" style="font-size:1rem;">
+            <i data-lucide="clipboard-paste"></i>
+            <span>คลิปบอร์ดข้ามเครื่อง (คอม ↔ มือถือ)</span>
+          </div>
+          <span class="badge badge-info" id="muPadStatus">
+            ${this._isSavingScratchpad ? 'กำลังซิงก์...' : 'ซิงก์ผ่าน Google Sheets'}
+          </span>
+        </div>
+
+        <p class="text-xs text-muted">
+          วางข้อความ ลิงก์ หรือโค้ดชั่วคราวแล้วกด <strong>บันทึกขึ้นคลาวด์</strong> เพื่อไปกดคัดลอกต่อบนอีกเครื่องได้ทันทีโดยไม่ต้องส่งแชตหาตัวเอง
+        </p>
+
+        <textarea
+          id="muPadTextarea"
+          class="font-doc"
+          rows="10"
+          style="font-size:1.02rem;line-height:1.65;"
+          placeholder="วางข้อความ ลิงก์ หรือข้อมูลที่ต้องการโยนข้ามเครื่องที่นี่... (กด Ctrl+S เพื่อบันทึกขึ้นคลาวด์)"
+        >${esc(savedText)}</textarea>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btnMuPadSyncDown" class="btn btn-outline btn-sm">
+              <i data-lucide="refresh-cw"></i> ดึงล่าสุดจากคลาวด์
+            </button>
+            <button type="button" id="btnMuPadClear" class="btn btn-ghost btn-sm" style="color:var(--danger);">
+              <i data-lucide="eraser"></i> ล้างข้อความ
+            </button>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${canNotes ? `
+              <button type="button" id="btnMuPadToNote" class="btn btn-outline btn-sm">
+                <i data-lucide="notebook-pen"></i> ส่งไปสมุดโน้ต
+              </button>
+            ` : ''}
+            <button type="button" id="btnMuPadCopy" class="btn btn-gold btn-sm">
+              <i data-lucide="copy"></i> คัดลอกทั้งหมด
+            </button>
+            <button type="button" id="btnMuPadSave" class="btn btn-primary btn-sm">
+              <i data-lucide="cloud-upload"></i> บันทึกขึ้นคลาวด์
+            </button>
+          </div>
+        </div>
+      </section>
+    `;
+
+    const ta = body.querySelector('#muPadTextarea');
+    const statusEl = body.querySelector('#muPadStatus');
+
+    const savePad = async () => {
+      if (!ta) return;
+      const val = ta.value;
+      if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
+      NEXUS.STATE.settings.scratchpad = val;
+      this._saveLocalCache('scratchpad', val);
+
+      if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) {
+        return NEXUS.UI.toast('อยู่ในโหมดจำลองมุมมอง ไม่สามารถบันทึกขึ้นคลาวด์ได้', 'error');
+      }
+
+      try {
+        this._isSavingScratchpad = true;
+        if (statusEl) statusEl.textContent = 'กำลังบันทึกขึ้นคลาวด์...';
+        await NEXUS.API.call('personal_settings_save', { key: 'scratchpad', value: val });
+        if (statusEl) statusEl.textContent = 'ซิงก์ล่าสุดแล้ว (' + new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.)';
+        NEXUS.UI.toast('บันทึกคลิปบอร์ดข้ามเครื่องเรียบร้อย', 'success');
+      } catch (err) {
+        if (statusEl) statusEl.textContent = 'เก็บไว้ในเครื่อง (ซิงก์ไม่สำเร็จ)';
+        NEXUS.UI.toast(err.message || 'บันทึกขึ้นคลาวด์ไม่สำเร็จ', 'error');
+      } finally {
+        this._isSavingScratchpad = false;
+      }
+    };
+
+    if (ta) {
+      ta.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          savePad();
+        }
+      });
+    }
+
+    const btnSave = body.querySelector('#btnMuPadSave');
+    if (btnSave) btnSave.addEventListener('click', savePad);
+
+    const btnSyncDown = body.querySelector('#btnMuPadSyncDown');
+    if (btnSyncDown) {
+      btnSyncDown.addEventListener('click', async () => {
+        try {
+          NEXUS.UI.showLoading('กำลังดึงข้อมูลคลิปบอร์ดล่าสุด...');
+          const res = await NEXUS.API.call('personal_settings_get');
+          if (res && res.settings) {
+            NEXUS.STATE.settings = Object.assign({}, NEXUS.STATE.settings || {}, res.settings);
+            const fresh = this._getScratchpad();
+            if (ta) ta.value = fresh;
+            this._saveLocalCache('scratchpad', fresh);
+            if (statusEl) statusEl.textContent = 'ดึงข้อมูลล่าสุดแล้ว';
+            NEXUS.UI.toast('ดึงข้อมูลคลิปบอร์ดล่าสุดจาก Google Sheets แล้ว', 'success');
+          }
+        } catch (err) {
+          NEXUS.UI.toast(err.message || 'ดึงข้อมูลไม่สำเร็จ', 'error');
+        } finally {
+          NEXUS.UI.hideLoading();
+        }
+      });
+    }
+
+    const btnCopy = body.querySelector('#btnMuPadCopy');
+    if (btnCopy) {
+      btnCopy.addEventListener('click', () => {
+        if (!ta || !ta.value.trim()) return NEXUS.UI.toast('ไม่มีข้อความสำหรับคัดลอก', 'warning');
+        NEXUS.UI.copyText(ta.value, 'คัดลอกข้อความจากคลิปบอร์ดแล้ว');
+      });
+    }
+
+    const btnClear = body.querySelector('#btnMuPadClear');
+    if (btnClear) {
+      btnClear.addEventListener('click', () => {
+        if (ta) {
+          ta.value = '';
+          ta.focus();
+        }
+      });
+    }
+
+    const btnToNote = body.querySelector('#btnMuPadToNote');
+    if (btnToNote) {
+      btnToNote.addEventListener('click', () => {
+        const text = ta ? ta.value.trim() : '';
+        if (!text) return NEXUS.UI.toast('กรุณาพิมพ์ข้อความก่อนส่งไปสมุดโน้ต', 'warning');
+        NEXUS.APP.navigate('notes');
+        setTimeout(() => {
+          if (NEXUS.MOD_NOTES && typeof NEXUS.MOD_NOTES.openEditorModal === 'function') {
+            NEXUS.MOD_NOTES.openEditorModal(null);
+            const contentEl = document.getElementById('ntContent');
+            if (contentEl) {
+              contentEl.value = text;
+              contentEl.dispatchEvent(new Event('input'));
+            }
+          }
+        }, 80);
+      });
+    }
+  },
+
+  /* ---------- 5.3 มินิทูลแก้พิมพ์ลืมเปลี่ยนภาษา (ไทย ↔ อังกฤษ) ---------- */
+
+  _renderKeyboardMiniTool(body) {
+    const esc = NEXUS.UI.escapeHtml;
+
+    body.innerHTML = `
+      <section class="card" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="section-header" style="margin-bottom:0;">
+          <div class="section-title" style="font-size:1rem;">
+            <i data-lucide="keyboard"></i>
+            <span>แก้พิมพ์ลืมเปลี่ยนภาษา (แป้นเกษมณี ไทย ↔ อังกฤษ)</span>
+          </div>
+          <span class="badge badge-navy">แปลงทันที</span>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="muKbInput">ข้อความที่พิมพ์ผิดแป้น (เช่น l;ylfu หรือ ้ำสสน)</label>
+            <textarea
+              id="muKbInput"
+              rows="6"
+              placeholder="วางข้อความที่พิมพ์ลืมสลับภาษาที่นี่..."
+            >${esc(this._kbInput)}</textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="muKbOutput">ผลลัพธ์หลังแปลง</label>
+            <textarea
+              id="muKbOutput"
+              class="font-doc"
+              rows="6"
+              readonly
+              style="background:var(--bg-subtle);font-size:1.05rem;"
+              placeholder="ผลลัพธ์จะแสดงที่นี่อัตโนมัติ..."
+            >${esc(this._kbOutput)}</textarea>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btnKbAuto" class="btn btn-primary btn-sm">
+              <i data-lucide="wand-2"></i> สลับภาษาอัตโนมัติ
+            </button>
+            <button type="button" id="btnKbEnToTh" class="btn btn-outline btn-sm">
+              Eng → ไทย
+            </button>
+            <button type="button" id="btnKbThToEn" class="btn btn-outline btn-sm">
+              ไทย → Eng
+            </button>
+            <button type="button" id="btnKbClear" class="btn btn-ghost btn-sm" style="color:var(--danger);">
+              ล้างข้อความ
+            </button>
+          </div>
+
+          <button type="button" id="btnKbCopy" class="btn btn-gold btn-sm">
+            <i data-lucide="copy"></i> คัดลอกผลลัพธ์
+          </button>
+        </div>
+      </section>
+    `;
+
+    const inEl = body.querySelector('#muKbInput');
+    const outEl = body.querySelector('#muKbOutput');
+
+    const runConvert = (mode) => {
+      if (!inEl || !outEl) return;
+      this._kbInput = inEl.value;
+      if (!this._kbInput) {
+        this._kbOutput = '';
+        outEl.value = '';
+        return;
+      }
+      if (mode === 'en2th') this._kbOutput = this._convertKeyboard(this._kbInput, 'en2th');
+      else if (mode === 'th2en') this._kbOutput = this._convertKeyboard(this._kbInput, 'th2en');
+      else this._kbOutput = this._convertKeyboardAuto(this._kbInput);
+      outEl.value = this._kbOutput;
+    };
+
+    if (inEl) inEl.addEventListener('input', () => runConvert('auto'));
+
+    const btnAuto = body.querySelector('#btnKbAuto');
+    const btnEnTh = body.querySelector('#btnKbEnToTh');
+    const btnThEn = body.querySelector('#btnKbThToEn');
+    const btnClear = body.querySelector('#btnKbClear');
+    const btnCopy = body.querySelector('#btnKbCopy');
+
+    if (btnAuto) btnAuto.addEventListener('click', () => runConvert('auto'));
+    if (btnEnTh) btnEnTh.addEventListener('click', () => runConvert('en2th'));
+    if (btnThEn) btnThEn.addEventListener('click', () => runConvert('th2en'));
+    if (btnClear) {
+      btnClear.addEventListener('click', () => {
+        this._kbInput = '';
+        this._kbOutput = '';
+        if (inEl) { inEl.value = ''; inEl.focus(); }
+        if (outEl) outEl.value = '';
+      });
+    }
+    if (btnCopy) {
+      btnCopy.addEventListener('click', () => {
+        if (!outEl || !outEl.value.trim()) return NEXUS.UI.toast('ยังไม่มีผลลัพธ์สำหรับคัดลอก', 'warning');
+        NEXUS.UI.copyText(outEl.value, 'คัดลอกข้อความที่แก้ภาษาแล้ว');
+      });
+    }
+  },
+
+  /* ==================== 6. Keyboard, Date & Cache Helpers ==================== */
+
+  _getKeyboardMaps() {
+    if (this._kbMaps) return this._kbMaps;
+
+    const pairs = [
+      // แถวที่ 1 (ปกติ)
+      ['`', '_'], ['1', 'ๅ'], ['2', '/'], ['3', '-'], ['4', 'ภ'], ['5', 'ถ'], ['6', 'ุ'], ['7', 'ึ'], ['8', 'ค'], ['9', 'ต'], ['0', 'จ'], ['-', 'ข'], ['=', 'ช'],
+      // แถวที่ 1 (Shift)
+      ['~', '%'], ['!', '+'], ['@', '๑'], ['#', '๒'], ['$', '๓'], ['%', '๔'], ['^', 'ู'], ['&', '฿'], ['*', '๕'], ['(', '๖'], [')', '๗'], ['_', '๘'], ['+', '๙'],
+      // แถวที่ 2 (ปกติ)
+      ['q', 'ๆ'], ['w', 'ไ'], ['e', 'ำ'], ['r', 'พ'], ['t', 'ะ'], ['y', 'ั'], ['u', 'ี'], ['i', 'ร'], ['o', 'น'], ['p', 'ย'], ['[', 'บ'], [']', 'ล'], ['\\', 'ฃ'],
+      // แถวที่ 2 (Shift)
+      ['Q', '๐'], ['W', '"'], ['E', 'ฎ'], ['R', 'ฑ'], ['T', 'ธ'], ['Y', 'ํ'], ['U', '๊'], ['I', 'ณ'], ['O', 'ฯ'], ['P', 'ญ'], ['{', 'ฐ'], ['}', ','], ['|', 'ฅ'],
+      // แถวที่ 3 (ปกติ)
+      ['a', 'ฟ'], ['s', 'ห'], ['d', 'ก'], ['f', 'ด'], ['g', 'เ'], ['h', '้'], ['j', '่'], ['k', 'า'], ['l', 'ส'], [';', 'ว'], ["'", 'ง'],
+      // แถวที่ 3 (Shift)
+      ['A', 'ฤ'], ['S', 'ฆ'], ['D', 'ฏ'], ['F', 'โ'], ['G', 'ฌ'], ['H', '็'], ['J', '๋'], ['K', 'ษ'], ['L', 'ศ'], [':', 'ซ'], ['"', '.'],
+      // แถวที่ 4 (ปกติ)
+      ['z', 'ผ'], ['x', 'ป'], ['c', 'แ'], ['v', 'อ'], ['b', 'ิ'], ['n', 'ื'], ['m', 'ท'], [',', 'ม'], ['.', 'ใ'], ['/', 'ฝ'],
+      // แถวที่ 4 (Shift)
+      ['Z', '('], ['X', ')'], ['C', 'ฉ'], ['V', 'ฮ'], ['B', 'ฺ'], ['N', '์'], ['M', '?'], ['<', 'ฒ'], ['>', 'ฬ'], ['?', 'ฦ']
+    ];
+
+    const en2th = {};
+    const th2en = {};
+    pairs.forEach(([en, th]) => {
+      en2th[en] = th;
+      th2en[th] = en;
+    });
+
+    this._kbMaps = { en2th, th2en };
+    return this._kbMaps;
+  },
+
+  _convertKeyboard(text, dir) {
+    const maps = this._getKeyboardMaps();
+    const map = dir === 'th2en' ? maps.th2en : maps.en2th;
+    return Array.from(String(text || '')).map(ch => map[ch] !== undefined ? map[ch] : ch).join('');
+  },
+
+  _convertKeyboardAuto(text) {
+    const s = String(text || '');
+    const thaiCount = (s.match(/[\u0E00-\u0E7F]/g) || []).length;
+    const latinCount = (s.match(/[A-Za-z]/g) || []).length;
+    return this._convertKeyboard(s, thaiCount >= latinCount ? 'th2en' : 'en2th');
+  },
+
+  _toThaiDigits(str) {
+    const th = ['๐', '๑', '๒', '๓', '๔', '๕', '๖', '๗', '๘', '๙'];
+    return String(str || '').replace(/[0-9]/g, d => th[Number(d)]);
+  },
+
+  _formatFullThaiDate(dateObj) {
+    return dateObj.toLocaleDateString('th-TH', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
+  },
+
+  _formatShortThaiDate(dateObj) {
+    return dateObj.toLocaleDateString('th-TH', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    });
+  },
+
+  _toLocalIsoDate(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  },
+
+  _parseLocalIsoDate(str) {
+    const m = String(str || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  },
+
+  _isHolidayOrWeekend(d, skipHolidays) {
+    const day = d.getDay();
+    if (day === 0 || day === 6) return true;
+    if (skipHolidays) {
+      const mmdd = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      if (this.FIXED_TH_HOLIDAYS.includes(mmdd)) return true;
+    }
+    return false;
+  },
+
+  _calculateTargetDate(baseDate, offsetDays, workdaysOnly, skipHolidays) {
+    const cur = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+    if (!workdaysOnly) {
+      cur.setDate(cur.getDate() + offsetDays);
+      return cur;
+    }
+
+    let remaining = Math.abs(offsetDays);
+    const step = offsetDays >= 0 ? 1 : -1;
+    while (remaining > 0) {
+      cur.setDate(cur.getDate() + step);
+      if (!this._isHolidayOrWeekend(cur, skipHolidays)) {
+        remaining--;
+      }
+    }
+    return cur;
+  },
+
+  _countWorkdaysBetween(d1, d2, skipHolidays) {
+    const start = d1 <= d2 ? new Date(d1) : new Date(d2);
+    const end = d1 <= d2 ? new Date(d2) : new Date(d1);
+    let count = 0;
+    const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    while (cur < end) {
+      cur.setDate(cur.getDate() + 1);
+      if (!this._isHolidayOrWeekend(cur, skipHolidays)) count++;
+    }
+    return count;
+  },
+
+  _getVisibleTools() {
+    if (NEXUS.RBAC && typeof NEXUS.RBAC.getVisibleTools === 'function') {
+      return NEXUS.RBAC.getVisibleTools();
+    }
+    return [];
+  },
+
+  _isToolReady(toolKey) {
+    if (toolKey === 'checklist' || toolKey === 'mini_utils') return true;
+    if (toolKey === 'qr_bridge') return Boolean(NEXUS.MOD_QR_BRIDGE);
+    return Boolean(NEXUS.TOOLS && NEXUS.TOOLS[toolKey] && typeof NEXUS.TOOLS[toolKey].render === 'function');
+  },
+
+  _getToolStatusBadge(toolKey, isInstalled, pendingTasks) {
+    if (toolKey === 'checklist') {
+      return `<span class="badge ${pendingTasks > 0 ? 'badge-gold' : 'badge-success'}">${pendingTasks > 0 ? 'ค้าง ' + pendingTasks + ' งาน' : 'เรียบร้อยครบแล้ว'}</span>`;
+    }
+    if (toolKey === 'qr_bridge') {
+      return `<span class="badge badge-info">กล้อง + ลิงก์ + พรีวิว</span>`;
+    }
+    if (toolKey === 'mini_utils') {
+      return `<span class="badge badge-navy">3 เครื่องมือใน 1</span>`;
+    }
+    return isInstalled
+      ? `<span class="badge badge-success">พร้อมใช้งาน</span>`
+      : `<span class="badge badge-muted">รอติดตั้งไฟล์แยก</span>`;
+  },
+
+  _getCacheKey(name) {
+    const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
+    return `nexus_${name}_` + (u && u.userId ? u.userId : 'default');
+  },
+
+  _saveLocalCache(name, val) {
     try {
-      localStorage.setItem(this._getCacheKey(), JSON.stringify(list));
+      localStorage.setItem(this._getCacheKey(name), typeof val === 'string' ? val : JSON.stringify(val));
     } catch (e) {}
   },
 
@@ -414,7 +1224,7 @@ NEXUS.MOD_TOOLS = {
     }
 
     try {
-      const cached = localStorage.getItem(this._getCacheKey());
+      const cached = localStorage.getItem(this._getCacheKey('checklist'));
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
@@ -426,5 +1236,17 @@ NEXUS.MOD_TOOLS = {
     } catch (e) {}
 
     return [];
+  },
+
+  _getScratchpad() {
+    const raw = NEXUS.STATE && NEXUS.STATE.settings ? NEXUS.STATE.settings.scratchpad : null;
+    if (typeof raw === 'string') return raw;
+
+    try {
+      const cached = localStorage.getItem(this._getCacheKey('scratchpad'));
+      if (typeof cached === 'string') return cached;
+    } catch (e) {}
+
+    return '';
   }
 };
