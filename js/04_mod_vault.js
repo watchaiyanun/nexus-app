@@ -1,75 +1,64 @@
 /**
  * js/04_mod_vault.js
  * โมดูลคลังเอกสารและลิงก์ (Smart Vault)
- * เชื่อมต่อ API หลังบ้าน: vault_list, vault_create, vault_update, vault_delete, vault_fetch_meta
+ * - ตัดระบบขอบเขตการมองเห็น (Data Scopes) ออกทั้งหมด
+ * - รองรับจัดการ/เพิ่มหมวดหมู่เอกสารเองได้ (ซิงก์ Google Sheets + แคชสำรองในเครื่อง)
+ * - รองรับสลับมุมมองการ์ด/ตาราง, พรีวิวเอกสารในแอป และส่งลิงก์เปิดใน QR <-> Web Bridge
+ * เชื่อมต่อ API หลังบ้าน: vault_list, vault_create, vault_update, vault_delete,
+ * vault_fetch_meta, personal_settings_save
  */
 window.NEXUS = window.NEXUS || {};
 
 NEXUS.MOD_VAULT = {
   _searchQuery: '',
-  _filterType: 'all',     // 'all' | 'pinned' | 'file' | 'image' | 'link' | 'note'
-  _filterScope: 'all',
+  _filterType: 'all',       // 'all' | 'pinned' | 'file' | 'image' | 'link' | 'note'
   _filterCategory: 'all',
+  _viewMode: 'grid',        // 'grid' | 'list'
   _selectedFile: null,
+  _loading: false,
 
   DEFAULT_CATEGORIES: [
-    'Stronger Together',
-    'ชุมชนสัมพันธ์ / กต.ตร.',
-    'Smart Safety Zone / ตาสับปะรด',
-    'เกณฑ์ประเมิน ITA',
     'หนังสือสั่งการและระเบียบ',
-    'แบบฟอร์มและลิงก์ประสานงาน'
+    'แบบฟอร์มและคู่มือ',
+    'เอกสารประชุมและรายงาน',
+    'ลิงก์และแหล่งข้อมูล',
+    'ทั่วไป'
   ],
 
-  WORK_SCOPES: [
-    { key: 'work_public_participation', label: 'งานกลุ่มงานการมีส่วนร่วมฯ' },
-    { key: 'work_ita', label: 'งานประเมิน ITA / คู่มือ' },
-    { key: 'work_orders', label: 'หนังสือสั่งการและระเบียบ' }
-  ],
+  /* ==================== 1. Render หลัก ==================== */
 
-  /**
-   * เรนเดอร์หน้าคลังเอกสารทั้งหมดลงใน container
-   */
   render(container) {
     const el = container || document.getElementById('mainContent');
     if (!el) return;
 
-    this._searchQuery = String(NEXUS.STATE.globalSearchQuery || '').trim();
     const esc = NEXUS.UI.escapeHtml;
-    const canCreate = NEXUS.RBAC.can('vault', 'create');
-    const canManageCat = NEXUS.RBAC.can('admin_console', 'manage_users') && !NEXUS.AUTH.isImpersonating();
-    const accessible = this._getAccessibleItems();
-    const scopeOptions = this._getAvailableScopeOptions();
-    const categories = this._getAllCategories(accessible);
-
-    // รีเซ็ตตัวกรองขอบเขตหากผู้ใช้ที่จำลองมุมมองไม่มีสิทธิ์ในขอบเขตเดิม
-    if (this._filterScope !== 'all' && !scopeOptions.some(s => s.key === this._filterScope)) {
-      this._filterScope = 'all';
-    }
+    const items = this._getItems();
+    const categories = this._getAllCategories(items);
+    const isImp = NEXUS.AUTH.isImpersonating();
 
     el.innerHTML = `
       <div class="section-header">
         <div class="section-title">
           <i data-lucide="folder-kanban"></i>
           <span>คลังเอกสารและลิงก์ (Smart Vault)</span>
-          <span class="badge badge-navy" id="vaultCountBadge">${accessible.length} รายการ</span>
+          <span class="badge badge-navy" id="vaultCountBadge">${items.length} รายการ</span>
         </div>
+
         <div class="section-actions">
-          ${canManageCat ? `
-            <button type="button" id="btnVaultManageCat" class="btn btn-outline btn-sm">
-              <i data-lucide="tags"></i> จัดการหมวดหมู่
-            </button>
-          ` : ''}
-          ${canCreate ? `
-            <button type="button" id="btnVaultAdd" class="btn btn-primary btn-sm">
-              <i data-lucide="plus"></i> เพิ่มเอกสาร / ลิงก์
-            </button>
-          ` : ''}
+          <button type="button" id="btnVaultSync" class="btn btn-outline btn-sm" title="โหลดข้อมูลล่าสุดจาก Google Sheets">
+            <i data-lucide="refresh-cw"></i> ซิงก์ข้อมูล
+          </button>
+          <button type="button" id="btnVaultManageCat" class="btn btn-outline btn-sm" ${isImp ? 'disabled' : ''}>
+            <i data-lucide="tags"></i> จัดการหมวดหมู่
+          </button>
+          <button type="button" id="btnVaultAdd" class="btn btn-primary btn-sm" ${isImp ? 'disabled' : ''}>
+            <i data-lucide="plus"></i> เพิ่มเอกสาร/ลิงก์
+          </button>
         </div>
       </div>
 
-      <!-- แถบค้นหาและตัวกรองขอบเขต/หมวดหมู่ -->
-      <div class="card" style="padding:14px 16px;margin-bottom:14px;">
+      <!-- แถบค้นหา + เลือกหมวดหมู่ + สลับมุมมอง + กรองประเภท -->
+      <div class="card" style="padding:14px 16px;margin-bottom:16px;">
         <div class="vault-toolbar" style="margin-bottom:12px;">
           <div class="input-with-icon" style="flex:1;min-width:220px;">
             <i data-lucide="search"></i>
@@ -78,72 +67,52 @@ NEXUS.MOD_VAULT = {
               id="vaultSearchInput"
               class="form-control"
               value="${esc(this._searchQuery)}"
-              placeholder="ค้นหาชื่อเรื่อง, คำอธิบาย, แท็ก หรือ URL..."
+              placeholder="ค้นหาชื่อเอกสาร, หมวดหมู่, แท็ก, คำอธิบาย หรือ URL..."
             />
           </div>
 
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <select id="vaultScopeSelect" class="form-control" style="width:auto;min-width:170px;" aria-label="กรองตามขอบเขตข้อมูล">
-              <option value="all"${this._filterScope === 'all' ? ' selected' : ''}>ทุกขอบเขตที่มีสิทธิ์</option>
-              ${scopeOptions.map(s => `
-                <option value="${esc(s.key)}"${this._filterScope === s.key ? ' selected' : ''}>${esc(s.label)}</option>
-              `).join('')}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="vaultCategorySelect" class="form-control" style="width:auto;min-width:190px;" aria-label="กรองตามหมวดหมู่เอกสาร">
+              <option value="all"${this._filterCategory === 'all' ? ' selected' : ''}>ทุกหมวดหมู่ (${items.length})</option>
+              ${categories.map(cat => {
+                const count = items.filter(i => (i.category || 'ทั่วไป') === cat).length;
+                return `<option value="${esc(cat)}"${this._filterCategory === cat ? ' selected' : ''}>${esc(cat)} (${count})</option>`;
+              }).join('')}
             </select>
 
-            <select id="vaultCategorySelect" class="form-control" style="width:auto;min-width:170px;" aria-label="กรองตามหมวดหมู่">
-              <option value="all"${this._filterCategory === 'all' ? ' selected' : ''}>ทุกหมวดหมู่</option>
-              ${categories.map(cat => `
-                <option value="${esc(cat)}"${this._filterCategory === cat ? ' selected' : ''}>${esc(cat)}</option>
-              `).join('')}
-            </select>
+            <div class="tabs-bar">
+              <button type="button" class="tab-btn ${this._viewMode === 'grid' ? 'active' : ''}" data-vault-view="grid" title="มุมมองการ์ด">
+                <i data-lucide="layout-grid"></i>
+              </button>
+              <button type="button" class="tab-btn ${this._viewMode === 'list' ? 'active' : ''}" data-vault-view="list" title="มุมมองตาราง">
+                <i data-lucide="list"></i>
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- แถบกรองตามประเภทแบบแคปซูล -->
         <div class="filter-pills" id="vaultTypePills" style="margin-bottom:0;">
-          ${this._renderTypePillsHtml(accessible)}
+          ${this._renderTypePillsHtml(items)}
         </div>
       </div>
 
-      <!-- พื้นที่รายการการ์ดเอกสาร -->
-      <div id="vaultListWrap">${this._renderGridHtml()}</div>
+      <!-- พื้นที่แสดงรายการเอกสาร -->
+      <div id="vaultListWrap">${this._renderCollectionHtml()}</div>
     `;
 
-    this._bindMainEvents(el);
-    this._bindGridEvents(el);
+    this._bindEvents(el);
+    this._bindCollectionEvents(el);
     if (window.lucide) window.lucide.createIcons();
   },
 
-  /**
-   * รับคำค้นหาจากช่อง Global Search ด้านบนหรือช่องค้นหาในโมดูลโดยไม่รีเฟรชทั้งหน้า
-   */
-  setSearch(query) {
-    this._searchQuery = String(query || '').trim();
-    NEXUS.STATE.globalSearchQuery = this._searchQuery;
-
-    const localInput = document.getElementById('vaultSearchInput');
-    if (localInput && document.activeElement !== localInput) {
-      localInput.value = this._searchQuery;
-    }
-
-    const headerInput = document.getElementById('globalSearchInput');
-    if (headerInput && document.activeElement !== headerInput) {
-      headerInput.value = this._searchQuery;
-    }
-
-    this._refreshListOnly();
-  },
-
-  /* ==================== 1. Rendering Helpers ==================== */
-
-  _renderTypePillsHtml(accessible) {
+  _renderTypePillsHtml(items) {
     const counts = {
-      all: accessible.length,
-      pinned: accessible.filter(i => i.pinned).length,
-      file: accessible.filter(i => i.type === 'file').length,
-      image: accessible.filter(i => i.type === 'image').length,
-      link: accessible.filter(i => i.type === 'link').length,
-      note: accessible.filter(i => i.type === 'note').length
+      all: items.length,
+      pinned: items.filter(i => i.pinned).length,
+      file: items.filter(i => i.type === 'file').length,
+      image: items.filter(i => i.type === 'image').length,
+      link: items.filter(i => i.type === 'link').length,
+      note: items.filter(i => i.type === 'note').length
     };
 
     const defs = [
@@ -162,31 +131,57 @@ NEXUS.MOD_VAULT = {
     `).join('');
   },
 
-  _renderGridHtml() {
+  /* ==================== 2. Sync & Collection Rendering ==================== */
+
+  async loadVault(silent = false) {
+    if (this._loading) return;
+    this._loading = true;
+    try {
+      if (!silent) NEXUS.UI.showLoading('กำลังซิงก์ข้อมูลคลังเอกสาร...');
+      const res = await NEXUS.API.call('vault_list');
+      NEXUS.STATE.vaultItems = Array.isArray(res.items) ? res.items : [];
+      this._sortItems();
+      if (NEXUS.STATE.activeTab === 'vault') this.render();
+      if (!silent) NEXUS.UI.toast(`ซิงก์คลังเอกสารแล้ว (${NEXUS.STATE.vaultItems.length} รายการ)`, 'success');
+    } catch (err) {
+      if (!silent) NEXUS.UI.toast(err.message || 'ซิงก์คลังเอกสารไม่สำเร็จ', 'error');
+    } finally {
+      this._loading = false;
+      if (!silent) NEXUS.UI.hideLoading();
+    }
+  },
+
+  _renderCollectionHtml() {
     const esc = NEXUS.UI.escapeHtml;
+    const allItems = this._getItems();
     const filtered = this._getFilteredItems();
-    const canEdit = NEXUS.RBAC.can('vault', 'edit');
-    const canDelete = NEXUS.RBAC.can('vault', 'delete');
-    const canCreate = NEXUS.RBAC.can('vault', 'create');
+    const isImp = NEXUS.AUTH.isImpersonating();
 
     const countBadge = document.getElementById('vaultCountBadge');
     if (countBadge) countBadge.textContent = filtered.length + ' รายการ';
 
     if (filtered.length === 0) {
+      const hasFilter = Boolean(this._searchQuery || this._filterType !== 'all' || this._filterCategory !== 'all');
       return `
         <div class="empty-state">
-          <i data-lucide="folder-search"></i>
-          <h3 style="margin-bottom:6px;">ไม่พบเอกสารหรือลิงก์ตามเงื่อนไข</h3>
-          <p class="text-sm text-muted" style="margin-bottom:14px;">ลองเปลี่ยนคำค้นหา ล้างตัวกรอง หรือเพิ่มรายการใหม่เข้าคลัง</p>
+          <i data-lucide="folder-open"></i>
+          <h3 style="margin-bottom:6px;">
+            ${allItems.length === 0 ? 'คลังเอกสารยังไม่มีรายการ' : 'ไม่พบเอกสารที่ตรงกับเงื่อนไข'}
+          </h3>
+          <p class="text-sm text-muted" style="margin-bottom:16px;">
+            ${allItems.length === 0
+              ? 'เริ่มเก็บไฟล์ PDF, รูปภาพ, ลิงก์เว็บ หรือบันทึกข้อความ พร้อมจัดหมวดหมู่เองได้ตามต้องการ'
+              : 'ลองล้างตัวกรองหรือเปลี่ยนคำค้นหาใหม่อีกครั้ง'}
+          </p>
           <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
-            ${(this._searchQuery || this._filterType !== 'all' || this._filterScope !== 'all' || this._filterCategory !== 'all') ? `
+            ${hasFilter ? `
               <button type="button" id="btnVaultResetFilters" class="btn btn-outline btn-sm">
-                <i data-lucide="rotate-ccw"></i> ล้างตัวกรองทั้งหมด
+                <i data-lucide="rotate-ccw"></i> ล้างตัวกรอง
               </button>
             ` : ''}
-            ${canCreate ? `
+            ${!isImp ? `
               <button type="button" id="btnVaultEmptyAdd" class="btn btn-primary btn-sm">
-                <i data-lucide="plus"></i> เพิ่มเอกสาร / ลิงก์แรก
+                <i data-lucide="plus"></i> เพิ่มเอกสาร/ลิงก์แรก
               </button>
             ` : ''}
           </div>
@@ -194,11 +189,16 @@ NEXUS.MOD_VAULT = {
       `;
     }
 
+    if (this._viewMode === 'list') {
+      return this._renderTableHtml(filtered, esc, isImp);
+    }
+
     return `
       <div class="vault-grid">
         ${filtered.map(it => {
           const meta = this._getTypeMeta(it.type);
-          const tags = Array.isArray(it.tags) ? it.tags : [];
+          const tags = this._normalizeTags(it.tags);
+          const hasUrl = Boolean(it.url || it.previewUrl);
           return `
             <article class="vault-card card-interactive ${it.pinned ? 'is-pinned' : ''}" data-vault-open="${esc(it.id)}">
               <div class="vault-card-head">
@@ -207,17 +207,15 @@ NEXUS.MOD_VAULT = {
                 </div>
                 <div style="flex:1;min-width:0;">
                   <div class="vault-card-title">${esc(it.title)}</div>
-                  <div class="text-xs text-muted" style="margin-top:2px;">
-                    ${esc(it.category || 'เอกสารทั่วไป')} • ${esc(NEXUS.RBAC.getScopeLabel(it.scope))}
-                  </div>
+                  <div class="text-xs text-muted" style="margin-top:2px;">${esc(it.category || 'ทั่วไป')}</div>
                 </div>
-                ${canEdit ? `
+                ${!isImp ? `
                   <button
                     type="button"
                     class="btn-icon-sm"
                     data-vault-pin="${esc(it.id)}"
-                    title="${it.pinned ? 'เลิกปักหมุด' : 'ปักหมุดไว้ด้านบน'}"
-                    style="${it.pinned ? 'color:var(--gold-600);border-color:var(--gold-400);background:var(--gold-50);' : ''}"
+                    title="${it.pinned ? 'เลิกปักหมุด' : 'ปักหมุด'}"
+                    style="${it.pinned ? 'color:var(--gold-600);border-color:var(--gold-500);background:var(--gold-50);' : ''}"
                   >
                     <i data-lucide="pin"></i>
                   </button>
@@ -233,18 +231,22 @@ NEXUS.MOD_VAULT = {
               ` : ''}
 
               <div class="vault-card-foot">
-                <div style="display:flex;align-items:center;gap:6px;">
+                <div style="display:flex;align-items:center;gap:6px;min-width:0;">
                   <span class="badge badge-muted">${esc(meta.label)}</span>
                   <span class="text-xs text-muted">${esc(NEXUS.UI.formatDateTH(it.updatedAt))}</span>
                 </div>
+
                 <div style="display:flex;align-items:center;gap:4px;">
-                  ${canEdit ? `
-                    <button type="button" class="btn-icon-sm" data-vault-edit="${esc(it.id)}" title="แก้ไขรายการ">
-                      <i data-lucide="pencil"></i>
+                  ${hasUrl ? `
+                    <button type="button" class="btn-icon-sm" data-vault-qr="${esc(it.id)}" title="เปิดใน QR ↔ Web Bridge">
+                      <i data-lucide="qr-code"></i>
                     </button>
                   ` : ''}
-                  ${canDelete ? `
-                    <button type="button" class="btn-icon-sm" data-vault-delete="${esc(it.id)}" title="ลบรายการ" style="color:var(--danger);">
+                  ${!isImp ? `
+                    <button type="button" class="btn-icon-sm" data-vault-edit="${esc(it.id)}" title="แก้ไข">
+                      <i data-lucide="pencil"></i>
+                    </button>
+                    <button type="button" class="btn-icon-sm" data-vault-delete="${esc(it.id)}" title="ลบ" style="color:var(--danger);">
                       <i data-lucide="trash-2"></i>
                     </button>
                   ` : ''}
@@ -257,34 +259,92 @@ NEXUS.MOD_VAULT = {
     `;
   },
 
+  _renderTableHtml(items, esc, isImp) {
+    return `
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ชื่อเอกสาร / ลิงก์</th>
+              <th>หมวดหมู่</th>
+              <th>ประเภท</th>
+              <th>อัปเดตล่าสุด</th>
+              <th style="text-align:right;">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map(it => {
+              const meta = this._getTypeMeta(it.type);
+              const hasUrl = Boolean(it.url || it.previewUrl);
+              return `
+                <tr class="card-interactive" data-vault-open="${esc(it.id)}">
+                  <td>
+                    <div style="display:flex;align-items:center;gap:10px;min-width:190px;">
+                      <span class="vault-type-icon" style="width:32px;height:32px;border-radius:8px;background:${meta.bg};color:${meta.color};flex-shrink:0;">
+                        <i data-lucide="${meta.icon}" style="width:16px;height:16px;"></i>
+                      </span>
+                      <div style="min-width:0;">
+                        <div style="font-weight:600;">${it.pinned ? '📌 ' : ''}${esc(it.title)}</div>
+                        ${it.summary ? `<div class="text-xs text-muted" style="max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(it.summary)}</div>` : ''}
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="badge badge-muted">${esc(it.category || 'ทั่วไป')}</span></td>
+                  <td><span class="badge badge-navy">${esc(meta.label)}</span></td>
+                  <td class="text-xs text-muted" style="white-space:nowrap;">${esc(NEXUS.UI.formatDateTH(it.updatedAt))}</td>
+                  <td style="text-align:right;white-space:nowrap;">
+                    <div style="display:inline-flex;gap:4px;">
+                      ${hasUrl ? `
+                        <button type="button" class="btn-icon-sm" data-vault-qr="${esc(it.id)}" title="QR / พรีวิว">
+                          <i data-lucide="qr-code"></i>
+                        </button>
+                      ` : ''}
+                      ${!isImp ? `
+                        <button type="button" class="btn-icon-sm" data-vault-pin="${esc(it.id)}" title="${it.pinned ? 'เลิกปักหมุด' : 'ปักหมุด'}">
+                          <i data-lucide="pin"></i>
+                        </button>
+                        <button type="button" class="btn-icon-sm" data-vault-edit="${esc(it.id)}" title="แก้ไข">
+                          <i data-lucide="pencil"></i>
+                        </button>
+                        <button type="button" class="btn-icon-sm" data-vault-delete="${esc(it.id)}" title="ลบ" style="color:var(--danger);">
+                          <i data-lucide="trash-2"></i>
+                        </button>
+                      ` : ''}
+                    </div>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  },
+
   _refreshListOnly() {
     const wrap = document.getElementById('vaultListWrap');
     if (!wrap) return;
-    wrap.innerHTML = this._renderGridHtml();
-    this._bindGridEvents(wrap);
+    wrap.innerHTML = this._renderCollectionHtml();
+    this._bindCollectionEvents(wrap);
     if (window.lucide) window.lucide.createIcons({ nodes: [wrap] });
   },
 
-  /* ==================== 2. Event Binding ==================== */
+  /* ==================== 3. Event Binding ==================== */
 
-  _bindMainEvents(container) {
+  _bindEvents(container) {
+    const btnSync = container.querySelector('#btnVaultSync');
+    if (btnSync) btnSync.addEventListener('click', () => this.loadVault(false));
+
+    const btnManageCat = container.querySelector('#btnVaultManageCat');
+    if (btnManageCat) btnManageCat.addEventListener('click', () => this.openCategoryManagerModal());
+
     const btnAdd = container.querySelector('#btnVaultAdd');
     if (btnAdd) btnAdd.addEventListener('click', () => this.openFormModal(null));
-
-    const btnCat = container.querySelector('#btnVaultManageCat');
-    if (btnCat) btnCat.addEventListener('click', () => this.openCategoryManagerModal());
 
     const searchInput = container.querySelector('#vaultSearchInput');
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
-        this.setSearch(e.target.value);
-      });
-    }
-
-    const scopeSelect = container.querySelector('#vaultScopeSelect');
-    if (scopeSelect) {
-      scopeSelect.addEventListener('change', (e) => {
-        this._filterScope = e.target.value || 'all';
+        this._searchQuery = String(e.target.value || '').trim();
         this._refreshListOnly();
       });
     }
@@ -297,6 +357,16 @@ NEXUS.MOD_VAULT = {
       });
     }
 
+    container.querySelectorAll('[data-vault-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this._viewMode = btn.getAttribute('data-vault-view') || 'grid';
+        container.querySelectorAll('[data-vault-view]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-vault-view') === this._viewMode);
+        });
+        this._refreshListOnly();
+      });
+    });
+
     container.querySelectorAll('[data-vault-type]').forEach(pill => {
       pill.addEventListener('click', () => {
         this._filterType = pill.getAttribute('data-vault-type') || 'all';
@@ -308,17 +378,13 @@ NEXUS.MOD_VAULT = {
     });
   },
 
-  _bindGridEvents(scopeEl) {
+  _bindCollectionEvents(scopeEl) {
     const btnReset = scopeEl.querySelector('#btnVaultResetFilters');
     if (btnReset) {
       btnReset.addEventListener('click', () => {
         this._searchQuery = '';
-        NEXUS.STATE.globalSearchQuery = '';
         this._filterType = 'all';
-        this._filterScope = 'all';
         this._filterCategory = 'all';
-        const headerInput = document.getElementById('globalSearchInput');
-        if (headerInput) headerInput.value = '';
         this.render();
       });
     }
@@ -326,11 +392,24 @@ NEXUS.MOD_VAULT = {
     const btnEmptyAdd = scopeEl.querySelector('#btnVaultEmptyAdd');
     if (btnEmptyAdd) btnEmptyAdd.addEventListener('click', () => this.openFormModal(null));
 
-    scopeEl.querySelectorAll('[data-vault-open]').forEach(card => {
-      card.addEventListener('click', () => {
-        const id = card.getAttribute('data-vault-open');
-        const item = this._findById(id);
+    scopeEl.querySelectorAll('[data-vault-open]').forEach(el => {
+      el.addEventListener('click', () => {
+        const item = this._findById(el.getAttribute('data-vault-open'));
         if (item) this.openItemPreview(item);
+      });
+    });
+
+    scopeEl.querySelectorAll('[data-vault-qr]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const item = this._findById(btn.getAttribute('data-vault-qr'));
+        if (!item) return;
+        const targetUrl = item.driveFileId ? (item.previewUrl || item.url) : item.url;
+        if (NEXUS.MOD_QR_BRIDGE && typeof NEXUS.MOD_QR_BRIDGE.open === 'function') {
+          NEXUS.MOD_QR_BRIDGE.open({ url: targetUrl, autoCamera: false });
+        } else if (targetUrl) {
+          NEXUS.UI.copyText(targetUrl, 'คัดลอกลิงก์แล้ว');
+        }
       });
     });
 
@@ -359,22 +438,25 @@ NEXUS.MOD_VAULT = {
     });
   },
 
-  /* ==================== 3. In-App Preview Drawer (Split-Screen / Slide-up) ==================== */
+  /* ==================== 4. In-App Preview Drawer ==================== */
 
   openItemPreview(item, linkMode = 'reader') {
     if (!item) return;
     const esc = NEXUS.UI.escapeHtml;
-    const canEdit = NEXUS.RBAC.can('vault', 'edit');
-    const canDelete = NEXUS.RBAC.can('vault', 'delete');
-    const metaText = `${item.category || 'เอกสารทั่วไป'} • ${NEXUS.RBAC.getScopeLabel(item.scope)} • อัปเดต ${NEXUS.UI.formatDateTH(item.updatedAt)}`;
+    const isImp = NEXUS.AUTH.isImpersonating();
+    const tags = this._normalizeTags(item.tags);
+    const openUrl = item.driveFileId ? (item.previewUrl || item.url) : item.url;
+    const metaText = `${item.category || 'ทั่วไป'} • อัปเดต ${NEXUS.UI.formatDateTH(item.updatedAt)}`;
 
-    // ปุ่มบนแถบหัวหน้าต่างพรีวิว
     const toolbarHtml = `
-      ${item.url ? `
-        <button type="button" id="pvCopyBtn" class="btn btn-outline btn-sm" title="คัดลอกลิงก์">
-          <i data-lucide="copy"></i> คัดลอก
+      ${openUrl ? `
+        <button type="button" id="vPvQr" class="btn btn-outline btn-sm">
+          <i data-lucide="qr-code"></i> QR Bridge
         </button>
-        <a href="${esc(item.driveFileId ? item.previewUrl : item.url)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+        <button type="button" id="vPvCopy" class="btn btn-outline btn-sm">
+          <i data-lucide="copy"></i> คัดลอกลิงก์
+        </button>
+        <a href="${esc(openUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
           <i data-lucide="external-link"></i> เปิดแท็บใหม่
         </a>
       ` : ''}
@@ -383,20 +465,18 @@ NEXUS.MOD_VAULT = {
           <i data-lucide="download"></i> ดาวน์โหลด
         </a>
       ` : ''}
-      ${canEdit ? `
-        <button type="button" id="pvEditBtn" class="btn btn-outline btn-sm">
+      ${!isImp ? `
+        <button type="button" id="vPvEdit" class="btn btn-outline btn-sm">
           <i data-lucide="pencil"></i> แก้ไข
         </button>
-      ` : ''}
-      ${canDelete ? `
-        <button type="button" id="pvDeleteBtn" class="btn btn-danger btn-sm">
+        <button type="button" id="vPvDelete" class="btn btn-danger btn-sm">
           <i data-lucide="trash-2"></i> ลบ
         </button>
       ` : ''}
     `;
 
-    const tagsHtml = (item.tags && item.tags.length > 0)
-      ? `<div class="tag-list">${item.tags.map(t => `<span class="tag-chip">#${esc(t)}</span>`).join('')}</div>`
+    const tagsHtml = tags.length > 0
+      ? `<div class="tag-list">${tags.map(t => `<span class="tag-chip">#${esc(t)}</span>`).join('')}</div>`
       : '';
 
     let bodyHtml = '';
@@ -406,12 +486,12 @@ NEXUS.MOD_VAULT = {
       bodyHtml = `
         <div style="text-align:center;background:var(--bg-subtle);padding:14px;border-radius:var(--radius-md);border:1px solid var(--border-color);">
           <img
-            id="pvZoomImage"
+            id="vPvZoomImg"
             src="${esc(imgSrc)}"
             alt="${esc(item.title)}"
             style="max-height:62vh;margin:0 auto;border-radius:var(--radius-sm);cursor:zoom-in;"
           />
-          <p class="text-xs text-muted" style="margin-top:8px;">คลิกที่รูปภาพเพื่อซูมเต็มหน้าจอ</p>
+          <p class="text-xs text-muted" style="margin-top:8px;">คลิกที่รูปภาพเพื่อซูมเต็มจอ</p>
         </div>
         ${item.summary ? `<div class="reader-card"><p class="text-sm" style="white-space:pre-wrap;">${esc(item.summary)}</p></div>` : ''}
         ${tagsHtml}
@@ -421,16 +501,16 @@ NEXUS.MOD_VAULT = {
         <div class="preview-iframe-wrap">
           <iframe src="${esc(item.previewUrl)}" allow="autoplay" title="${esc(item.title)}"></iframe>
         </div>
-        ${item.summary ? `<div class="reader-card"><strong>หมายเหตุ / สรุปย่อ</strong><p class="text-sm" style="white-space:pre-wrap;">${esc(item.summary)}</p></div>` : ''}
+        ${item.summary ? `<div class="reader-card"><strong>รายละเอียดเพิ่มเติม</strong><p class="text-sm" style="white-space:pre-wrap;">${esc(item.summary)}</p></div>` : ''}
         ${tagsHtml}
       `;
     } else if (item.type === 'note') {
       bodyHtml = `
         <div class="reader-card" style="background:var(--bg-surface);">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--border-color);padding-bottom:10px;">
-            <span class="badge badge-success">บันทึกย่อ / ระเบียบข้อความ</span>
-            <button type="button" id="pvCopyNoteBtn" class="btn btn-primary btn-sm">
-              <i data-lucide="clipboard-copy"></i> คัดลอกข้อความทั้งหมด
+            <span class="badge badge-navy">${esc(item.category || 'บันทึกย่อ')}</span>
+            <button type="button" id="vPvCopyNote" class="btn btn-primary btn-sm">
+              <i data-lucide="clipboard-copy"></i> คัดลอกข้อความ
             </button>
           </div>
           <div class="font-doc" style="font-size:1.05rem;line-height:1.7;white-space:pre-wrap;">${esc(item.summary || 'ไม่มีเนื้อหา')}</div>
@@ -438,19 +518,18 @@ NEXUS.MOD_VAULT = {
         ${tagsHtml}
       `;
     } else {
-      // โหมดลิงก์เว็บ: สลับดูได้ทั้ง Reader Card และ Live Embed (iframe)
       const embedUrl = this._convertEmbedUrl(item.url);
       bodyHtml = `
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
           <div class="tabs-bar">
-            <button type="button" class="tab-btn ${linkMode === 'reader' ? 'active' : ''}" id="pvTabReader">
+            <button type="button" class="tab-btn ${linkMode === 'reader' ? 'active' : ''}" id="vPvTabReader">
               <i data-lucide="file-text"></i> Reader Card
             </button>
-            <button type="button" class="tab-btn ${linkMode === 'embed' ? 'active' : ''}" id="pvTabEmbed">
+            <button type="button" class="tab-btn ${linkMode === 'embed' ? 'active' : ''}" id="vPvTabEmbed">
               <i data-lucide="globe"></i> Live Embed
             </button>
           </div>
-          <span class="text-xs text-muted">หากเว็บปลายทางบล็อกการฝังหน้าจอ ให้กด "เปิดแท็บใหม่"</span>
+          <span class="text-xs text-muted">หากเว็บปลายทางไม่แสดง ให้กด "เปิดแท็บใหม่"</span>
         </div>
 
         ${linkMode === 'embed' ? `
@@ -459,23 +538,22 @@ NEXUS.MOD_VAULT = {
           </div>
         ` : `
           <div class="reader-card">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span class="badge badge-navy">${esc(item.category || 'ลิงก์เว็บ')}</span>
-              ${item.pinned ? `<span class="badge badge-gold">ปักหมุด</span>` : ''}
-            </div>
-            <h4 style="font-size:1.1rem;">${esc(item.title)}</h4>
-            <p class="text-sm" style="white-space:pre-wrap;color:var(--text-secondary);">${esc(item.summary || 'ไม่มีคำอธิบายย่อเพิ่มเติม')}</p>
-            <div style="padding:10px 12px;border-radius:var(--radius-sm);background:var(--bg-surface);border:1px solid var(--border-color);word-break:break-all;font-size:0.84rem;">
-              <a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.url)}</a>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-              <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
-                <i data-lucide="external-link"></i> เปิดเว็บไซต์ต้นฉบับ
-              </a>
-              <button type="button" id="pvSwitchEmbedBtn" class="btn btn-outline btn-sm">
-                <i data-lucide="monitor-play"></i> ลองแสดงผลในหน้าต่างนี้
-              </button>
-            </div>
+            <span class="badge badge-navy" style="align-self:flex-start;">${esc(item.category || 'ลิงก์เว็บ')}</span>
+            <h4 style="font-size:1.08rem;">${esc(item.title)}</h4>
+            <p class="text-sm" style="white-space:pre-wrap;color:var(--text-secondary);">${esc(item.summary || 'ไม่มีคำอธิบายเพิ่มเติม')}</p>
+            ${item.url ? `
+              <div style="padding:10px 12px;border-radius:var(--radius-sm);background:var(--bg-surface);border:1px solid var(--border-color);word-break:break-all;font-size:0.84rem;">
+                <a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.url)}</a>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+                  <i data-lucide="external-link"></i> เปิดลิงก์ต้นฉบับ
+                </a>
+                <button type="button" id="vPvSwitchEmbed" class="btn btn-outline btn-sm">
+                  <i data-lucide="monitor-play"></i> ลองแสดงผลในหน้านี้
+                </button>
+              </div>
+            ` : ''}
           </div>
         `}
         ${tagsHtml}
@@ -484,26 +562,34 @@ NEXUS.MOD_VAULT = {
 
     NEXUS.UI.openPreview(item.title, metaText, bodyHtml, toolbarHtml);
 
-    // ผูกปุ่มภายในหน้าต่างพรีวิว
-    const btnCopy = document.getElementById('pvCopyBtn');
-    if (btnCopy) btnCopy.addEventListener('click', () => NEXUS.UI.copyText(item.url, 'คัดลอกลิงก์แล้ว'));
+    const btnQr = document.getElementById('vPvQr');
+    if (btnQr) {
+      btnQr.addEventListener('click', () => {
+        if (NEXUS.MOD_QR_BRIDGE && typeof NEXUS.MOD_QR_BRIDGE.open === 'function') {
+          NEXUS.MOD_QR_BRIDGE.open({ url: openUrl, autoCamera: false });
+        }
+      });
+    }
 
-    const btnCopyNote = document.getElementById('pvCopyNoteBtn');
-    if (btnCopyNote) btnCopyNote.addEventListener('click', () => NEXUS.UI.copyText(item.summary || item.title, 'คัดลอกข้อความบันทึกแล้ว'));
+    const btnCopy = document.getElementById('vPvCopy');
+    if (btnCopy) btnCopy.addEventListener('click', () => NEXUS.UI.copyText(openUrl, 'คัดลอกลิงก์แล้ว'));
 
-    const zoomImg = document.getElementById('pvZoomImage');
+    const btnCopyNote = document.getElementById('vPvCopyNote');
+    if (btnCopyNote) btnCopyNote.addEventListener('click', () => NEXUS.UI.copyText(item.summary || item.title, 'คัดลอกบันทึกข้อความแล้ว'));
+
+    const zoomImg = document.getElementById('vPvZoomImg');
     if (zoomImg) zoomImg.addEventListener('click', () => NEXUS.UI.openLightbox(item.thumbUrl || item.url, item.title));
 
-    const tabReader = document.getElementById('pvTabReader');
+    const tabReader = document.getElementById('vPvTabReader');
     if (tabReader) tabReader.addEventListener('click', () => this.openItemPreview(item, 'reader'));
 
-    const tabEmbed = document.getElementById('pvTabEmbed');
+    const tabEmbed = document.getElementById('vPvTabEmbed');
     if (tabEmbed) tabEmbed.addEventListener('click', () => this.openItemPreview(item, 'embed'));
 
-    const switchEmbedBtn = document.getElementById('pvSwitchEmbedBtn');
-    if (switchEmbedBtn) switchEmbedBtn.addEventListener('click', () => this.openItemPreview(item, 'embed'));
+    const btnSwitchEmbed = document.getElementById('vPvSwitchEmbed');
+    if (btnSwitchEmbed) btnSwitchEmbed.addEventListener('click', () => this.openItemPreview(item, 'embed'));
 
-    const btnEdit = document.getElementById('pvEditBtn');
+    const btnEdit = document.getElementById('vPvEdit');
     if (btnEdit) {
       btnEdit.addEventListener('click', () => {
         NEXUS.UI.closePreview();
@@ -511,18 +597,15 @@ NEXUS.MOD_VAULT = {
       });
     }
 
-    const btnDelete = document.getElementById('pvDeleteBtn');
-    if (btnDelete) {
-      btnDelete.addEventListener('click', () => this._confirmDelete(item));
-    }
+    const btnDelete = document.getElementById('vPvDelete');
+    if (btnDelete) btnDelete.addEventListener('click', () => this._confirmDelete(item));
   },
 
-  /* ==================== 4. Add / Edit Form Modal ==================== */
+  /* ==================== 5. Add / Edit Document Modal ==================== */
 
   openFormModal(editItem = null) {
     if (NEXUS.AUTH.isImpersonating()) {
-      NEXUS.UI.toast('อยู่ในโหมดจำลองมุมมอง ไม่สามารถเพิ่มหรือแก้ไขข้อมูลจริงได้', 'error');
-      return;
+      return NEXUS.UI.toast('กรุณาออกจากโหมดจำลองมุมมองก่อนเพิ่มหรือแก้ไขเอกสาร', 'error');
     }
 
     const isEdit = Boolean(editItem);
@@ -533,31 +616,29 @@ NEXUS.MOD_VAULT = {
       ? (editItem.type === 'image' || editItem.type === 'file' ? 'file' : (editItem.type === 'note' ? 'note' : 'link'))
       : 'file';
 
-    const scopeOptions = this._getAvailableScopeOptions();
-    const categories = this._getWorkCategories();
-    const currentCat = isEdit ? (editItem.category || categories[0] || 'เอกสารทั่วไป') : (categories[0] || 'เอกสารทั่วไป');
-    const currentScope = isEdit ? editItem.scope : (scopeOptions[0] ? scopeOptions[0].key : 'work_public_participation');
+    const categories = this._getAllCategories(this._getItems());
+    const currentCat = isEdit ? (editItem.category || categories[0] || 'ทั่วไป') : (categories[0] || 'ทั่วไป');
+    const maxMB = (NEXUS.CONFIG && NEXUS.CONFIG.MAX_UPLOAD_MB) ? NEXUS.CONFIG.MAX_UPLOAD_MB : 15;
+    const tagsList = isEdit ? this._normalizeTags(editItem.tags) : [];
 
     const bodyHtml = `
-      <form id="vaultForm" class="auth-form">
-        <!-- แถบเลือกประเภทแหล่งข้อมูล -->
+      <form id="vaultItemForm" class="auth-form">
         <div class="form-group">
-          <label>รูปแบบข้อมูลที่ต้องการเก็บ</label>
+          <label>รูปแบบเอกสาร</label>
           <div class="tabs-bar" id="vaultModeTabs" style="width:100%;justify-content:space-between;">
-            <button type="button" class="tab-btn ${initialMode === 'file' ? 'active' : ''}" data-mode="file" style="flex:1;justify-content:center;">
+            <button type="button" class="tab-btn ${initialMode === 'file' ? 'active' : ''}" data-vf-mode="file" style="flex:1;justify-content:center;">
               <i data-lucide="upload-cloud"></i> อัปโหลดไฟล์/รูป
             </button>
-            <button type="button" class="tab-btn ${initialMode === 'link' ? 'active' : ''}" data-mode="link" style="flex:1;justify-content:center;">
+            <button type="button" class="tab-btn ${initialMode === 'link' ? 'active' : ''}" data-vf-mode="link" style="flex:1;justify-content:center;">
               <i data-lucide="link-2"></i> เก็บลิงก์เว็บ
             </button>
-            <button type="button" class="tab-btn ${initialMode === 'note' ? 'active' : ''}" data-mode="note" style="flex:1;justify-content:center;">
+            <button type="button" class="tab-btn ${initialMode === 'note' ? 'active' : ''}" data-vf-mode="note" style="flex:1;justify-content:center;">
               <i data-lucide="sticky-note"></i> บันทึกข้อความ
             </button>
           </div>
           <input type="hidden" id="vfMode" value="${initialMode}" />
         </div>
 
-        <!-- โซน 1: อัปโหลดไฟล์เข้า Google Drive -->
         <div id="vfFileZone" class="${initialMode === 'file' ? '' : 'hidden'}">
           <div class="dropzone" id="vfDropzone">
             <i data-lucide="cloud-upload"></i>
@@ -567,78 +648,74 @@ NEXUS.MOD_VAULT = {
                 : 'คลิกเลือกไฟล์ หรือลากไฟล์มาวางที่นี่'}
             </div>
             <div class="text-xs text-muted" style="margin-top:4px;">
-              รองรับ PDF, Word, Excel, PowerPoint, รูปภาพ และ TXT (ไม่เกิน ${NEXUS.CONFIG.MAX_UPLOAD_MB} MB)
+              รองรับ PDF, Word, Excel, PowerPoint และรูปภาพ (ขนาดไม่เกิน ${maxMB} MB)
             </div>
             <input type="file" id="vfFileInput" class="hidden" />
           </div>
         </div>
 
-        <!-- โซน 2: เก็บลิงก์ + Smart Link Fetcher -->
         <div id="vfLinkZone" class="form-group ${initialMode === 'link' ? '' : 'hidden'}">
-          <label for="vfUrl">URL เว็บไซต์ / ลิงก์ Google Workspace</label>
+          <label for="vfUrl">ลิงก์ URL</label>
           <div class="input-group-inline">
             <input type="url" id="vfUrl" value="${isEdit ? esc(editItem.url) : ''}" placeholder="https://..." />
-            <button type="button" id="btnFetchLinkMeta" class="btn btn-outline btn-sm">
-              <i data-lucide="wand-2"></i> ดึงชื่อเว็บอัตโนมัติ
+            <button type="button" id="btnVfFetchMeta" class="btn btn-outline btn-sm">
+              <i data-lucide="wand-2"></i> ดึงชื่อเว็บ
             </button>
           </div>
         </div>
 
-        <!-- ฟิลด์กลางของทุกประเภท -->
         <div class="form-group">
-          <label for="vfTitle">ชื่อเรื่องเอกสาร / ลิงก์ <span style="color:var(--danger);">*</span></label>
-          <input type="text" id="vfTitle" value="${isEdit ? esc(editItem.title) : ''}" placeholder="เช่น แนวทางประเมิน ITA ประจำปี 2570" required />
+          <label for="vfTitle">ชื่อเอกสาร / หัวข้อ <span style="color:var(--danger);">*</span></label>
+          <input type="text" id="vfTitle" value="${isEdit ? esc(editItem.title) : ''}" placeholder="เช่น คู่มือแนวทางปฏิบัติงาน ประจำปี 2569" required />
         </div>
 
         <div class="form-row">
           <div class="form-group">
-            <label for="vfCategory">หมวดหมู่เอกสาร</label>
-            <input type="text" id="vfCategory" list="vaultCategoryDatalist" value="${esc(currentCat)}" placeholder="เลือกหรือพิมพ์หมวดหมู่ใหม่" />
-            <datalist id="vaultCategoryDatalist">
+            <label for="vfCategory">หมวดหมู่เอกสาร (เลือกเดิมหรือพิมพ์สร้างใหม่ได้เลย)</label>
+            <div class="input-group-inline">
+              <input
+                type="text"
+                id="vfCategory"
+                list="vfCatDatalist"
+                value="${esc(currentCat)}"
+                placeholder="เลือกหรือพิมพ์หมวดหมู่ใหม่"
+              />
+              <button type="button" id="btnVfQuickAddCat" class="btn btn-outline btn-sm" title="เพิ่มหมวดหมู่ใหม่เข้าสู่รายการทันที">
+                <i data-lucide="plus"></i> เพิ่มหมวด
+              </button>
+            </div>
+            <datalist id="vfCatDatalist">
               ${categories.map(c => `<option value="${esc(c)}"></option>`).join('')}
             </datalist>
           </div>
 
           <div class="form-group">
-            <label for="vfScope">ขอบเขตสิทธิ์การมองเห็น (Scope)</label>
-            <select id="vfScope">
-              ${scopeOptions.map(s => `
-                <option value="${esc(s.key)}"${currentScope === s.key ? ' selected' : ''}>${esc(s.label)}</option>
-              `).join('')}
-            </select>
+            <label for="vfTags">แท็กค้นหา (คั่นด้วยเครื่องหมาย ,)</label>
+            <input type="text" id="vfTags" value="${esc(tagsList.join(', '))}" placeholder="เช่น คู่มือ, ด่วน, 2569" />
           </div>
         </div>
 
         <div class="form-group">
-          <label for="vfSummary" id="vfSummaryLabel">${initialMode === 'note' ? 'เนื้อหาบันทึก / ระเบียบย่อ' : 'คำอธิบายย่อ / เลขที่หนังสือ / หมายเหตุ'}</label>
-          <textarea id="vfSummary" rows="${initialMode === 'note' ? 6 : 3}" placeholder="สรุปใจความสำคัญเพื่อให้ค้นหาเจอง่ายในภายหลัง...">${isEdit ? esc(editItem.summary) : ''}</textarea>
+          <label for="vfSummary" id="vfSummaryLabel">${initialMode === 'note' ? 'เนื้อหาบันทึกข้อความ' : 'คำอธิบายย่อ / เลขที่หนังสือ / หมายเหตุ'}</label>
+          <textarea id="vfSummary" rows="${initialMode === 'note' ? 6 : 3}" placeholder="ระบุรายละเอียดสำคัญเพื่อให้ค้นหาเจอง่ายในภายหลัง...">${isEdit ? esc(editItem.summary) : ''}</textarea>
         </div>
 
-        <div class="form-row" style="align-items:end;">
-          <div class="form-group">
-            <label for="vfTags">แท็กค้นหา (คั่นด้วยเครื่องหมายลูกน้ำ ,)</label>
-            <input type="text" id="vfTags" value="${isEdit && Array.isArray(editItem.tags) ? esc(editItem.tags.join(', ')) : ''}" placeholder="เช่น ITA, หนังสือสั่งการ, ด่วน" />
-          </div>
-
-          <div class="form-group">
-            <label class="check-chip" style="height:42px;justify-content:center;">
-              <input type="checkbox" id="vfPinned" ${isEdit && editItem.pinned ? 'checked' : ''} />
-              <span>ปักหมุดไว้บนหน้าแรกและด้านบนสุด</span>
-            </label>
-          </div>
-        </div>
+        <label class="check-chip" style="justify-content:center;">
+          <input type="checkbox" id="vfPinned" ${isEdit && editItem.pinned ? 'checked' : ''} />
+          <span>ปักหมุดเอกสารนี้ไว้ด้านบนสุด (และแสดงบนหน้าแรก)</span>
+        </label>
       </form>
     `;
 
     const footerHtml = `
       <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ยกเลิก</button>
-      <button type="button" id="btnVaultSave" class="btn btn-primary">
-        <i data-lucide="save"></i> ${isEdit ? 'บันทึกการแก้ไข' : 'บันทึกเข้าคลังเอกสาร'}
+      <button type="button" id="btnVfSave" class="btn btn-primary">
+        <i data-lucide="save"></i> ${isEdit ? 'บันทึกการแก้ไข' : 'บันทึกลงคลังเอกสาร'}
       </button>
     `;
 
     NEXUS.UI.openModal(
-      isEdit ? 'แก้ไขรายการในคลังเอกสาร' : 'เพิ่มเอกสาร / ลิงก์เข้าคลัง (Smart Vault)',
+      isEdit ? 'แก้ไขเอกสารในคลัง' : 'เพิ่มเอกสาร / ลิงก์ลงคลัง',
       bodyHtml,
       footerHtml,
       { large: true }
@@ -653,46 +730,64 @@ NEXUS.MOD_VAULT = {
     const linkZone = document.getElementById('vfLinkZone');
     const summaryLabel = document.getElementById('vfSummaryLabel');
     const summaryInput = document.getElementById('vfSummary');
+    const titleInput = document.getElementById('vfTitle');
+    const catInput = document.getElementById('vfCategory');
+    const maxMB = (NEXUS.CONFIG && NEXUS.CONFIG.MAX_UPLOAD_MB) ? NEXUS.CONFIG.MAX_UPLOAD_MB : 15;
 
-    // สลับโหมดไฟล์ / ลิงก์ / บันทึกย่อ
-    document.querySelectorAll('#vaultModeTabs [data-mode]').forEach(btn => {
+    document.querySelectorAll('#vaultModeTabs [data-vf-mode]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const mode = btn.getAttribute('data-mode');
+        const mode = btn.getAttribute('data-vf-mode');
         if (modeInput) modeInput.value = mode;
 
-        document.querySelectorAll('#vaultModeTabs [data-mode]').forEach(b => {
-          b.classList.toggle('active', b.getAttribute('data-mode') === mode);
+        document.querySelectorAll('#vaultModeTabs [data-vf-mode]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-vf-mode') === mode);
         });
 
         if (fileZone) fileZone.classList.toggle('hidden', mode !== 'file');
         if (linkZone) linkZone.classList.toggle('hidden', mode !== 'link');
         if (summaryLabel) {
           summaryLabel.textContent = mode === 'note'
-            ? 'เนื้อหาบันทึก / ระเบียบย่อ'
+            ? 'เนื้อหาบันทึกข้อความ'
             : 'คำอธิบายย่อ / เลขที่หนังสือ / หมายเหตุ';
         }
         if (summaryInput) summaryInput.rows = mode === 'note' ? 6 : 3;
       });
     });
 
-    // Dropzone & File Picker
+    // ปุ่มเพิ่มหมวดหมู่ใหม่ด่วนจากในฟอร์ม
+    const btnQuickCat = document.getElementById('btnVfQuickAddCat');
+    if (btnQuickCat && catInput) {
+      btnQuickCat.addEventListener('click', async () => {
+        const newCat = window.prompt('พิมพ์ชื่อหมวดหมู่เอกสารใหม่ที่ต้องการเพิ่ม:', catInput.value.trim());
+        const clean = String(newCat || '').trim();
+        if (!clean) return;
+        catInput.value = clean;
+
+        const datalist = document.getElementById('vfCatDatalist');
+        if (datalist && !Array.from(datalist.options).some(o => o.value === clean)) {
+          const opt = document.createElement('option');
+          opt.value = clean;
+          datalist.appendChild(opt);
+        }
+
+        await this._ensureCategorySaved(clean, false);
+        NEXUS.UI.toast(`เพิ่มหมวดหมู่ "${clean}" แล้ว`, 'success');
+      });
+    }
+
     const dropzone = document.getElementById('vfDropzone');
     const fileInput = document.getElementById('vfFileInput');
     const fileLabel = document.getElementById('vfFileLabel');
-    const titleInput = document.getElementById('vfTitle');
 
     const handlePickedFile = (file) => {
       if (!file) return;
       const sizeMB = file.size / (1024 * 1024);
-      if (sizeMB > NEXUS.CONFIG.MAX_UPLOAD_MB) {
-        NEXUS.UI.toast(`ไฟล์ขนาด ${sizeMB.toFixed(1)} MB เกินขีดจำกัด ${NEXUS.CONFIG.MAX_UPLOAD_MB} MB`, 'error');
+      if (sizeMB > maxMB) {
+        NEXUS.UI.toast(`ไฟล์ขนาด ${sizeMB.toFixed(1)} MB เกินขีดจำกัด ${maxMB} MB`, 'error');
         return;
       }
       this._selectedFile = file;
-      if (fileLabel) {
-        fileLabel.textContent = `เลือกไฟล์แล้ว: ${file.name} (${sizeMB.toFixed(2)} MB)`;
-      }
-      // เติมชื่อเรื่องอัตโนมัติจากชื่อไฟล์ (ตัดนามสกุลออก) หากยังว่างอยู่
+      if (fileLabel) fileLabel.textContent = `เลือกไฟล์แล้ว: ${file.name} (${sizeMB.toFixed(2)} MB)`;
       if (titleInput && !titleInput.value.trim()) {
         titleInput.value = file.name.replace(/\.[^/.]+$/, '');
       }
@@ -711,24 +806,21 @@ NEXUS.MOD_VAULT = {
       dropzone.addEventListener('drop', (e) => {
         e.preventDefault();
         dropzone.classList.remove('dragover');
-        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-          handlePickedFile(e.dataTransfer.files[0]);
-        }
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) handlePickedFile(e.dataTransfer.files[0]);
       });
     }
 
-    // ปุ่มดึงหัวข้อเว็บอัตโนมัติ (Smart Link Fetcher)
-    const btnFetch = document.getElementById('btnFetchLinkMeta');
+    const btnFetch = document.getElementById('btnVfFetchMeta');
     if (btnFetch) {
       btnFetch.addEventListener('click', async () => {
         const urlVal = (document.getElementById('vfUrl').value || '').trim();
         if (!/^https?:\/\//i.test(urlVal)) {
-          NEXUS.UI.toast('กรุณาวาง URL ที่ขึ้นต้นด้วย https:// หรือ http://', 'error');
+          NEXUS.UI.toast('กรุณาวาง URL ที่ขึ้นต้นด้วย http:// หรือ https://', 'error');
           return;
         }
         try {
           btnFetch.disabled = true;
-          NEXUS.UI.showLoading('กำลังดึงชื่อเรื่องจากเว็บไซต์ปลายทาง...');
+          NEXUS.UI.showLoading('กำลังดึงชื่อเรื่องจากลิงก์...');
           const res = await NEXUS.API.call('vault_fetch_meta', { url: urlVal });
           if (res.meta) {
             if (res.meta.title && titleInput) titleInput.value = res.meta.title;
@@ -736,9 +828,9 @@ NEXUS.MOD_VAULT = {
               summaryInput.value = res.meta.summary;
             }
           }
-          NEXUS.UI.toast(res.warning || 'ดึงชื่อเรื่องและคำอธิบายเรียบร้อย', res.warning ? 'info' : 'success');
+          NEXUS.UI.toast(res.warning || 'ดึงข้อมูลเว็บเรียบร้อย', res.warning ? 'info' : 'success');
         } catch (err) {
-          NEXUS.UI.toast(err.message || 'ไม่สามารถดึงข้อมูลจากลิงก์ได้', 'error');
+          NEXUS.UI.toast(err.message || 'ดึงชื่อเว็บไม่สำเร็จ', 'error');
         } finally {
           btnFetch.disabled = false;
           NEXUS.UI.hideLoading();
@@ -746,64 +838,54 @@ NEXUS.MOD_VAULT = {
       });
     }
 
-    // ปุ่มบันทึกข้อมูลส่งไปยัง Google Sheets + Drive
-    const btnSave = document.getElementById('btnVaultSave');
+    const btnSave = document.getElementById('btnVfSave');
     if (btnSave) {
-      btnSave.addEventListener('click', () => this._submitVaultForm(editItem));
+      btnSave.addEventListener('click', () => this._submitForm(editItem));
     }
   },
 
-  async _submitVaultForm(editItem) {
+  async _submitForm(editItem) {
     const isEdit = Boolean(editItem);
     const mode = (document.getElementById('vfMode').value || 'link').trim();
     const title = (document.getElementById('vfTitle').value || '').trim();
-    const category = (document.getElementById('vfCategory').value || 'เอกสารทั่วไป').trim();
-    const scope = (document.getElementById('vfScope').value || 'work_public_participation').trim();
+    const category = (document.getElementById('vfCategory').value || 'ทั่วไป').trim() || 'ทั่วไป';
     const summary = (document.getElementById('vfSummary').value || '').trim();
     const url = (document.getElementById('vfUrl').value || '').trim();
     const tagsRaw = (document.getElementById('vfTags').value || '').trim();
     const pinned = Boolean(document.getElementById('vfPinned').checked);
 
-    if (!title) {
-      NEXUS.UI.toast('กรุณาระบุชื่อเรื่องเอกสารหรือลิงก์', 'error');
-      return;
-    }
-    if (mode === 'link' && !url) {
-      NEXUS.UI.toast('กรุณาวาง URL ลิงก์ที่ต้องการจัดเก็บ', 'error');
-      return;
-    }
+    if (!title) return NEXUS.UI.toast('กรุณาระบุชื่อเอกสารหรือหัวข้อ', 'error');
+    if (mode === 'link' && !url) return NEXUS.UI.toast('กรุณาวางลิงก์ URL', 'error');
     if (mode === 'file' && !isEdit && !this._selectedFile) {
-      NEXUS.UI.toast('กรุณาเลือกไฟล์หรือลากวางไฟล์ที่ต้องการอัปโหลด', 'error');
-      return;
+      return NEXUS.UI.toast('กรุณาเลือกไฟล์หรือลากวางไฟล์ที่ต้องการอัปโหลด', 'error');
     }
 
-    const tags = tagsRaw.split(',').map(t => t.trim()).filter(Boolean);
     const payload = {
       title,
       category,
-      scope,
       summary,
-      tags,
+      scope: 'all', // คงค่าไว้เบื้องหลังเพื่อความเข้ากันได้กับหลังบ้านเดิม โดยไม่แสดงให้ผู้ใช้ตั้งค่า
+      tags: tagsRaw.split(',').map(t => t.trim()).filter(Boolean),
       pinned,
       type: mode === 'file' ? (isEdit ? editItem.type : 'file') : mode,
       url: mode === 'link' ? url : (isEdit ? editItem.url : '')
     };
-
     if (isEdit) payload.id = editItem.id;
 
     try {
       if (mode === 'file' && this._selectedFile) {
-        NEXUS.UI.showLoading('กำลังอัปโหลดไฟล์ขึ้น Google Drive และบันทึกข้อมูล...');
-        const fileObj = await NEXUS.API.fileToBase64(this._selectedFile);
+        NEXUS.UI.showLoading('กำลังอัปโหลดไฟล์เข้า Google Drive และบันทึก...');
+        const fileObj = await this._prepareFilePayload(this._selectedFile);
         payload.file = fileObj;
-        payload.type = fileObj.mimeType.startsWith('image/') ? 'image' : 'file';
+        payload.type = String(fileObj.mimeType || '').startsWith('image/') ? 'image' : 'file';
       } else {
-        NEXUS.UI.showLoading(isEdit ? 'กำลังบันทึกการแก้ไข...' : 'กำลังบันทึกข้อมูลลง Google Sheets...');
+        NEXUS.UI.showLoading(isEdit ? 'กำลังบันทึกการแก้ไข...' : 'กำลังบันทึกลงคลังเอกสาร...');
       }
 
       const action = isEdit ? 'vault_update' : 'vault_create';
       const res = await NEXUS.API.call(action, payload);
 
+      if (!Array.isArray(NEXUS.STATE.vaultItems)) NEXUS.STATE.vaultItems = [];
       if (res.item) {
         if (isEdit) {
           const idx = NEXUS.STATE.vaultItems.findIndex(x => x.id === res.item.id);
@@ -811,170 +893,135 @@ NEXUS.MOD_VAULT = {
         } else {
           NEXUS.STATE.vaultItems.unshift(res.item);
         }
-        this._sortVaultState();
+        this._sortItems();
       }
+
+      // หากพิมพ์หมวดหมู่ใหม่ ให้บันทึกลงรายการหมวดหมู่โดยอัตโนมัติ
+      this._ensureCategorySaved(category, true);
 
       this._selectedFile = null;
       NEXUS.UI.closeModal();
       this.render();
-      NEXUS.UI.toast(isEdit ? 'อัปเดตรายการในคลังเอกสารเรียบร้อย' : 'เพิ่มรายการเข้าคลังเอกสารเรียบร้อย', 'success');
+      NEXUS.UI.toast(isEdit ? 'อัปเดตเอกสารเรียบร้อยแล้ว' : 'บันทึกลงคลังเอกสารเรียบร้อยแล้ว', 'success');
     } catch (err) {
-      NEXUS.UI.toast(err.message || 'บันทึกข้อมูลไม่สำเร็จ', 'error');
+      NEXUS.UI.toast(err.message || 'บันทึกเอกสารไม่สำเร็จ', 'error');
     } finally {
       NEXUS.UI.hideLoading();
     }
   },
 
-  /* ==================== 5. Quick Pin & Delete Actions ==================== */
-
-  async _togglePin(item) {
-    if (NEXUS.AUTH.isImpersonating()) {
-      NEXUS.UI.toast('อยู่ในโหมดจำลองมุมมอง ไม่สามารถแก้ไขข้อมูลจริงได้', 'error');
-      return;
+  async _prepareFilePayload(file) {
+    if (NEXUS.API && typeof NEXUS.API.fileToBase64 === 'function') {
+      const res = await NEXUS.API.fileToBase64(file);
+      if (res && typeof res === 'object') return res;
+      return {
+        name: file.name,
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        base64: String(res || '')
+      };
     }
-    try {
-      NEXUS.UI.showLoading('กำลังอัปเดตสถานะปักหมุด...');
-      const res = await NEXUS.API.call('vault_update', {
-        id: item.id,
-        pinned: !item.pinned
-      });
-      if (res.item) {
-        const idx = NEXUS.STATE.vaultItems.findIndex(x => x.id === item.id);
-        if (idx >= 0) NEXUS.STATE.vaultItems[idx] = res.item;
-        this._sortVaultState();
-      }
-      this.render();
-      NEXUS.UI.toast(item.pinned ? 'ยกเลิกปักหมุดแล้ว' : 'ปักหมุดรายการนี้แล้ว', 'success');
-    } catch (err) {
-      NEXUS.UI.toast(err.message || 'อัปเดตสถานะปักหมุดไม่สำเร็จ', 'error');
-    } finally {
-      NEXUS.UI.hideLoading();
-    }
+    const b64 = await NEXUS.UI.readFileAsBase64(file);
+    return {
+      name: file.name,
+      fileName: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      base64: b64
+    };
   },
 
-  _confirmDelete(item) {
-    if (NEXUS.AUTH.isImpersonating()) {
-      NEXUS.UI.toast('อยู่ในโหมดจำลองมุมมอง ไม่สามารถลบข้อมูลจริงได้', 'error');
-      return;
-    }
-
-    const esc = NEXUS.UI.escapeHtml;
-    const bodyHtml = `
-      <p>ต้องการลบรายการ <strong>"${esc(item.title)}"</strong> ออกจากคลังเอกสารใช่หรือไม่?</p>
-      ${item.driveFileId
-        ? `<p class="text-sm text-muted">ไฟล์ที่แนบบน Google Drive จะถูกย้ายไปยังถังขยะโดยอัตโนมัติ</p>`
-        : ''}
-    `;
-    const footerHtml = `
-      <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ยกเลิก</button>
-      <button type="button" id="btnConfirmVaultDelete" class="btn btn-maroon">
-        <i data-lucide="trash-2"></i> ยืนยันการลบ
-      </button>
-    `;
-
-    NEXUS.UI.openModal('ยืนยันการลบรายการเอกสาร', bodyHtml, footerHtml);
-
-    const btnConfirm = document.getElementById('btnConfirmVaultDelete');
-    if (btnConfirm) {
-      btnConfirm.addEventListener('click', async () => {
-        try {
-          NEXUS.UI.showLoading('กำลังลบรายการและจัดการไฟล์...');
-          await NEXUS.API.call('vault_delete', { id: item.id });
-          NEXUS.STATE.vaultItems = NEXUS.STATE.vaultItems.filter(x => x.id !== item.id);
-          NEXUS.UI.closeModal();
-          NEXUS.UI.closePreview();
-          this.render();
-          NEXUS.UI.toast('ลบรายการเรียบร้อยแล้ว', 'success');
-        } catch (err) {
-          NEXUS.UI.toast(err.message || 'ลบรายการไม่สำเร็จ', 'error');
-        } finally {
-          NEXUS.UI.hideLoading();
-        }
-      });
-    }
-  },
-
-  /* ==================== 6. Admin Work Categories Manager ==================== */
+  /* ==================== 6. จัดการหมวดหมู่เอกสารเอง (Category Manager) ==================== */
 
   openCategoryManagerModal() {
-    const esc = NEXUS.UI.escapeHtml;
-    let workingList = [...this._getWorkCategories()];
+    if (NEXUS.AUTH.isImpersonating()) {
+      return NEXUS.UI.toast('กรุณาออกจากโหมดจำลองมุมมองก่อนจัดการหมวดหมู่', 'error');
+    }
 
-    const renderListHtml = () => workingList.map((cat, idx) => `
-      <div class="checklist-item">
-        <span style="font-weight:500;">${esc(cat)}</span>
-        <button type="button" class="btn-icon-sm" data-remove-cat="${idx}" title="ลบหมวดหมู่นี้" style="color:var(--danger);">
-          <i data-lucide="trash-2"></i>
-        </button>
-      </div>
-    `).join('');
+    const esc = NEXUS.UI.escapeHtml;
+    let workingList = [...this._getSavedCategories()];
+
+    const renderListHtml = () => {
+      if (workingList.length === 0) {
+        return `<p class="text-xs text-muted" style="text-align:center;padding:14px;">ยังไม่มีหมวดหมู่ที่กำหนดไว้</p>`;
+      }
+      return workingList.map((cat, idx) => `
+        <div class="checklist-item">
+          <span style="font-weight:500;">${esc(cat)}</span>
+          <button type="button" class="btn-icon-sm" data-rm-vcat="${idx}" title="ลบหมวดหมู่" style="color:var(--danger);">
+            <i data-lucide="trash-2"></i>
+          </button>
+        </div>
+      `).join('');
+    };
 
     const bodyHtml = `
-      <div class="form-group">
-        <label for="newCatInput">เพิ่มหมวดหมู่เอกสารกลางของหน่วยงาน</label>
+      <form id="vCatAddForm" class="form-group" autocomplete="off">
+        <label for="newVaultCatInput">เพิ่มหมวดหมู่เอกสารใหม่</label>
         <div class="input-group-inline">
-          <input type="text" id="newCatInput" placeholder="เช่น โครงการชุมชนยั่งยืน" />
-          <button type="button" id="btnAddNewCat" class="btn btn-primary btn-sm">
+          <input type="text" id="newVaultCatInput" placeholder="เช่น คำสั่งแต่งตั้ง, โครงการ 2569, คู่มือระบบ..." />
+          <button type="submit" id="btnAddVaultCat" class="btn btn-primary btn-sm">
             <i data-lucide="plus"></i> เพิ่ม
           </button>
         </div>
-      </div>
-      <div id="catManagerList" class="checklist-list">${renderListHtml()}</div>
+      </form>
+      <div id="vaultCatManagerList" class="checklist-list" style="max-height:320px;overflow-y:auto;">${renderListHtml()}</div>
+      <p class="text-xs text-muted" style="margin-top:10px;">
+        หมายเหตุ: การลบหมวดหมู่จะไม่ลบเอกสารเดิมที่บันทึกไว้ในคลัง
+      </p>
     `;
 
     const footerHtml = `
       <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>
-      <button type="button" id="btnSaveCategories" class="btn btn-primary">
-        <i data-lucide="save"></i> บันทึกลง Google Sheets
+      <button type="button" id="btnSaveVaultCats" class="btn btn-primary">
+        <i data-lucide="save"></i> บันทึกหมวดหมู่
       </button>
     `;
 
-    NEXUS.UI.openModal('จัดการหมวดหมู่คลังเอกสารกลาง', bodyHtml, footerHtml);
+    NEXUS.UI.openModal('จัดการหมวดหมู่เอกสาร (Smart Vault)', bodyHtml, footerHtml);
 
-    const refreshCatDom = () => {
-      const box = document.getElementById('catManagerList');
+    const refreshDom = () => {
+      const box = document.getElementById('vaultCatManagerList');
       if (!box) return;
       box.innerHTML = renderListHtml();
-      box.querySelectorAll('[data-remove-cat]').forEach(btn => {
+      box.querySelectorAll('[data-rm-vcat]').forEach(btn => {
         btn.addEventListener('click', () => {
-          const i = Number(btn.getAttribute('data-remove-cat'));
-          workingList.splice(i, 1);
-          refreshCatDom();
+          workingList.splice(Number(btn.getAttribute('data-rm-vcat')), 1);
+          refreshDom();
         });
       });
       if (window.lucide) window.lucide.createIcons({ nodes: [box] });
     };
 
-    refreshCatDom();
+    refreshDom();
 
-    const btnAdd = document.getElementById('btnAddNewCat');
-    const inputEl = document.getElementById('newCatInput');
-    if (btnAdd && inputEl) {
-      btnAdd.addEventListener('click', () => {
+    const addForm = document.getElementById('vCatAddForm');
+    const inputEl = document.getElementById('newVaultCatInput');
+    if (addForm && inputEl) {
+      addForm.addEventListener('submit', (e) => {
+        e.preventDefault();
         const val = inputEl.value.trim();
         if (!val) return;
-        if (!workingList.includes(val)) {
-          workingList.push(val);
-          inputEl.value = '';
-          refreshCatDom();
+        if (workingList.includes(val)) {
+          NEXUS.UI.toast('มีหมวดหมู่นี้อยู่แล้ว', 'warning');
+          return;
         }
+        workingList.push(val);
+        inputEl.value = '';
+        inputEl.focus();
+        refreshDom();
       });
     }
 
-    const btnSave = document.getElementById('btnSaveCategories');
+    const btnSave = document.getElementById('btnSaveVaultCats');
     if (btnSave) {
       btnSave.addEventListener('click', async () => {
+        const finalList = workingList.length > 0 ? workingList : [...this.DEFAULT_CATEGORIES];
         try {
           NEXUS.UI.showLoading('กำลังบันทึกหมวดหมู่เอกสาร...');
-          await NEXUS.API.call('personal_settings_save', {
-            key: 'work_categories',
-            value: workingList
-          });
-          if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
-          NEXUS.STATE.settings.workCategories = workingList;
+          await this._persistCategories(finalList);
           NEXUS.UI.closeModal();
           this.render();
-          NEXUS.UI.toast('อัปเดตหมวดหมู่คลังเอกสารเรียบร้อย', 'success');
+          NEXUS.UI.toast('บันทึกหมวดหมู่เอกสารเรียบร้อยแล้ว', 'success');
         } catch (err) {
           NEXUS.UI.toast(err.message || 'บันทึกหมวดหมู่ไม่สำเร็จ', 'error');
         } finally {
@@ -984,83 +1031,178 @@ NEXUS.MOD_VAULT = {
     }
   },
 
-  /* ==================== 7. Internal Data & URL Helpers ==================== */
+  async _ensureCategorySaved(categoryName, silent = true) {
+    const clean = String(categoryName || '').trim();
+    if (!clean) return;
+    const list = [...this._getSavedCategories()];
+    if (list.includes(clean)) return;
+    list.push(clean);
+    try {
+      await this._persistCategories(list);
+    } catch (err) {
+      if (!silent) NEXUS.UI.toast('เก็บหมวดหมู่ไว้ในเครื่องแล้ว (ซิงก์ Sheets ไม่สำเร็จ)', 'warning');
+    }
+  },
 
-  _getAccessibleItems() {
-    const all = Array.isArray(NEXUS.STATE.vaultItems) ? NEXUS.STATE.vaultItems : [];
-    const user = NEXUS.AUTH.getActiveUser();
-    const uid = user ? user.userId : '';
-    return all.filter(it => NEXUS.RBAC.canAccessScope(it.scope) || it.createdBy === uid);
+  async _persistCategories(list) {
+    if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
+    NEXUS.STATE.settings.vaultCategories = list;
+    NEXUS.STATE.settings.vault_categories = list;
+    try {
+      localStorage.setItem('nexus_vault_categories', JSON.stringify(list));
+    } catch (e) {}
+
+    if (NEXUS.AUTH && !NEXUS.AUTH.isImpersonating()) {
+      await NEXUS.API.call('personal_settings_save', {
+        key: 'vault_categories',
+        value: list
+      });
+    }
+  },
+
+  /* ==================== 7. Toggle Pin & Delete ==================== */
+
+  async _togglePin(item) {
+    try {
+      NEXUS.UI.showLoading('กำลังอัปเดตสถานะปักหมุด...');
+      const res = await NEXUS.API.call('vault_update', {
+        id: item.id,
+        pinned: !item.pinned
+      });
+      if (res.item) {
+        const idx = NEXUS.STATE.vaultItems.findIndex(x => x.id === item.id);
+        if (idx >= 0) NEXUS.STATE.vaultItems[idx] = res.item;
+        this._sortItems();
+      }
+      this.render();
+      NEXUS.UI.toast(item.pinned ? 'ยกเลิกปักหมุดแล้ว' : 'ปักหมุดเอกสารเรียบร้อย', 'success');
+    } catch (err) {
+      NEXUS.UI.toast(err.message || 'อัปเดตปักหมุดไม่สำเร็จ', 'error');
+    } finally {
+      NEXUS.UI.hideLoading();
+    }
+  },
+
+  _confirmDelete(item) {
+    const esc = NEXUS.UI.escapeHtml;
+    const bodyHtml = `
+      <p>ต้องการลบเอกสาร <strong>"${esc(item.title)}"</strong> ออกจากคลังใช่หรือไม่?</p>
+      ${item.driveFileId ? `<p class="text-sm text-muted">ไฟล์ที่อัปโหลดบน Google Drive จะถูกย้ายไปยังถังขยะโดยอัตโนมัติ</p>` : ''}
+    `;
+    const footerHtml = `
+      <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ยกเลิก</button>
+      <button type="button" id="btnConfirmVaultDel" class="btn btn-maroon">
+        <i data-lucide="trash-2"></i> ยืนยันการลบ
+      </button>
+    `;
+
+    NEXUS.UI.openModal('ยืนยันการลบเอกสาร', bodyHtml, footerHtml);
+
+    const btn = document.getElementById('btnConfirmVaultDel');
+    if (btn) {
+      btn.addEventListener('click', async () => {
+        try {
+          NEXUS.UI.showLoading('กำลังลบรายการ...');
+          await NEXUS.API.call('vault_delete', { id: item.id });
+          NEXUS.STATE.vaultItems = this._getItems().filter(x => x.id !== item.id);
+          NEXUS.UI.closeModal();
+          NEXUS.UI.closePreview();
+          this.render();
+          NEXUS.UI.toast('ลบเอกสารเรียบร้อยแล้ว', 'success');
+        } catch (err) {
+          NEXUS.UI.toast(err.message || 'ลบเอกสารไม่สำเร็จ', 'error');
+        } finally {
+          NEXUS.UI.hideLoading();
+        }
+      });
+    }
+  },
+
+  /* ==================== 8. Internal Helpers ==================== */
+
+  _getItems() {
+    return Array.isArray(NEXUS.STATE.vaultItems) ? NEXUS.STATE.vaultItems : [];
   },
 
   _getFilteredItems() {
     const q = this._searchQuery.toLowerCase();
-    return this._getAccessibleItems().filter(it => {
+    return this._getItems().filter(it => {
       if (this._filterType === 'pinned' && !it.pinned) return false;
       if (this._filterType !== 'all' && this._filterType !== 'pinned' && it.type !== this._filterType) return false;
-      if (this._filterScope !== 'all' && it.scope !== this._filterScope) return false;
-      if (this._filterCategory !== 'all' && it.category !== this._filterCategory) return false;
-
+      if (this._filterCategory !== 'all' && (it.category || 'ทั่วไป') !== this._filterCategory) return false;
       if (q) {
-        const hay = [it.title, it.category, it.summary, (it.tags || []).join(' '), it.url].join(' ').toLowerCase();
+        const hay = [
+          it.title,
+          it.category,
+          it.summary,
+          this._normalizeTags(it.tags).join(' '),
+          it.url
+        ].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   },
 
-  _getAvailableScopeOptions() {
-    const allowed = NEXUS.RBAC.getAllowedScopes();
-    if (allowed.includes('all')) return this.WORK_SCOPES;
-    const matched = this.WORK_SCOPES.filter(s => allowed.includes(s.key));
-    return matched.length > 0 ? matched : [this.WORK_SCOPES[0]];
-  },
+  _getSavedCategories() {
+    const st = NEXUS.STATE && NEXUS.STATE.settings ? NEXUS.STATE.settings : {};
+    const candidates = [st.vaultCategories, st.vault_categories];
+    for (const raw of candidates) {
+      if (Array.isArray(raw) && raw.length > 0) return raw;
+      if (typeof raw === 'string' && raw.trim()) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch (e) {}
+      }
+    }
 
-  _getWorkCategories() {
-    const saved = NEXUS.STATE.settings && Array.isArray(NEXUS.STATE.settings.workCategories)
-      ? NEXUS.STATE.settings.workCategories
-      : [];
-    return saved.length > 0 ? saved : this.DEFAULT_CATEGORIES;
+    try {
+      const cached = localStorage.getItem('nexus_vault_categories');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {}
+
+    return [...this.DEFAULT_CATEGORIES];
   },
 
   _getAllCategories(items) {
-    const set = new Set(this._getWorkCategories());
-    items.forEach(it => {
-      if (it.category) set.add(it.category);
+    const set = new Set(this._getSavedCategories());
+    (items || []).forEach(it => {
+      if (it && it.category) set.add(String(it.category).trim());
     });
-    return Array.from(set);
+    return Array.from(set).filter(Boolean);
+  },
+
+  _normalizeTags(tags) {
+    if (Array.isArray(tags)) return tags.map(t => String(t || '').trim()).filter(Boolean);
+    if (typeof tags === 'string') return tags.split(',').map(t => t.trim()).filter(Boolean);
+    return [];
   },
 
   _findById(id) {
-    return (NEXUS.STATE.vaultItems || []).find(x => x.id === id) || null;
+    return this._getItems().find(x => x.id === id) || null;
   },
 
-  _sortVaultState() {
+  _sortItems() {
+    if (!Array.isArray(NEXUS.STATE.vaultItems)) return;
     NEXUS.STATE.vaultItems.sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
       return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
     });
   },
 
-  /**
-   * แปลงลิงก์ Google Workspace และ YouTube ให้พร้อมฝังใน Live Embed iframe
-   */
   _convertEmbedUrl(rawUrl) {
     const url = String(rawUrl || '').trim();
     if (!url) return '';
-
-    // Google Drive file link -> /preview
     const driveMatch = url.match(/drive\.google\.com\/file\/d\/([^/]+)/i);
     if (driveMatch) return `https://drive.google.com/file/d/${driveMatch[1]}/preview`;
-
-    // Google Docs / Sheets / Slides -> /preview
     const gdocMatch = url.match(/(docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/[^/]+)/i);
     if (gdocMatch) return `https://${gdocMatch[1]}/preview`;
-
-    // YouTube watch / youtu.be -> /embed/
     const ytWatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{6,})/i);
     if (ytWatch) return `https://www.youtube.com/embed/${ytWatch[1]}`;
-
     return url;
   },
 
