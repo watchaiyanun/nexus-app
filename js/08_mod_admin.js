@@ -1,6 +1,7 @@
 /**
  * js/08_mod_admin.js
- * โมดูลศูนย์ควบคุมสิทธิ์แอดมิน (RBAC Admin Console 3 ชั้น, Live Impersonation & Audit Log)
+ * โมดูลศูนย์ควบคุมสิทธิ์แอดมิน (Page & App Access Control + Live Impersonation + Audit Log)
+ * เปลี่ยนรูปแบบสิทธิ์เป็นการเลือกเปิด-ปิดรายแอป / รายหน้า และรายเครื่องมือย่อยอย่างชัดเจน
  * เชื่อมต่อ API หลังบ้าน: admin_users_list, admin_user_create, admin_user_update,
  * admin_user_delete, admin_user_reset_password, admin_logs_list
  */
@@ -10,7 +11,6 @@ NEXUS.MOD_ADMIN = {
   _activeSubTab: 'users',    // 'users' | 'logs'
   _usersLoaded: false,
   _logsLoaded: false,
-  _presets: {},
   _selectedUserId: '',
   _draftUser: null,
   _isDirty: false,
@@ -21,116 +21,90 @@ NEXUS.MOD_ADMIN = {
   _logCategory: 'all',
   _logLimit: 100,
 
-  // โครงสร้างสวิตช์สิทธิ์ 3 ชั้นสำหรับสร้าง Permission Matrix
-  PERM_SCHEMA: [
-    {
-      key: 'vault',
-      label: 'คลังเอกสารและลิงก์ (Smart Vault)',
-      icon: 'folder-kanban',
-      desc: 'อัปโหลดไฟล์ PDF/รูป, เก็บลิงก์เว็บ และพรีวิวในแอป',
-      actions: [
-        { key: 'view', label: 'ดูและพรีวิว' },
-        { key: 'create', label: 'เพิ่ม / อัปโหลด' },
-        { key: 'edit', label: 'แก้ไข / ปักหมุด' },
-        { key: 'delete', label: 'ลบถาวร' }
-      ],
-      hasScopes: true
-    },
-    {
-      key: 'portfolio',
-      label: 'แฟ้มประวัติผลงาน (Career Dossier)',
-      icon: 'award',
-      desc: 'บันทึกภารกิจ รูปภาพหลายรูป ลิงก์ ไฟล์แนบ และพิมพ์ A4',
-      actions: [
-        { key: 'view', label: 'ดูรายละเอียด' },
-        { key: 'create', label: 'บันทึกผลงานใหม่' },
-        { key: 'edit', label: 'แก้ไขผลงาน' },
-        { key: 'delete', label: 'ลบรายการ' },
-        { key: 'print_a4', label: 'สั่งพิมพ์ A4' }
-      ]
-    },
-    {
-      key: 'tools',
-      label: 'เครื่องมือช่วยงานด่วน (Quick Tools)',
-      icon: 'wrench',
-      desc: 'ชุดเครื่องมือสารบรรณ QR Code และ Checklist ประจำวัน',
-      actions: [
-        { key: 'thai_num', label: 'แปลงเลขไทย / สารบรรณ' },
-        { key: 'smart_paste', label: 'Smart Paste ยศ-ชื่อ' },
-        { key: 'qr_gen', label: 'สร้าง QR Code' },
-        { key: 'checklist', label: 'Quick Checklist' }
-      ]
-    },
-    {
-      key: 'personal_pin',
-      label: 'คลังลับส่วนตัว (PIN Vault)',
-      icon: 'lock-keyhole',
-      desc: 'พื้นที่แยกเฉพาะเจ้าของบัญชี ล็อกด้วยรหัส PIN 4–6 หลัก',
-      actions: [
-        { key: 'view', label: 'ปลดล็อกและดู' },
-        { key: 'create', label: 'เพิ่มเอกสารลับ' },
-        { key: 'edit', label: 'แก้ไข / เปลี่ยน PIN' },
-        { key: 'delete', label: 'ลบเอกสารลับ' }
-      ]
-    },
-    {
-      key: 'admin_console',
-      label: 'ศูนย์ควบคุมสิทธิ์ (Admin Console)',
-      icon: 'shield-check',
-      desc: 'สร้าง/แก้ไขบัญชีผู้ใช้ ปรับสิทธิ์ 3 ชั้น และดู Audit Log',
-      actions: [
-        { key: 'manage_users', label: 'จัดการผู้ใช้และสิทธิ์' },
-        { key: 'view_logs', label: 'ดูประวัติ Audit Log' }
-      ]
-    }
+  // รายชื่อหน้าหลักทั้ง 8 หน้า (ใช้สำรองหากยังไม่ได้อ่านจาก NEXUS.RBAC)
+  DEFAULT_APP_PAGES: [
+    { key: 'vault', label: 'คลังเอกสาร (Smart Vault)', icon: 'folder-kanban', desc: 'อัปโหลดไฟล์ เก็บลิงก์ จัดหมวดหมู่เอกสารเอง และพรีวิวในแอป' },
+    { key: 'multidrive', label: 'Multi-Drive Hub', icon: 'hard-drive', desc: 'เปิดดูและค้นหา Google Drive หลายอีเมลในหน้าเดียว' },
+    { key: 'portal', label: 'ศูนย์รวมระบบ (Web Portal)', icon: 'globe', desc: 'รวมเว็บไซต์และระบบที่พัฒนาเอง เปิดซ้อนในแอปและสร้าง QR Code' },
+    { key: 'notes', label: 'สมุดโน้ต (Smart Notes)', icon: 'notebook-pen', desc: 'จดบันทึกรายละเอียดงาน ปักหมุด ค้นหา และซิงก์ Google Sheets' },
+    { key: 'portfolio', label: 'แฟ้มประวัติผลงาน (Career Dossier)', icon: 'award', desc: 'บันทึกภารกิจ รูปภาพ ลิงก์ ไฟล์แนบ และสั่งพิมพ์รายงาน A4' },
+    { key: 'tools', label: 'เครื่องมือด่วน (Quick Tools)', icon: 'wrench', desc: 'ศูนย์เครื่องมือแยกเฉพาะด้าน (เลือกเปิด-ปิดย่อยรายเครื่องมือด้านล่างได้)' },
+    { key: 'personal_pin', label: 'คลังลับส่วนตัว (PIN Vault)', icon: 'lock-keyhole', desc: 'พื้นที่เก็บเอกสารส่วนตัวเฉพาะเจ้าของบัญชี ล็อกด้วยรหัส PIN 4–6 หลัก' },
+    { key: 'admin_console', label: 'ศูนย์แอดมิน (Admin Console)', icon: 'shield-check', desc: 'สร้าง/แก้ไขบัญชีผู้ใช้ เปิด-ปิดการเข้าถึงแต่ละหน้า และดู Audit Log' }
   ],
 
-  SCOPE_OPTIONS: [
-    { key: 'all', label: 'ทุกขอบเขตข้อมูล (All)' },
-    { key: 'work_public_participation', label: 'งานกลุ่มงานการมีส่วนร่วมฯ' },
-    { key: 'work_ita', label: 'งานประเมิน ITA / คู่มือ' },
-    { key: 'work_orders', label: 'หนังสือสั่งการและระเบียบ' }
+  DEFAULT_TOOL_PAGES: [
+    { key: 'qr_bridge', label: 'QR ↔ Web Bridge', icon: 'scan-line' },
+    { key: 'checklist', label: 'Quick Checklist', icon: 'check-square' },
+    { key: 'pdf_studio', label: 'Quick PDF Studio', icon: 'file-stack' },
+    { key: 'batch_image', label: 'ย่อรูป + ประทับวันที่', icon: 'images' },
+    { key: 'drive_links', label: 'แปลงลิงก์ Google Drive', icon: 'link-2' },
+    { key: 'line_builder', label: 'สร้างข้อความกลุ่ม LINE', icon: 'message-square-text' },
+    { key: 'batch_renamer', label: 'เปลี่ยนชื่อไฟล์ + แพ็ก ZIP', icon: 'folder-archive' },
+    { key: 'mini_utils', label: 'วันที่ • คลิปบอร์ด • แก้แป้นพิมพ์', icon: 'calendar-clock' }
   ],
 
-  FALLBACK_PRESETS: {
+  // แม่แบบสิทธิ์แบบเปิด-ปิดรายหน้า
+  PAGE_PRESETS: {
     admin: {
-      label: 'ผู้ดูแลระบบ (Full Access)',
+      label: 'ผู้ดูแลระบบ (เปิดทุกหน้า)',
       permissions: {
-        vault: { enabled: true, actions: ['view', 'create', 'edit', 'delete'], scopes: ['all'] },
-        portfolio: { enabled: true, actions: ['view', 'create', 'edit', 'delete', 'print_a4'] },
-        tools: { enabled: true, actions: ['thai_num', 'smart_paste', 'qr_gen', 'checklist'] },
-        personal_pin: { enabled: true, actions: ['view', 'create', 'edit', 'delete'] },
-        admin_console: { enabled: true, actions: ['manage_users', 'view_logs'] }
+        vault: { enabled: true },
+        multidrive: { enabled: true },
+        portal: { enabled: true },
+        notes: { enabled: true },
+        portfolio: { enabled: true },
+        tools: {
+          enabled: true,
+          pages: ['qr_bridge', 'checklist', 'pdf_studio', 'batch_image', 'drive_links', 'line_builder', 'batch_renamer', 'mini_utils']
+        },
+        personal_pin: { enabled: true },
+        admin_console: { enabled: true }
       }
     },
     staff: {
-      label: 'เจ้าหน้าที่ฝ่ายปฏิบัติการ',
+      label: 'เจ้าหน้าที่ปฏิบัติการ',
       permissions: {
-        vault: { enabled: true, actions: ['view', 'create', 'edit'], scopes: ['work_public_participation', 'work_ita', 'work_orders'] },
-        portfolio: { enabled: true, actions: ['view', 'create', 'edit', 'print_a4'] },
-        tools: { enabled: true, actions: ['thai_num', 'smart_paste', 'qr_gen', 'checklist'] },
-        personal_pin: { enabled: false, actions: [] },
-        admin_console: { enabled: false, actions: [] }
+        vault: { enabled: true },
+        multidrive: { enabled: true },
+        portal: { enabled: true },
+        notes: { enabled: true },
+        portfolio: { enabled: true },
+        tools: {
+          enabled: true,
+          pages: ['qr_bridge', 'checklist', 'pdf_studio', 'batch_image', 'drive_links', 'line_builder', 'batch_renamer', 'mini_utils']
+        },
+        personal_pin: { enabled: false },
+        admin_console: { enabled: false }
       }
     },
     executive: {
-      label: 'ผู้บังคับบัญชา (Read-Only + พิมพ์ A4)',
+      label: 'ผู้บังคับบัญชา (ดูงานหลัก)',
       permissions: {
-        vault: { enabled: true, actions: ['view'], scopes: ['all'] },
-        portfolio: { enabled: true, actions: ['view', 'print_a4'] },
-        tools: { enabled: false, actions: [] },
-        personal_pin: { enabled: false, actions: [] },
-        admin_console: { enabled: false, actions: [] }
+        vault: { enabled: true },
+        multidrive: { enabled: false },
+        portal: { enabled: true },
+        notes: { enabled: true },
+        portfolio: { enabled: true },
+        tools: { enabled: false, pages: [] },
+        personal_pin: { enabled: false },
+        admin_console: { enabled: false }
       }
     },
     temp_assistant: {
-      label: 'ผู้ช่วยชั่วคราว (จำกัดขอบเขต)',
+      label: 'ผู้ช่วยชั่วคราว (เฉพาะงานด่วน)',
       permissions: {
-        vault: { enabled: true, actions: ['view'], scopes: ['work_public_participation'] },
-        portfolio: { enabled: true, actions: ['view', 'create'] },
-        tools: { enabled: true, actions: ['thai_num', 'qr_gen'] },
-        personal_pin: { enabled: false, actions: [] },
-        admin_console: { enabled: false, actions: [] }
+        vault: { enabled: true },
+        multidrive: { enabled: false },
+        portal: { enabled: true },
+        notes: { enabled: false },
+        portfolio: { enabled: false },
+        tools: {
+          enabled: true,
+          pages: ['qr_bridge', 'checklist', 'drive_links', 'line_builder', 'mini_utils']
+        },
+        personal_pin: { enabled: false },
+        admin_console: { enabled: false }
       }
     }
   },
@@ -142,12 +116,6 @@ NEXUS.MOD_ADMIN = {
     const el = container || document.getElementById('mainContent');
     if (!el) return;
 
-    const canViewLogs = NEXUS.RBAC.can('admin_console', 'view_logs');
-    if (this._activeSubTab === 'logs' && !canViewLogs) {
-      this._activeSubTab = 'users';
-    }
-
-    // โหลดข้อมูลครั้งแรกอัตโนมัติเมื่อเปิดหน้าแอดมิน
     if (this._activeSubTab === 'users' && !this._usersLoaded) {
       el.innerHTML = `<div class="empty-state"><div class="spinner" style="margin:0 auto 12px;"></div><p>กำลังโหลดรายชื่อผู้ใช้และสิทธิ์จาก Google Sheets...</p></div>`;
       this.loadUsers(true);
@@ -172,13 +140,11 @@ NEXUS.MOD_ADMIN = {
         <div class="section-actions">
           <div class="tabs-bar" id="adminSubTabs">
             <button type="button" class="tab-btn ${this._activeSubTab === 'users' ? 'active' : ''}" data-admin-tab="users">
-              <i data-lucide="users"></i> จัดการผู้ใช้และสิทธิ์
+              <i data-lucide="users"></i> จัดการผู้ใช้และหน้าที่เข้าถึงได้
             </button>
-            ${canViewLogs ? `
-              <button type="button" class="tab-btn ${this._activeSubTab === 'logs' ? 'active' : ''}" data-admin-tab="logs">
-                <i data-lucide="scroll-text"></i> Audit Log
-              </button>
-            ` : ''}
+            <button type="button" class="tab-btn ${this._activeSubTab === 'logs' ? 'active' : ''}" data-admin-tab="logs">
+              <i data-lucide="scroll-text"></i> Audit Log
+            </button>
           </div>
 
           <button type="button" id="btnAdminRefresh" class="btn btn-outline btn-sm" title="โหลดข้อมูลล่าสุด">
@@ -196,7 +162,7 @@ NEXUS.MOD_ADMIN = {
       ${NEXUS.AUTH.isImpersonating() ? `
         <div class="card" style="margin-bottom:14px;border-left:4px solid var(--maroon-700);background:var(--maroon-50);">
           <p class="text-sm" style="color:var(--maroon-700);font-weight:500;">
-            กำลังอยู่ในโหมดจำลองมุมมอง — สามารถดูโครงสร้างสิทธิ์ได้ แต่ต้องกลับสู่มุมมองแอดมินจริงก่อนจึงจะบันทึกแก้ไขหรือลบบัญชีได้
+            กำลังอยู่ในโหมดจำลองมุมมอง — ต้องกลับสู่มุมมองแอดมินจริงก่อนจึงจะบันทึกแก้ไขหรือลบบัญชีได้
           </p>
         </div>
       ` : ''}
@@ -222,10 +188,8 @@ NEXUS.MOD_ADMIN = {
       if (!silent) NEXUS.UI.showLoading('กำลังโหลดรายชื่อผู้ใช้...');
       const res = await NEXUS.API.call('admin_users_list');
       NEXUS.STATE.usersList = res.users || [];
-      this._presets = res.presets || this.FALLBACK_PRESETS;
       this._usersLoaded = true;
 
-      // เลือกผู้ใช้เดิมหรือคนแรกโดยอัตโนมัติ
       const found = NEXUS.STATE.usersList.find(u => u.userId === this._selectedUserId);
       if (found) {
         this._selectUser(found, false);
@@ -278,7 +242,7 @@ NEXUS.MOD_ADMIN = {
     if (rerender) this.render();
   },
 
-  /* ==================== 2. Users & 3-Layer Permission Matrix Tab ==================== */
+  /* ==================== 2. Users & Page Access Control Tab ==================== */
 
   _renderUsersTabHtml() {
     const esc = NEXUS.UI.escapeHtml;
@@ -294,6 +258,7 @@ NEXUS.MOD_ADMIN = {
 
     const realUser = NEXUS.AUTH.getRealUser();
     const realId = realUser ? realUser.userId : '';
+    const totalPages = this._getAppPages().length;
 
     return `
       <div class="admin-layout">
@@ -310,7 +275,7 @@ NEXUS.MOD_ADMIN = {
             />
           </div>
 
-          <div id="adminUserListWrap" style="display:flex;flex-direction:column;gap:8px;max-height:640px;overflow-y:auto;">
+          <div id="adminUserListWrap" style="display:flex;flex-direction:column;gap:8px;max-height:680px;overflow-y:auto;">
             ${filteredUsers.length === 0 ? `
               <div class="empty-state" style="padding:24px 12px;">
                 <p class="text-sm text-muted">ไม่พบบัญชีผู้ใช้ที่ตรงกับคำค้นหา</p>
@@ -319,7 +284,7 @@ NEXUS.MOD_ADMIN = {
               const status = this._getUserStatusBadge(u);
               const isSelected = u.userId === this._selectedUserId;
               const isSelf = u.userId === realId;
-              const enabledApps = this._countEnabledApps(u.permissions);
+              const enabledPages = this._countEnabledPages(u);
               return `
                 <div class="user-item-card ${isSelected ? 'selected' : ''}" data-select-user="${esc(u.userId)}">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -335,7 +300,7 @@ NEXUS.MOD_ADMIN = {
 
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;">
                     <span class="badge badge-navy">${esc(NEXUS.RBAC.getRoleLabel(u.rolePreset))}</span>
-                    <span class="text-xs text-muted">${enabledApps}/5 แอป</span>
+                    <span class="text-xs text-muted">เปิด ${enabledPages}/${totalPages} หน้า</span>
                   </div>
                 </div>
               `;
@@ -343,12 +308,12 @@ NEXUS.MOD_ADMIN = {
           </div>
         </aside>
 
-        <!-- คอลัมน์ขวา: แผงแก้ไขข้อมูลและ Permission Matrix 3 ชั้น -->
+        <!-- คอลัมน์ขวา: แผงแก้ไขข้อมูลและสวิตช์เปิด-ปิดรายหน้า -->
         <section id="adminEditorPanel">
           ${this._draftUser ? this._renderUserEditorHtml(this._draftUser, realId) : `
             <div class="empty-state">
               <i data-lucide="user-cog"></i>
-              <p>เลือกผู้ใช้ทางซ้ายมือเพื่อปรับแต่งแอปและฟังก์ชันการใช้งาน</p>
+              <p>เลือกผู้ใช้ทางซ้ายมือเพื่อกำหนดหน้าและแอปที่อนุญาตให้เข้าใช้งาน</p>
             </div>
           `}
         </section>
@@ -359,8 +324,10 @@ NEXUS.MOD_ADMIN = {
   _renderUserEditorHtml(u, realId) {
     const esc = NEXUS.UI.escapeHtml;
     const isSelf = u.userId === realId;
-    const presets = Object.keys(this._presets).length > 0 ? this._presets : this.FALLBACK_PRESETS;
+    const presets = this.PAGE_PRESETS;
     const status = this._getUserStatusBadge(u);
+    const totalPages = this._getAppPages().length;
+    const enabledCount = this._countEnabledPages(u);
 
     return `
       <div class="card" style="display:flex;flex-direction:column;gap:18px;">
@@ -370,6 +337,7 @@ NEXUS.MOD_ADMIN = {
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <h3 style="font-size:1.15rem;">${esc(u.displayName || u.username)}</h3>
               <span class="badge ${status.cls}">${status.label}</span>
+              <span class="badge badge-navy">เปิดใช้งาน ${enabledCount}/${totalPages} หน้า</span>
               ${isSelf ? `<span class="badge badge-gold">บัญชีที่กำลังล็อกอิน</span>` : ''}
             </div>
             <div class="text-xs text-muted" style="margin-top:4px;">
@@ -378,7 +346,7 @@ NEXUS.MOD_ADMIN = {
           </div>
 
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="btnPreviewAsUser" class="btn btn-gold btn-sm" title="จำลองหน้าจอและสิทธิ์ตามผู้ใช้คนนี้ทันที">
+            <button type="button" id="btnPreviewAsUser" class="btn btn-gold btn-sm" title="จำลองหน้าจอและเมนูตามผู้ใช้คนนี้ทันที">
               <i data-lucide="eye"></i> จำลองมุมมอง
             </button>
             <button type="button" id="btnResetUserPass" class="btn btn-outline btn-sm">
@@ -406,7 +374,7 @@ NEXUS.MOD_ADMIN = {
 
         <div class="form-row" style="align-items:end;">
           <div class="form-group">
-            <label for="edExpiresAt">วันหมดอายุสิทธิ์ (เว้นว่าง = ไม่จำกัดเวลา)</label>
+            <label for="edExpiresAt">วันหมดอายุการใช้งาน (เว้นว่าง = ไม่จำกัดเวลา)</label>
             <div class="input-group-inline">
               <input type="date" id="edExpiresAt" value="${esc(this._toInputDate(u.expiresAt))}" />
               ${u.expiresAt ? `<button type="button" id="btnClearExpiry" class="btn btn-outline btn-sm">ล้างวันหมดอายุ</button>` : ''}
@@ -427,10 +395,10 @@ NEXUS.MOD_ADMIN = {
           </div>
         </div>
 
-        <!-- ส่วนที่ 2: แม่แบบสิทธิ์ด่วน (Role Presets) -->
+        <!-- ส่วนที่ 2: แม่แบบเลือกหน้าด่วน (Quick Presets) -->
         <div>
           <label class="text-sm" style="display:block;font-weight:600;color:var(--text-secondary);margin-bottom:8px;">
-            แม่แบบสิทธิ์ด่วน (กดเพื่อกำหนดค่าตั้งต้น แล้วปรับแต่งสวิตช์ย่อยด้านล่างต่อได้)
+            ชุดหน้าใช้งานด่วน (กดเพื่อตั้งค่าเริ่มต้น แล้วสลับเปิด-ปิดแต่ละหน้าด้านล่างเองได้)
           </label>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">
             ${Object.keys(presets).map(pKey => `
@@ -440,21 +408,21 @@ NEXUS.MOD_ADMIN = {
                 data-apply-preset="${esc(pKey)}"
                 ${isSelf && pKey !== 'admin' ? 'disabled title="ไม่สามารถลดสิทธิ์บัญชีแอดมินของตัวเองได้"' : ''}
               >
-                ${esc(presets[pKey].label || NEXUS.RBAC.getRoleLabel(pKey))}
+                ${esc(presets[pKey].label)}
               </button>
             `).join('')}
           </div>
         </div>
 
-        <!-- ส่วนที่ 3: แถบสลับมุมมอง Permission Matrix / JSON -->
+        <!-- ส่วนที่ 3: สวิตช์เลือกเปิด-ปิดแต่ละแอปและแต่ละหน้า -->
         <div>
           <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <div class="tabs-bar" id="adminEditorTabs">
               <button type="button" class="tab-btn ${this._editorTab === 'matrix' ? 'active' : ''}" data-ed-tab="matrix">
-                <i data-lucide="sliders-horizontal"></i> ตารางสวิตช์สิทธิ์ 3 ชั้น
+                <i data-lucide="layout-grid"></i> เลือกแอปและหน้าที่ใช้งานได้
               </button>
               <button type="button" class="tab-btn ${this._editorTab === 'json' ? 'active' : ''}" data-ed-tab="json">
-                <i data-lucide="code-2"></i> Permission JSON
+                <i data-lucide="code-2"></i> JSON
               </button>
             </div>
 
@@ -463,12 +431,15 @@ NEXUS.MOD_ADMIN = {
                 <i data-lucide="copy"></i> คัดลอก JSON
               </button>
             ` : `
-              <span class="text-xs text-muted">ชั้นที่ 1: ตัวแอป • ชั้นที่ 2: ฟังก์ชันย่อย • ชั้นที่ 3: ขอบเขตข้อมูล</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button type="button" id="btnPermEnableAll" class="btn btn-outline btn-sm">เปิดทุกหน้า</button>
+                <button type="button" id="btnPermDisableAll" class="btn btn-outline btn-sm">ปิดทั้งหมด</button>
+              </div>
             `}
           </div>
 
           <div id="adminMatrixOrJsonWrap">
-            ${this._editorTab === 'matrix' ? this._renderMatrixHtml(u, isSelf) : this._renderJsonPreviewHtml(u)}
+            ${this._editorTab === 'matrix' ? this._renderPageAccessHtml(u, isSelf) : this._renderJsonPreviewHtml(u)}
           </div>
         </div>
 
@@ -494,84 +465,68 @@ NEXUS.MOD_ADMIN = {
     `;
   },
 
-  _renderMatrixHtml(u, isSelf) {
+  _renderPageAccessHtml(u, isSelf) {
     const esc = NEXUS.UI.escapeHtml;
     const perms = u.permissions || {};
+    const appPages = this._getAppPages();
+    const toolPages = this._getToolPages();
 
     return `
       <div class="perm-matrix">
-        ${this.PERM_SCHEMA.map(app => {
-          const p = perms[app.key] || { enabled: false, actions: [], scopes: [] };
+        ${appPages.map(app => {
+          const p = perms[app.key] || { enabled: false };
           const enabled = Boolean(p.enabled);
           const lockSelfAdmin = isSelf && app.key === 'admin_console';
-          const actions = Array.isArray(p.actions) ? p.actions : [];
-          const scopes = Array.isArray(p.scopes) ? p.scopes : [];
-          const isAllScopes = scopes.includes('all');
+          const isTools = app.key === 'tools';
+          const selectedTools = isTools && Array.isArray(p.pages) ? p.pages : [];
 
           return `
-            <div class="perm-app-card" style="${enabled ? 'border-color:var(--border-strong);background:var(--bg-surface);' : 'opacity:0.82;'}">
+            <div class="perm-app-card" style="${enabled ? 'border-color:var(--border-strong);background:var(--bg-surface);' : 'opacity:0.78;'}">
               <div class="perm-app-head">
                 <div style="display:flex;align-items:center;gap:11px;min-width:0;">
-                  <div class="vault-type-icon" style="width:36px;height:36px;background:${enabled ? 'var(--navy-100)' : 'var(--bg-hover)'};color:${enabled ? 'var(--navy-800)' : 'var(--text-muted)'};">
-                    <i data-lucide="${app.icon}"></i>
+                  <div class="vault-type-icon" style="width:38px;height:38px;background:${enabled ? 'var(--navy-100)' : 'var(--bg-hover)'};color:${enabled ? 'var(--navy-800)' : 'var(--text-muted)'};">
+                    <i data-lucide="${esc(app.icon)}"></i>
                   </div>
                   <div style="min-width:0;">
-                    <div style="font-weight:600;font-size:0.93rem;">${esc(app.label)}</div>
-                    <div class="text-xs text-muted">${esc(app.desc)}</div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span style="font-weight:600;font-size:0.94rem;">${esc(app.label)}</span>
+                      <span class="badge ${enabled ? 'badge-success' : 'badge-muted'}">${enabled ? 'เข้าใช้งานได้' : 'ซ่อนหน้านี้'}</span>
+                    </div>
+                    <div class="text-xs text-muted" style="margin-top:2px;">${esc(app.desc)}</div>
                   </div>
                 </div>
 
-                <label class="switch" title="${lockSelfAdmin ? 'ไม่สามารถปิดสิทธิ์ Admin Console ของตัวเองได้' : 'เปิด/ปิดโมดูลนี้'}">
+                <label class="switch" title="${lockSelfAdmin ? 'ไม่สามารถปิดหน้าศูนย์แอดมินของบัญชีตัวเองได้' : 'เปิด/ปิดหน้านี้'}">
                   <input type="checkbox" data-app-toggle="${esc(app.key)}" ${enabled ? 'checked' : ''} ${lockSelfAdmin ? 'disabled' : ''} />
                   <span class="switch-slider"></span>
                 </label>
               </div>
 
-              ${enabled ? `
-                <!-- ชั้นที่ 2: ฟังก์ชันย่อย -->
-                <div class="perm-actions-grid">
-                  ${app.actions.map(act => {
-                    const checked = actions.includes(act.key);
-                    const lockAct = lockSelfAdmin && act.key === 'manage_users';
-                    return `
-                      <label class="check-chip">
-                        <input
-                          type="checkbox"
-                          data-act-app="${esc(app.key)}"
-                          data-act-key="${esc(act.key)}"
-                          ${checked ? 'checked' : ''}
-                          ${lockAct ? 'disabled' : ''}
-                        />
-                        <span>${esc(act.label)}</span>
-                      </label>
-                    `;
-                  }).join('')}
-                </div>
-
-                <!-- ชั้นที่ 3: ขอบเขตข้อมูล (เฉพาะคลังเอกสาร) -->
-                ${app.hasScopes ? `
-                  <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border-color);">
-                    <div class="text-xs text-muted" style="font-weight:600;margin-bottom:7px;">
-                      ขอบเขตข้อมูลคลังเอกสารที่อนุญาตให้มองเห็น (Data Scopes):
-                    </div>
-                    <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                      ${this.SCOPE_OPTIONS.map(sc => {
-                        const checked = scopes.includes(sc.key);
-                        const dimmed = isAllScopes && sc.key !== 'all';
-                        return `
-                          <label class="check-chip" style="${dimmed ? 'opacity:0.5;' : ''}">
-                            <input
-                              type="checkbox"
-                              data-scope-key="${esc(sc.key)}"
-                              ${checked ? 'checked' : ''}
-                            />
-                            <span>${esc(sc.label)}</span>
-                          </label>
-                        `;
-                      }).join('')}
+              ${isTools && enabled ? `
+                <div style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--border-color);">
+                  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                    <span class="text-xs text-muted" style="font-weight:600;">
+                      เลือกเครื่องมือย่อยที่อนุญาตให้ใช้งาน (${selectedTools.length}/${toolPages.length} เครื่องมือ):
+                    </span>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" id="btnToolPagesAll" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:0.75rem;">เลือกทั้งหมด</button>
+                      <button type="button" id="btnToolPagesNone" class="btn btn-ghost btn-sm" style="padding:2px 8px;font-size:0.75rem;color:var(--danger);">ล้างทั้งหมด</button>
                     </div>
                   </div>
-                ` : ''}
+
+                  <div class="perm-actions-grid" style="margin-top:0;padding-top:0;border-top:none;">
+                    ${toolPages.map(t => {
+                      const checked = selectedTools.includes(t.key);
+                      return `
+                        <label class="check-chip">
+                          <input type="checkbox" data-tool-page="${esc(t.key)}" ${checked ? 'checked' : ''} />
+                          <i data-lucide="${esc(t.icon)}" style="width:14px;height:14px;"></i>
+                          <span>${esc(t.label)}</span>
+                        </label>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
               ` : ''}
             </div>
           `;
@@ -618,6 +573,8 @@ NEXUS.MOD_ADMIN = {
               <option value="all"${this._logCategory === 'all' ? ' selected' : ''}>ทุกกิจกรรม</option>
               <option value="LOGIN"${this._logCategory === 'LOGIN' ? ' selected' : ''}>การเข้าสู่ระบบ</option>
               <option value="VAULT"${this._logCategory === 'VAULT' ? ' selected' : ''}>คลังเอกสาร (Vault)</option>
+              <option value="PORTAL"${this._logCategory === 'PORTAL' ? ' selected' : ''}>ศูนย์รวมระบบ (Portal)</option>
+              <option value="NOTES"${this._logCategory === 'NOTES' ? ' selected' : ''}>สมุดโน้ต (Notes)</option>
               <option value="PORTFOLIO"${this._logCategory === 'PORTFOLIO' ? ' selected' : ''}>แฟ้มประวัติ</option>
               <option value="ADMIN"${this._logCategory === 'ADMIN' ? ' selected' : ''}>งานแอดมินและสิทธิ์</option>
               <option value="PIN"${this._logCategory === 'PIN' ? ' selected' : ''}>คลังลับ PIN / โปรไฟล์</option>
@@ -706,7 +663,6 @@ NEXUS.MOD_ADMIN = {
   },
 
   _bindUsersTabEvents(container) {
-    // ค้นหารายชื่อฝั่งซ้าย
     const searchInput = container.querySelector('#adminUserSearchInput');
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
@@ -735,6 +691,8 @@ NEXUS.MOD_ADMIN = {
     const esc = NEXUS.UI.escapeHtml;
     const q = this._userSearch.toLowerCase();
     const realId = NEXUS.AUTH.getRealUser() ? NEXUS.AUTH.getRealUser().userId : '';
+    const totalPages = this._getAppPages().length;
+
     const filtered = (NEXUS.STATE.usersList || []).filter(u => {
       if (!q) return true;
       return [u.displayName, u.username, u.position, NEXUS.RBAC.getRoleLabel(u.rolePreset)].join(' ').toLowerCase().includes(q);
@@ -749,7 +707,7 @@ NEXUS.MOD_ADMIN = {
       const status = this._getUserStatusBadge(u);
       const isSelected = u.userId === this._selectedUserId;
       const isSelf = u.userId === realId;
-      const enabledApps = this._countEnabledApps(u.permissions);
+      const enabledPages = this._countEnabledPages(u);
       return `
         <div class="user-item-card ${isSelected ? 'selected' : ''}" data-select-user="${esc(u.userId)}">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -759,7 +717,7 @@ NEXUS.MOD_ADMIN = {
           <div class="text-xs text-muted">@${esc(u.username)} ${isSelf ? '• (บัญชีของคุณ)' : ''}</div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;">
             <span class="badge badge-navy">${esc(NEXUS.RBAC.getRoleLabel(u.rolePreset))}</span>
-            <span class="text-xs text-muted">${enabledApps}/5 แอป</span>
+            <span class="text-xs text-muted">เปิด ${enabledPages}/${totalPages} หน้า</span>
           </div>
         </div>
       `;
@@ -771,28 +729,26 @@ NEXUS.MOD_ADMIN = {
     if (!this._draftUser) return;
 
     const u = this._draftUser;
+    const realId = NEXUS.AUTH.getRealUser() ? NEXUS.AUTH.getRealUser().userId : '';
+    const isSelf = u.userId === realId;
+    const allToolKeys = this._getToolPages().map(t => t.key);
 
-    // ปุ่มจำลองมุมมองผู้ใช้ (Preview as User)
     const btnPreview = container.querySelector('#btnPreviewAsUser');
     if (btnPreview) {
-      btnPreview.addEventListener('click', () => {
-        NEXUS.AUTH.startImpersonate(this._draftUser);
-      });
+      btnPreview.addEventListener('click', () => NEXUS.AUTH.startImpersonate(this._draftUser));
     }
 
-    // ปุ่มรีเซ็ตรหัสผ่านและลบบัญชี
     const btnResetPass = container.querySelector('#btnResetUserPass');
     if (btnResetPass) btnResetPass.addEventListener('click', () => this.openResetPasswordModal(u));
 
     const btnDel = container.querySelector('#btnDeleteUser');
     if (btnDel) btnDel.addEventListener('click', () => this._confirmDeleteUser(u));
 
-    // ฟิลด์ข้อมูลพื้นฐาน
     const edName = container.querySelector('#edDisplayName');
     if (edName) {
       edName.addEventListener('input', () => {
         u.displayName = edName.value;
-        this._markDirty();
+        this._markDirty(false);
       });
     }
 
@@ -800,7 +756,7 @@ NEXUS.MOD_ADMIN = {
     if (edPos) {
       edPos.addEventListener('input', () => {
         u.position = edPos.value;
-        this._markDirty();
+        this._markDirty(false);
       });
     }
 
@@ -828,19 +784,19 @@ NEXUS.MOD_ADMIN = {
       });
     }
 
-    // แม่แบบสิทธิ์ด่วน (Role Presets)
+    // แม่แบบเลือกหน้าด่วน
     container.querySelectorAll('[data-apply-preset]').forEach(btn => {
       btn.addEventListener('click', () => {
         const pKey = btn.getAttribute('data-apply-preset');
-        const presets = Object.keys(this._presets).length > 0 ? this._presets : this.FALLBACK_PRESETS;
-        if (!presets[pKey]) return;
+        const preset = this.PAGE_PRESETS[pKey];
+        if (!preset) return;
         u.rolePreset = pKey;
-        u.permissions = JSON.parse(JSON.stringify(presets[pKey].permissions));
+        u.permissions = JSON.parse(JSON.stringify(preset.permissions));
         this._markDirty(true);
       });
     });
 
-    // สลับแท็บ Matrix / Permission JSON
+    // สลับแท็บรายการหน้า / JSON
     container.querySelectorAll('#adminEditorTabs [data-ed-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
         this._editorTab = btn.getAttribute('data-ed-tab') || 'matrix';
@@ -852,68 +808,87 @@ NEXUS.MOD_ADMIN = {
     if (btnCopyJson) {
       btnCopyJson.addEventListener('click', () => {
         const codeBox = document.getElementById('adminJsonCodeBox');
-        if (codeBox) NEXUS.UI.copyText(codeBox.textContent, 'คัดลอกโครงสร้าง Permission JSON แล้ว');
+        if (codeBox) NEXUS.UI.copyText(codeBox.textContent, 'คัดลอกโครงสร้าง JSON เรียบร้อย');
       });
     }
 
-    // สวิตช์ชั้นที่ 1: เปิด/ปิดตัวแอป
+    // ปุ่มลัดเปิดทุกหน้า / ปิดทั้งหมด
+    const btnEnableAll = container.querySelector('#btnPermEnableAll');
+    if (btnEnableAll) {
+      btnEnableAll.addEventListener('click', () => {
+        this._getAppPages().forEach(app => {
+          u.permissions[app.key] = app.key === 'tools'
+            ? { enabled: true, pages: [...allToolKeys] }
+            : { enabled: true };
+        });
+        this._markDirty(true);
+      });
+    }
+
+    const btnDisableAll = container.querySelector('#btnPermDisableAll');
+    if (btnDisableAll) {
+      btnDisableAll.addEventListener('click', () => {
+        this._getAppPages().forEach(app => {
+          if (isSelf && app.key === 'admin_console') {
+            u.permissions[app.key] = { enabled: true };
+          } else {
+            u.permissions[app.key] = app.key === 'tools'
+              ? { enabled: false, pages: [] }
+              : { enabled: false };
+          }
+        });
+        this._markDirty(true);
+      });
+    }
+
+    // สวิตช์เปิด-ปิดแต่ละหน้าหลัก
     container.querySelectorAll('[data-app-toggle]').forEach(sw => {
       sw.addEventListener('change', () => {
         const appKey = sw.getAttribute('data-app-toggle');
-        if (!u.permissions[appKey]) u.permissions[appKey] = { enabled: false, actions: [] };
-        u.permissions[appKey].enabled = sw.checked;
-
-        // หากเปิดแอปใหม่แล้วยังไม่มี action ใดเลย ให้เปิดสิทธิ์ขั้นต้น 'view' (หรือ action แรก) ให้อัตโนมัติ
-        if (sw.checked && (!Array.isArray(u.permissions[appKey].actions) || u.permissions[appKey].actions.length === 0)) {
-          const schema = this.PERM_SCHEMA.find(s => s.key === appKey);
-          if (schema && schema.actions.length > 0) {
-            u.permissions[appKey].actions = [schema.actions[0].key];
-          }
-          if (appKey === 'vault' && (!Array.isArray(u.permissions.vault.scopes) || u.permissions.vault.scopes.length === 0)) {
-            u.permissions.vault.scopes = ['work_public_participation'];
-          }
-        }
-        this._markDirty(true);
-      });
-    });
-
-    // สวิตช์ชั้นที่ 2: ฟังก์ชันย่อยภายในแอป
-    container.querySelectorAll('[data-act-app]').forEach(chk => {
-      chk.addEventListener('change', () => {
-        const appKey = chk.getAttribute('data-act-app');
-        const actKey = chk.getAttribute('data-act-key');
-        if (!u.permissions[appKey]) u.permissions[appKey] = { enabled: true, actions: [] };
-        const set = new Set(Array.isArray(u.permissions[appKey].actions) ? u.permissions[appKey].actions : []);
-        if (chk.checked) set.add(actKey);
-        else set.delete(actKey);
-        u.permissions[appKey].actions = Array.from(set);
-        this._markDirty(false);
-      });
-    });
-
-    // สวิตช์ชั้นที่ 3: ขอบเขตข้อมูลคลังเอกสาร (Data Scopes)
-    container.querySelectorAll('[data-scope-key]').forEach(chk => {
-      chk.addEventListener('change', () => {
-        const scKey = chk.getAttribute('data-scope-key');
-        if (!u.permissions.vault) u.permissions.vault = { enabled: true, actions: ['view'], scopes: [] };
-        let scopes = Array.isArray(u.permissions.vault.scopes) ? [...u.permissions.vault.scopes] : [];
-
-        if (scKey === 'all') {
-          scopes = chk.checked ? ['all'] : ['work_public_participation'];
+        if (appKey === 'tools') {
+          const prevPages = (u.permissions.tools && Array.isArray(u.permissions.tools.pages))
+            ? u.permissions.tools.pages
+            : [];
+          u.permissions.tools = {
+            enabled: sw.checked,
+            pages: sw.checked ? (prevPages.length > 0 ? prevPages : [...allToolKeys]) : []
+          };
         } else {
-          scopes = scopes.filter(s => s !== 'all');
-          if (chk.checked) {
-            if (!scopes.includes(scKey)) scopes.push(scKey);
-          } else {
-            scopes = scopes.filter(s => s !== scKey);
-          }
+          u.permissions[appKey] = { enabled: sw.checked };
         }
-        u.permissions.vault.scopes = scopes;
         this._markDirty(true);
       });
     });
 
-    // ปุ่มคืนค่าเดิมและปุ่มบันทึกลง Google Sheets
+    // สวิตช์เปิด-ปิดเครื่องมือย่อยภายในหน้า Quick Tools
+    container.querySelectorAll('[data-tool-page]').forEach(chk => {
+      chk.addEventListener('change', () => {
+        const toolKey = chk.getAttribute('data-tool-page');
+        if (!u.permissions.tools) u.permissions.tools = { enabled: true, pages: [] };
+        const set = new Set(Array.isArray(u.permissions.tools.pages) ? u.permissions.tools.pages : []);
+        if (chk.checked) set.add(toolKey);
+        else set.delete(toolKey);
+        u.permissions.tools.pages = Array.from(set);
+        this._markDirty(true);
+      });
+    });
+
+    const btnToolAll = container.querySelector('#btnToolPagesAll');
+    if (btnToolAll) {
+      btnToolAll.addEventListener('click', () => {
+        u.permissions.tools = { enabled: true, pages: [...allToolKeys] };
+        this._markDirty(true);
+      });
+    }
+
+    const btnToolNone = container.querySelector('#btnToolPagesNone');
+    if (btnToolNone) {
+      btnToolNone.addEventListener('click', () => {
+        u.permissions.tools = { enabled: true, pages: [] };
+        this._markDirty(true);
+      });
+    }
+
     const btnRevert = container.querySelector('#btnRevertUserDraft');
     if (btnRevert) {
       btnRevert.addEventListener('click', () => {
@@ -1003,7 +978,7 @@ NEXUS.MOD_ADMIN = {
     }
 
     try {
-      NEXUS.UI.showLoading('กำลังบันทึกสิทธิ์ผู้ใช้ลง Google Sheets...');
+      NEXUS.UI.showLoading('กำลังบันทึกสิทธิ์การเข้าถึงหน้าลง Google Sheets...');
       const res = await NEXUS.API.call('admin_user_update', {
         userId: u.userId,
         displayName: String(u.displayName).trim(),
@@ -1019,7 +994,6 @@ NEXUS.MOD_ADMIN = {
         if (idx >= 0) NEXUS.STATE.usersList[idx] = res.user;
         this._selectUser(res.user, false);
 
-        // หากแก้ไขข้อมูลของบัญชีตัวเอง ให้อัปเดตแถบโปรไฟล์และเมนูทันที
         const real = NEXUS.AUTH.getRealUser();
         if (real && real.userId === res.user.userId) {
           NEXUS.STATE.currentUser = res.user;
@@ -1028,7 +1002,7 @@ NEXUS.MOD_ADMIN = {
         }
       }
 
-      this._logsLoaded = false; // บังคับโหลด Audit Log ใหม่เมื่อสลับไปดู
+      this._logsLoaded = false;
       this.render();
       NEXUS.UI.toast('บันทึกสิทธิ์ผู้ใช้งานเรียบร้อยแล้ว', 'success');
     } catch (err) {
@@ -1043,7 +1017,7 @@ NEXUS.MOD_ADMIN = {
       return NEXUS.UI.toast('กรุณาออกจากโหมดจำลองมุมมองก่อนเพิ่มผู้ใช้ใหม่', 'error');
     }
     const esc = NEXUS.UI.escapeHtml;
-    const presets = Object.keys(this._presets).length > 0 ? this._presets : this.FALLBACK_PRESETS;
+    const presets = this.PAGE_PRESETS;
 
     const bodyHtml = `
       <form id="createUserForm" class="auth-form">
@@ -1070,20 +1044,20 @@ NEXUS.MOD_ADMIN = {
 
         <div class="form-row">
           <div class="form-group">
-            <label for="cuPreset">แม่แบบสิทธิ์ตั้งต้น</label>
+            <label for="cuPreset">ชุดหน้าที่อนุญาตตั้งต้น</label>
             <select id="cuPreset">
               ${Object.keys(presets).map(k => `
-                <option value="${esc(k)}"${k === 'staff' ? ' selected' : ''}>${esc(presets[k].label || NEXUS.RBAC.getRoleLabel(k))}</option>
+                <option value="${esc(k)}"${k === 'staff' ? ' selected' : ''}>${esc(presets[k].label)}</option>
               `).join('')}
             </select>
           </div>
 
           <div class="form-group">
-            <label for="cuExpiresAt">วันหมดอายุสิทธิ์ (ไม่บังคับ)</label>
+            <label for="cuExpiresAt">วันหมดอายุการใช้งาน (ไม่บังคับ)</label>
             <input type="date" id="cuExpiresAt" />
           </div>
         </div>
-        <p class="form-hint">หลังจากสร้างบัญชีแล้ว สามารถเลือกผู้ใช้เพื่อเปิด-ปิดสวิตช์รายแอปและรายฟังก์ชันเพิ่มเติมได้ทันที</p>
+        <p class="form-hint">หลังจากสร้างบัญชีแล้ว สามารถกดสลับเปิด-ปิดแต่ละแอปและเครื่องมือย่อยเพิ่มเติมได้ทันที</p>
       </form>
     `;
 
@@ -1110,6 +1084,10 @@ NEXUS.MOD_ADMIN = {
         if (password.length < 4) return NEXUS.UI.toast('รหัสผ่านต้องมีอย่างน้อย 4 ตัวอักษร', 'error');
         if (!displayName) return NEXUS.UI.toast('กรุณาระบุชื่อ-สกุล', 'error');
 
+        const presetPerms = this.PAGE_PRESETS[rolePreset]
+          ? JSON.parse(JSON.stringify(this.PAGE_PRESETS[rolePreset].permissions))
+          : JSON.parse(JSON.stringify(this.PAGE_PRESETS.staff.permissions));
+
         try {
           NEXUS.UI.showLoading('กำลังสร้างบัญชีผู้ใช้ใหม่...');
           const res = await NEXUS.API.call('admin_user_create', {
@@ -1119,12 +1097,30 @@ NEXUS.MOD_ADMIN = {
             position,
             rolePreset,
             expiresAt,
-            active: true
+            active: true,
+            permissions: presetPerms
           });
-          if (res.user) {
-            NEXUS.STATE.usersList.push(res.user);
-            this._selectUser(res.user, false);
+
+          let createdUser = res.user;
+          if (createdUser) {
+            // บันทึกโครงสร้างสิทธิ์รายหน้าชุดใหม่ทับลงชีตทันที เผื่อหลังบ้านยังใช้ Preset เก่าตอน Create
+            try {
+              const upd = await NEXUS.API.call('admin_user_update', {
+                userId: createdUser.userId,
+                displayName,
+                position,
+                rolePreset,
+                active: true,
+                expiresAt,
+                permissions: presetPerms
+              });
+              if (upd.user) createdUser = upd.user;
+            } catch (e) {}
+
+            NEXUS.STATE.usersList.push(createdUser);
+            this._selectUser(createdUser, false);
           }
+
           this._logsLoaded = false;
           NEXUS.UI.closeModal();
           this.render();
@@ -1229,6 +1225,60 @@ NEXUS.MOD_ADMIN = {
 
   /* ==================== 6. Helpers & CSV Export ==================== */
 
+  _getAppPages() {
+    if (NEXUS.RBAC && Array.isArray(NEXUS.RBAC.APP_CATALOG)) {
+      const list = NEXUS.RBAC.APP_CATALOG.filter(a => !a.alwaysVisible && a.key !== 'home');
+      if (list.length > 0) return list;
+    }
+    return this.DEFAULT_APP_PAGES;
+  },
+
+  _getToolPages() {
+    if (NEXUS.RBAC && Array.isArray(NEXUS.RBAC.TOOL_CATALOG) && NEXUS.RBAC.TOOL_CATALOG.length > 0) {
+      return NEXUS.RBAC.TOOL_CATALOG;
+    }
+    return this.DEFAULT_TOOL_PAGES;
+  },
+
+  _cloneUserWithNormalizedPerms(u) {
+    const copy = JSON.parse(JSON.stringify(u));
+    const rawPerms = copy.permissions || {};
+    const isAdmin = copy.rolePreset === 'admin';
+    const allToolKeys = this._getToolPages().map(t => t.key);
+    const cleanPerms = {};
+
+    this._getAppPages().forEach(app => {
+      const existing = rawPerms[app.key];
+      const enabled = existing === undefined ? isAdmin : Boolean(existing && existing.enabled);
+
+      if (app.key === 'tools') {
+        let pages = [];
+        if (enabled) {
+          if (existing && Array.isArray(existing.pages)) {
+            pages = existing.pages.filter(k => allToolKeys.includes(k));
+          } else {
+            pages = [...allToolKeys];
+          }
+        }
+        cleanPerms.tools = { enabled, pages };
+      } else {
+        cleanPerms[app.key] = { enabled };
+      }
+    });
+
+    copy.permissions = cleanPerms;
+    return copy;
+  },
+
+  _countEnabledPages(u) {
+    const perms = (u && u.permissions) ? u.permissions : {};
+    const isAdmin = u && u.rolePreset === 'admin';
+    return this._getAppPages().filter(app => {
+      if (perms[app.key] === undefined) return isAdmin;
+      return Boolean(perms[app.key] && perms[app.key].enabled);
+    }).length;
+  },
+
   _getFilteredLogs() {
     const q = this._logSearch.toLowerCase();
     return (this._logs || []).filter(lg => {
@@ -1277,19 +1327,6 @@ NEXUS.MOD_ADMIN = {
     NEXUS.UI.toast('ส่งออกไฟล์ CSV ประวัติการใช้งานแล้ว', 'success');
   },
 
-  _cloneUserWithNormalizedPerms(u) {
-    const copy = JSON.parse(JSON.stringify(u));
-    copy.permissions = copy.permissions || {};
-    this.PERM_SCHEMA.forEach(app => {
-      if (!copy.permissions[app.key]) {
-        copy.permissions[app.key] = app.hasScopes
-          ? { enabled: false, actions: [], scopes: [] }
-          : { enabled: false, actions: [] };
-      }
-    });
-    return copy;
-  },
-
   _getUserStatusBadge(u) {
     if (u.active === false || String(u.active).toLowerCase() === 'false') {
       return { label: 'ถูกระงับ', cls: 'badge-danger' };
@@ -1303,17 +1340,13 @@ NEXUS.MOD_ADMIN = {
     return { label: 'ปกติ', cls: 'badge-success' };
   },
 
-  _countEnabledApps(perms) {
-    if (!perms) return 0;
-    return this.PERM_SCHEMA.filter(a => perms[a.key] && perms[a.key].enabled).length;
-  },
-
   _getActionBadgeClass(action) {
     const a = String(action || '').toUpperCase();
     if (a.includes('DELETE')) return 'badge-danger';
     if (a.includes('ADMIN')) return 'badge-maroon';
     if (a.includes('LOGIN')) return 'badge-success';
     if (a.includes('PORTFOLIO')) return 'badge-gold';
+    if (a.includes('PORTAL') || a.includes('NOTES')) return 'badge-info';
     return 'badge-navy';
   },
 
