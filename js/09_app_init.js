@@ -1,10 +1,10 @@
 /**
- * js/09_app_init.js
+ * js/09_app_init.js (v6.2 — Anti-Flicker Boot Guard + Smart SWR Diff)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * เวอร์ชัน Mobile Super-App + Google Calendar 2-Way Sync:
+ * - ทำงานร่วมกับ Pre-Paint Script ใน index.html ป้องกันหน้า Login / Topbar / ธีมขาวกระพริบ
  * - ลงทะเบียนโมดูลปฏิทิน (calendar) เข้า RBAC, Sidebar, Router, Spotlight และ Local Cache อัตโนมัติ
  * - แถบเมนูล่างมือถือ 5 ช่องพร้อมปุ่มบวก (+) ลอยตรงกลาง (Quick Action Sheet)
- * - Local Cache (Stale-While-Revalidate): แสดงข้อมูลทันทีแล้วซิงก์ Google Sheets / Calendar เบื้องหลัง
+ * - Smart Local Cache (SWR Diff): ข้ามการวาดหน้าซ้ำหากข้อมูลสดตรงกับแคชเดิม
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -415,18 +415,32 @@ NEXUS.APP = {
     this._bindModalAndDrawerDismiss();
     this._checkBootDiagnostics();
 
-    if (NEXUS.AUTH && typeof NEXUS.AUTH.init === 'function') {
-      NEXUS.AUTH.init();
-      const hasSession = await NEXUS.AUTH.checkSession();
-      if (hasSession) {
-        await this.onLoginSuccess();
+    try {
+      if (NEXUS.AUTH && typeof NEXUS.AUTH.init === 'function') {
+        NEXUS.AUTH.init();
+        const hasSession = await NEXUS.AUTH.checkSession();
+        if (hasSession) {
+          await this.onLoginSuccess();
+        }
       }
+    } finally {
+      // คลายล็อก Pre-Paint หลังตรวจเซสชันเสร็จ (หากเซสชันผ่าน #loginOverlay ถูกซ่อนแล้ว หากหมดอายุจะแสดงขึ้นมานิ่งๆ)
+      this._releaseBootAuthGuard();
     }
 
     if (window.lucide) window.lucide.createIcons();
   },
 
+  _releaseBootAuthGuard() {
+    if (window.__NEXUS_BOOT_GUARD__) {
+      clearTimeout(window.__NEXUS_BOOT_GUARD__);
+      window.__NEXUS_BOOT_GUARD__ = null;
+    }
+    document.documentElement.classList.remove('nexus-boot-auth');
+  },
+
   async onLoginSuccess() {
+    this._releaseBootAuthGuard();
     this._patchRbacForCalendar();
     NEXUS.RBAC.renderUserIdentity();
     NEXUS.RBAC.renderNavigation();
@@ -434,16 +448,34 @@ NEXUS.APP = {
     // 1. กู้ข้อมูลจาก Local Cache ทันที (< 10ms)
     this.hydrateFromLocalCache();
 
-    // 2. เปิดหน้าจอทันทีโดยไม่ต้องรอค้าง
+    // 2. เก็บ Snapshot ก่อนซิงก์เบื้องหลัง เพื่อเทียบว่ามีข้อมูลเปลี่ยนจริงหรือไม่
+    const beforeSnap = this._computeDataSnapshot();
+
+    // 3. เปิดหน้าจอทันทีโดยไม่ต้องรอค้าง
     const startTab = this._getTabFromHash();
     const targetTab = NEXUS.RBAC.canAccessApp(startTab) ? startTab : 'home';
     this.navigate(targetTab, { forceRender: true });
 
-    // 3. ซิงก์ข้อมูลสดจาก Google Sheets และ Google Calendar เบื้องหลัง (SWR)
+    // 4. ซิงก์ข้อมูลสดจาก Google Sheets และ Google Calendar เบื้องหลัง (SWR)
     await this.preloadData(true);
 
-    // 4. รีเฟรชหน้าปัจจุบันอย่างนุ่มนวลหากผู้ใช้ไม่ได้กำลังพิมพ์หรือเปิดหน้าต่างค้างอยู่
+    // 5. อัปเดตหน้าจอเฉพาะเมื่อข้อมูลเปลี่ยนแปลงจริง (ป้องกันการเขียนทับ DOM ซ้ำโดยไม่จำเป็น)
+    const afterSnap = this._computeDataSnapshot();
+    const nonCalChanged = beforeSnap.core !== afterSnap.core;
+    const calChanged = beforeSnap.cal !== afterSnap.cal;
     const currentTab = NEXUS.STATE.activeTab || 'home';
+
+    if (!nonCalChanged && !calChanged) {
+      this._updateSyncIndicatorOnly();
+      return;
+    }
+
+    if (currentTab === 'home' && !nonCalChanged && calChanged && NEXUS.MOD_HOME && typeof NEXUS.MOD_HOME._updateTodayCalendarDom === 'function') {
+      NEXUS.MOD_HOME._updateTodayCalendarDom();
+      this._updateSyncIndicatorOnly();
+      return;
+    }
+
     if (['home', 'vault', 'portfolio', 'portal', 'notes', 'calendar'].includes(currentTab)) {
       if (!this._isUserBusyEditing()) {
         this.renderActiveModule();
@@ -451,6 +483,27 @@ NEXUS.APP = {
         this._updateSyncIndicatorOnly();
       }
     }
+  },
+
+  _computeDataSnapshot() {
+    const safeStr = (val) => {
+      try {
+        return JSON.stringify(val);
+      } catch (e) {
+        return String(Date.now());
+      }
+    };
+
+    return {
+      core: safeStr({
+        v: NEXUS.STATE.vaultItems || [],
+        pf: NEXUS.STATE.portfolioItems || [],
+        pt: NEXUS.STATE.portalItems || [],
+        n: NEXUS.STATE.notesItems || [],
+        s: NEXUS.STATE.settings || {}
+      }),
+      cal: safeStr(NEXUS.STATE.calendarToday || null)
+    };
   },
 
   /* ==================== 2. ผูกโมดูลปฏิทินเข้า RBAC อัตโนมัติ (ไม่แตะ 02_auth_rbac.js) ==================== */
@@ -461,7 +514,6 @@ NEXUS.APP = {
 
     const calMeta = this.CALENDAR_APP_META;
 
-    // 2.1 แทรกในรายการ APPS หากโครงสร้างเดิมเก็บไว้เป็น Array หรือ Object
     if (Array.isArray(NEXUS.RBAC.APPS) && !NEXUS.RBAC.APPS.some(a => a.key === 'calendar')) {
       const homeIdx = NEXUS.RBAC.APPS.findIndex(a => a.key === 'home');
       if (homeIdx >= 0) NEXUS.RBAC.APPS.splice(homeIdx + 1, 0, calMeta);
@@ -470,7 +522,6 @@ NEXUS.APP = {
       NEXUS.RBAC.APPS.calendar = calMeta;
     }
 
-    // 2.2 ครอบฟังก์ชันตรวจสิทธิ์ canAccessApp('calendar')
     if (typeof NEXUS.RBAC.canAccessApp === 'function') {
       const origCanAccess = NEXUS.RBAC.canAccessApp.bind(NEXUS.RBAC);
       NEXUS.RBAC.canAccessApp = (appKey) => {
@@ -481,14 +532,12 @@ NEXUS.APP = {
           if (perms.calendar && typeof perms.calendar.enabled === 'boolean') {
             return perms.calendar.enabled;
           }
-          // บัญชีแอดมินเข้าใช้ปฏิทินได้ทันทีโดยไม่ต้องไปบันทึกสิทธิ์ใหม่ก่อน
           return String(u.rolePreset || '').trim().toLowerCase() === 'admin';
         }
         return origCanAccess(appKey);
       };
     }
 
-    // 2.3 ครอบ getAppMeta('calendar')
     if (typeof NEXUS.RBAC.getAppMeta === 'function') {
       const origGetMeta = NEXUS.RBAC.getAppMeta.bind(NEXUS.RBAC);
       NEXUS.RBAC.getAppMeta = (appKey) => {
@@ -497,7 +546,6 @@ NEXUS.APP = {
       };
     }
 
-    // 2.4 ครอบ getVisibleApps() ให้รวมปฏิทินไว้หลังหน้าแรกเสมอ
     if (typeof NEXUS.RBAC.getVisibleApps === 'function') {
       const origGetVisible = NEXUS.RBAC.getVisibleApps.bind(NEXUS.RBAC);
       NEXUS.RBAC.getVisibleApps = () => {
@@ -582,7 +630,6 @@ NEXUS.APP = {
   },
 
   saveLocalCache() {
-    // ไม่บันทึกแคชในโหมดจำลองมุมมองผู้ใช้ และไม่แคชเอกสารลับใน PIN Wallet
     if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) return;
     const key = this._getSwrCacheKey();
     if (!key) return;
@@ -667,7 +714,6 @@ NEXUS.APP = {
     const activeTab = NEXUS.STATE.activeTab || 'home';
     const appMap = new Map(visibleApps.map(a => [a.key, a]));
 
-    // จัด 3 ปุ่มหลักรอบปุ่ม + ตรงกลาง: [หน้าแรก] [ปฏิทิน] [ (+) ] [คลัง/โน้ต] [เมนู]
     const slot1 = appMap.get('home') || visibleApps[0];
     const slot2 = appMap.get('calendar') || appMap.get('notes') || appMap.get('tools') || visibleApps.find(a => a.key !== slot1.key);
     const slot4 =
@@ -972,6 +1018,10 @@ NEXUS.APP = {
               if (res && res.ok) {
                 NEXUS.STATE.calendarToday = res;
                 anySuccess = true;
+                if (NEXUS.MOD_HOME) {
+                  const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
+                  NEXUS.MOD_HOME._calTodayFetchedKey = `${u ? u.userId : ''}:${res.date || ''}`;
+                }
               }
             })
             .catch(err => { console.warn('cal_today_summary:', err.message); })
@@ -1074,10 +1124,30 @@ NEXUS.APP = {
   },
 
   async syncAllData(silent = false) {
+    const beforeSnap = this._computeDataSnapshot();
     await this.preloadData(silent);
+
     if (NEXUS.STATE.activeTab === 'calendar' && NEXUS.MOD_CALENDAR) {
       NEXUS.MOD_CALENDAR._loadedRangeKey = '';
+      this.renderActiveModule();
+      return;
     }
+
+    const afterSnap = this._computeDataSnapshot();
+    const nonCalChanged = beforeSnap.core !== afterSnap.core;
+    const calChanged = beforeSnap.cal !== afterSnap.cal;
+
+    if (!nonCalChanged && !calChanged) {
+      this._updateSyncIndicatorOnly();
+      return;
+    }
+
+    if (NEXUS.STATE.activeTab === 'home' && !nonCalChanged && calChanged && NEXUS.MOD_HOME && typeof NEXUS.MOD_HOME._updateTodayCalendarDom === 'function') {
+      NEXUS.MOD_HOME._updateTodayCalendarDom();
+      this._updateSyncIndicatorOnly();
+      return;
+    }
+
     this.renderActiveModule();
   },
 
@@ -1120,6 +1190,7 @@ NEXUS.APP = {
 
   navigate(tab, options = {}) {
     let target = String(tab || 'home').trim();
+    const prevTab = NEXUS.STATE.activeTab;
 
     if (!NEXUS.RBAC.canAccessApp(target)) {
       NEXUS.UI.toast('บัญชีนี้ไม่ได้รับสิทธิ์เข้าใช้งานโมดูลดังกล่าว', 'error');
@@ -1128,8 +1199,10 @@ NEXUS.APP = {
 
     NEXUS.STATE.activeTab = target;
 
-    // ระบุคลาสเพื่อซ่อน Topbar ซ้ำซ้อนบนมือถือในหน้าที่มี Native Curved Header (หน้าแรก & ปฏิทิน)
-    document.body.classList.toggle('nexus-native-hero-active', target === 'home' || target === 'calendar');
+    // ซิงก์คลาสทั้ง <html> และ <body> เพื่อให้ทำงานต่อเนื่องกับ Pre-Paint Script ใน index.html
+    const isNativeHero = target === 'home' || target === 'calendar';
+    document.documentElement.classList.toggle('nexus-native-hero-active', isNativeHero);
+    document.body.classList.toggle('nexus-native-hero-active', isNativeHero);
 
     this._closeMobileSidebar();
     this.closeQuickActionSheet();
@@ -1147,11 +1220,13 @@ NEXUS.APP = {
     this._updateHeaderTitle(target);
     this.renderActiveModule();
 
-    const mainWrap = this._getMainContainer();
-    if (mainWrap && typeof mainWrap.scrollTo === 'function') {
-      mainWrap.scrollTo({ top: 0, behavior: 'auto' });
+    if (prevTab !== target || options.forceRender) {
+      const mainWrap = this._getMainContainer();
+      if (mainWrap && typeof mainWrap.scrollTo === 'function') {
+        mainWrap.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
-    window.scrollTo({ top: 0, behavior: 'auto' });
   },
 
   renderActiveModule() {
@@ -1488,6 +1563,8 @@ NEXUS.APP = {
   }
 };
 
-document.addEventListener('DOMContentLoaded', () => {
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => NEXUS.APP.init());
+} else {
   NEXUS.APP.init();
-});
+}
