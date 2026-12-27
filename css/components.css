@@ -2585,3 +2585,1691 @@ input[type="radio"] {
   background: rgba(190, 18, 60, 0.16);
   color: #fda4af;
 }
+/* ==================== 19. Patch: Mobile Super-App Home, Smart Calendar & Native Bottom FAB ==================== */
+
+/* ซ่อน Topbar เดิมบนมือถือเฉพาะหน้าที่มีส่วนหัวแอปสีกรมท่า (หน้าแรก & ปฏิทิน) */
+@media (max-width: 768px) {
+  body.nexus-native-hero-active .topbar,
+  body.nexus-native-hero-active .app-header,
+  body.nexus-native-hero-active #appHeader,
+  body.nexus-native-hero-active header.main-header {
+    display: none !important;
+  }
+
+  body.nexus-native-hero-active #mainContent,
+  body.nexus-native-hero-active .main-content,
+  body.nexus-native-hero-active .content-body {
+    padding: 0 0 88px 0 !important;
+  }
+}
+
+/* ==================== 19.1 โครงส่วนหัวแอปสีกรมท่า + แผ่นเนื้อหามุมโค้ง (Home & Calendar) ==================== */
+.home-native-shell,
+.cal-app-shell {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas, #f1f5f9);
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  animation: nexusFadeUp 0.22s ease;
+}
+
+.home-native-header,
+.cal-app-header {
+  background: linear-gradient(135deg, #091733 0%, #122c5c 52%, #1d4ed8 100%);
+  color: #ffffff;
+  padding: 18px 20px 38px;
+  position: relative;
+  overflow: hidden;
+}
+
+.home-native-header::after,
+.cal-app-header::after {
+  content: "";
+  position: absolute;
+  right: -40px;
+  top: -50px;
+  width: 220px;
+  height: 220px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(96, 165, 250, 0.28) 0%, rgba(29, 78, 216, 0) 70%);
+  pointer-events: none;
+}
+
+.home-native-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  position: relative;
+  z-index: 1;
+}
+
+.home-native-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.home-brand-n {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+  color: #ffffff;
+  font-family: var(--font-heading, sans-serif);
+  font-weight: 800;
+  font-size: 1.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.45);
+  flex-shrink: 0;
+}
+
+.home-brand-title {
+  font-family: var(--font-heading, sans-serif);
+  font-weight: 800;
+  font-size: 1.15rem;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+}
+
+.home-brand-sub {
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.78);
+  margin-top: 2px;
+}
+
+.home-native-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.home-icon-btn,
+.cal-header-icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.home-icon-btn:hover,
+.cal-header-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.home-icon-btn:active,
+.cal-header-icon-btn:active {
+  transform: scale(0.94);
+}
+
+.home-icon-btn svg,
+.cal-header-icon-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+.home-notif-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #0f2544;
+}
+
+/* แบนเนอร์ทักทายในหัวแอป */
+.home-greeting-banner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.14) 0%, rgba(147, 197, 253, 0.12) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.home-greeting-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.28);
+}
+
+.home-greeting-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.home-greeting-title {
+  font-weight: 700;
+  font-size: 1.06rem;
+  line-height: 1.28;
+  color: #ffffff;
+}
+
+.home-greeting-sub {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.84);
+  margin-top: 2px;
+}
+
+.home-greeting-cmd-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.home-greeting-cmd-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* แผ่นเนื้อหามุมโค้งด้านล่าง */
+.home-native-sheet,
+.cal-app-sheet {
+  margin-top: -22px;
+  border-radius: 24px 24px 0 0;
+  background: var(--bg-canvas, #f8fafc);
+  padding: 18px 18px 22px;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ==================== 19.2 แถววันที่ พ.ศ. + พยากรณ์อากาศ + การ์ด KPI 4 สี ==================== */
+.home-meta-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(135px, 0.9fr);
+  gap: 10px;
+}
+
+.home-date-card,
+.home-weather-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+  min-width: 0;
+}
+
+.home-date-card:hover,
+.home-weather-card:hover {
+  border-color: #93c5fd;
+}
+
+.home-date-card:active,
+.home-weather-card:active {
+  transform: scale(0.985);
+}
+
+.home-date-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #dbeafe;
+  color: #2563eb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.home-date-main {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-date-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.home-weather-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #fef3c7;
+  color: #d97706;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.home-weather-temp {
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.home-weather-loc {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+/* การ์ด KPI 4 สีพาสเทล */
+.home-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.home-kpi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 6px;
+  border-radius: 16px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.home-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 16px -8px rgba(15, 23, 42, 0.16);
+}
+
+.home-kpi-card:active {
+  transform: scale(0.96);
+}
+
+.home-kpi-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  margin-bottom: 2px;
+}
+
+.home-kpi-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.home-kpi-num {
+  font-family: var(--font-heading, sans-serif);
+  font-size: 1.12rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--text-primary);
+}
+
+.home-kpi-lbl {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.home-kpi-card.kpi-blue {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.home-kpi-card.kpi-blue .home-kpi-icon { background: #2563eb; }
+.home-kpi-card.kpi-blue .home-kpi-num { color: #1d4ed8; }
+
+.home-kpi-card.kpi-green {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+.home-kpi-card.kpi-green .home-kpi-icon { background: #16a34a; }
+.home-kpi-card.kpi-green .home-kpi-num { color: #15803d; }
+
+.home-kpi-card.kpi-purple {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+}
+.home-kpi-card.kpi-purple .home-kpi-icon { background: #7c3aed; }
+.home-kpi-card.kpi-purple .home-kpi-num { color: #6d28d9; }
+
+.home-kpi-card.kpi-orange {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+.home-kpi-card.kpi-orange .home-kpi-icon { background: #f97316; }
+.home-kpi-card.kpi-orange .home-kpi-num { color: #c2410c; }
+
+/* ==================== 19.3 การ์ดปฏิทินวันนี้ & เครื่องมือโปรด 4x2 ==================== */
+.home-section-card {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  padding: 14px 16px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.home-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.home-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.98rem;
+  color: var(--text-primary);
+}
+
+.home-title-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.home-title-badge svg {
+  width: 15px;
+  height: 15px;
+}
+
+.home-title-badge.badge-gold-ico {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+.home-title-badge.badge-blue-ico {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.home-section-link {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  padding: 3px 4px;
+}
+
+.home-section-link:hover {
+  text-decoration: underline;
+}
+
+.home-cal-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+}
+
+.home-cal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.home-cal-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.home-cal-row:hover {
+  background: var(--bg-surface);
+  border-color: #93c5fd;
+}
+
+.home-cal-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.home-cal-time {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.home-cal-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-cal-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.home-cal-more-btn {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 6px;
+  cursor: pointer;
+  text-align: center;
+}
+
+/* ตารางเครื่องมือโปรด 4x2 */
+.home-fav-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 8px;
+}
+
+.home-fav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px;
+  border-radius: 15px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.home-fav-item:hover {
+  background: var(--bg-surface);
+  border-color: #93c5fd;
+  transform: translateY(-2px);
+}
+
+.home-fav-item:active {
+  transform: scale(0.95);
+}
+
+.home-fav-squircle {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.home-fav-squircle svg {
+  width: 22px;
+  height: 22px;
+}
+
+.home-fav-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+/* ==================== 19.4 หน้าปฏิทิน (Smart Calendar — Timeline / Week / Month / Year / Donut) ==================== */
+.cal-app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cal-app-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.cal-app-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  z-index: 1;
+}
+
+.cal-app-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.15;
+}
+
+.cal-app-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.cal-gcal-badge-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.25);
+}
+
+.cal-gcal-g {
+  font-family: sans-serif;
+  font-weight: 900;
+  font-size: 1.15rem;
+  background: linear-gradient(135deg, #ea4335 0%, #fbbc05 35%, #34a853 68%, #4285f4 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.cal-gcal-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #22c55e;
+  border: 2px solid #ffffff;
+}
+
+@keyframes calSpin {
+  to { transform: rotate(360deg); }
+}
+
+.cal-spin {
+  animation: calSpin 0.9s linear infinite;
+}
+
+/* แถบสลับ 4 มุมมอง วัน / สัปดาห์ / เดือน / ปี */
+.cal-view-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border-radius: 16px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color);
+}
+
+.cal-view-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.cal-view-tab svg {
+  width: 15px;
+  height: 15px;
+}
+
+.cal-view-tab.active {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  box-shadow: 0 6px 14px -6px rgba(37, 99, 235, 0.65);
+}
+
+/* แถบเลื่อนวันที่ */
+.cal-date-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cal-nav-arrow {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cal-nav-arrow:hover {
+  border-color: #93c5fd;
+  color: #2563eb;
+}
+
+.cal-date-pill-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  position: relative;
+  min-width: 0;
+}
+
+.cal-date-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface, #ffffff);
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.cal-date-pill span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-hidden-date-input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+}
+
+.cal-today-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: none;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cal-toolbar-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* เลย์เอาต์ 2 คอลัมน์ (Timeline ซ้าย / Donut Summary ขวา) */
+.cal-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.95fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.cal-main-col,
+.cal-side-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* กิจกรรมทั้งวัน */
+.cal-allday-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color);
+}
+
+.cal-allday-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding-top: 4px;
+  flex-shrink: 0;
+}
+
+.cal-allday-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cal-allday-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  border: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ตาราง Timeline รายชั่วโมง */
+.cal-timeline-wrap {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  padding: 12px 10px;
+  position: relative;
+}
+
+.cal-timeline-body {
+  position: relative;
+  width: 100%;
+}
+
+.cal-hour-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.cal-hour-label {
+  width: 52px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  transform: translateY(-7px);
+  padding-right: 8px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.cal-hour-slot {
+  flex: 1;
+  height: 100%;
+  border-top: 1px dashed var(--border-color);
+  transition: background-color 0.12s ease;
+}
+
+.cal-hour-row:hover .cal-hour-slot {
+  background: rgba(37, 99, 235, 0.04);
+}
+
+.cal-now-line {
+  position: absolute;
+  left: 52px;
+  right: 6px;
+  height: 2px;
+  background: #ef4444;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.cal-now-line span {
+  position: absolute;
+  left: -5px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #ef4444;
+}
+
+.cal-events-layer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 56px;
+  right: 4px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.cal-event-card {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  background: var(--ev-soft, #dbeafe);
+  border-left: 4px solid var(--ev-accent, #2563eb);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.12s ease, box-shadow 0.14s ease;
+}
+
+.cal-event-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.12);
+}
+
+.cal-event-card.is-compact {
+  padding: 5px 8px;
+  align-items: center;
+}
+
+.cal-event-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cal-event-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.cal-event-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.cal-event-time {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-event-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-event-loc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: #475569;
+  margin-top: 2px;
+  max-width: 100%;
+}
+
+.cal-event-loc span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-event-more-btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cal-event-more-btn:hover {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.cal-empty-hint {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+/* มุมมองสัปดาห์ */
+.cal-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cal-week-day-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface, #ffffff);
+  cursor: pointer;
+}
+
+.cal-week-day-pill.is-today {
+  border-color: #f59e0b;
+}
+
+.cal-week-day-pill.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.cal-wd-name { font-size: 0.72rem; opacity: 0.8; }
+.cal-wd-num { font-size: 1rem; font-weight: 800; }
+.cal-wd-dots { font-size: 0.72rem; line-height: 0.8; color: #f59e0b; min-height: 10px; }
+.cal-week-day-pill.active .cal-wd-dots { color: #fde68a; }
+
+.cal-agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cal-agenda-day-block {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+
+.cal-agenda-day-block.is-today {
+  border-left: 4px solid #2563eb;
+}
+
+.cal-agenda-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cal-agenda-day-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.cal-compact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--ev-soft, #dbeafe);
+  border-left: 4px solid var(--ev-accent, #2563eb);
+  cursor: pointer;
+}
+
+.cal-cat-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* มุมมองเดือน */
+.cal-month-card,
+.cal-month-selected-panel {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  padding: 12px;
+}
+
+.cal-month-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-bottom: 6px;
+}
+
+.cal-month-wd {
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 4px 0;
+}
+
+.cal-month-wd.is-weekend {
+  color: #dc2626;
+}
+
+.cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cal-month-cell {
+  min-height: 54px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 6px 2px;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.cal-month-cell.is-empty {
+  background: transparent;
+  cursor: default;
+}
+
+.cal-month-cell.is-today {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.cal-month-cell.is-selected {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.cal-month-daynum {
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.cal-month-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.cal-month-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.cal-month-cell.is-selected .cal-month-dots span {
+  outline: 1px solid rgba(255, 255, 255, 0.7);
+}
+
+/* มุมมองปี */
+.cal-year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cal-year-month-card {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  border-radius: 15px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface, #ffffff);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.15s ease;
+}
+
+.cal-year-month-card:hover {
+  border-color: #2563eb;
+  transform: translateY(-2px);
+}
+
+.cal-year-month-card.is-current {
+  border: 2px solid #2563eb;
+}
+
+.cal-year-bar {
+  display: flex;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 8px;
+  gap: 2px;
+}
+
+/* การ์ดสรุปการใช้งาน + Donut Chart */
+.cal-summary-card {
+  background: var(--bg-surface, #ffffff);
+  border: 1px solid var(--border-color);
+  border-radius: 18px;
+  padding: 14px 16px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+}
+
+.cal-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cal-donut-layout {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.cal-donut-wrap {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  flex-shrink: 0;
+  margin: 0 auto;
+}
+
+.cal-donut-svg {
+  width: 118px;
+  height: 118px;
+  transform: rotate(-90deg);
+}
+
+.cal-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.cal-donut-center strong {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.cal-donut-center span {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.cal-donut-legend {
+  flex: 1;
+  min-width: 165px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cal-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.cal-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.cal-legend-name {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.cal-legend-val {
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.cal-legend-val span {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.cal-free-time-pill {
+  margin-top: 4px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+/* ปุ่มเลือกสี & ไอคอนใน Modal เพิ่มนัดหมาย */
+.cal-swatch-row,
+.cal-icon-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cal-swatch-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.cal-swatch-btn.active {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--text-primary);
+}
+
+.cal-icon-pick-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cal-icon-pick-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cal-icon-pick-btn.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+/* ปุ่มลอย + เพิ่มนัดหมาย (FAB) */
+.cal-fab-btn {
+  position: fixed;
+  right: 22px;
+  bottom: 24px;
+  z-index: 90;
+  width: 54px;
+  height: 54px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 12px 26px -6px rgba(37, 99, 235, 0.7);
+  transition: transform 0.14s ease, filter 0.15s ease;
+}
+
+.cal-fab-btn:hover {
+  filter: brightness(1.07);
+}
+
+.cal-fab-btn:active {
+  transform: scale(0.92);
+}
+
+.cal-fab-btn svg {
+  width: 25px;
+  height: 25px;
+}
+
+/* ==================== 19.5 แถบเมนูล่าง 5 ช่อง + ปุ่ม (+) ลอยตรงกลาง & Quick Action Sheet ==================== */
+@media (max-width: 768px) {
+  .home-native-shell,
+  .cal-app-shell {
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+  }
+
+  .home-native-header,
+  .cal-app-header {
+    padding: 14px 14px 34px;
+  }
+
+  .home-native-sheet,
+  .cal-app-sheet {
+    padding: 14px 12px 18px;
+    gap: 12px;
+  }
+
+  .home-meta-row {
+    grid-template-columns: minmax(0, 1.4fr) minmax(120px, 0.9fr);
+  }
+
+  .cal-workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cal-year-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cal-fab-btn {
+    right: 14px;
+    bottom: 84px;
+    width: 50px;
+    height: 50px;
+  }
+
+  .bottom-nav.bottom-nav-native {
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    overflow: visible !important;
+    align-items: end;
+    padding: 5px 4px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+    background: var(--bg-surface, #ffffff);
+    border-top: 1px solid var(--border-color);
+    box-shadow: 0 -6px 20px rgba(15, 23, 42, 0.08);
+  }
+
+  .bottom-nav-fab-slot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    height: 44px;
+  }
+
+  .bottom-nav-fab {
+    width: 54px;
+    height: 54px;
+    border-radius: 999px;
+    border: 4px solid var(--bg-surface, #ffffff);
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transform: translateY(-16px);
+    box-shadow: 0 10px 22px -6px rgba(37, 99, 235, 0.72);
+    transition: transform 0.14s ease;
+  }
+
+  .bottom-nav-fab:active {
+    transform: translateY(-14px) scale(0.93);
+  }
+
+  .bottom-nav-fab svg {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+/* Quick Action Sheet (เมนูสร้างด่วนจากปุ่ม + ล่างกลาง) */
+.qa-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1650;
+  background: rgba(9, 17, 31, 0.52);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.qa-sheet-backdrop.hidden {
+  display: none !important;
+}
+
+.qa-sheet-panel {
+  width: min(460px, 100%);
+  background: var(--bg-surface, #ffffff);
+  border-radius: 24px;
+  padding: 10px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 20px 50px rgba(9, 17, 31, 0.35);
+  animation: nexusFadeUp 0.18s ease;
+}
+
+.qa-sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  margin: 0 auto 12px;
+}
+
+.qa-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.qa-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.qa-sheet-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 6px;
+  border-radius: 16px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.qa-sheet-item:active {
+  transform: scale(0.95);
+}
+
+.qa-sheet-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qa-sheet-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.qa-sheet-lbl {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.qa-sheet-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+/* ==================== 19.6 รองรับโหมดมืด (War Room Mode) ==================== */
+[data-theme="dark"] .home-kpi-card.kpi-blue {
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(59, 130, 246, 0.35);
+}
+[data-theme="dark"] .home-kpi-card.kpi-blue .home-kpi-num { color: #93c5fd; }
+
+[data-theme="dark"] .home-kpi-card.kpi-green {
+  background: rgba(22, 163, 74, 0.16);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+[data-theme="dark"] .home-kpi-card.kpi-green .home-kpi-num { color: #86efac; }
+
+[data-theme="dark"] .home-kpi-card.kpi-purple {
+  background: rgba(124, 58, 237, 0.16);
+  border-color: rgba(167, 139, 250, 0.35);
+}
+[data-theme="dark"] .home-kpi-card.kpi-purple .home-kpi-num { color: #c4b5fd; }
+
+[data-theme="dark"] .home-kpi-card.kpi-orange {
+  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(251, 146, 60, 0.35);
+}
+[data-theme="dark"] .home-kpi-card.kpi-orange .home-kpi-num { color: #fdba74; }
+
+[data-theme="dark"] .cal-event-card,
+[data-theme="dark"] .cal-compact-row {
+  background: var(--ev-soft-dark, rgba(37, 99, 235, 0.22));
+}
+
+[data-theme="dark"] .cal-event-icon {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+[data-theme="dark"] .cal-event-title {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .cal-event-time,
+[data-theme="dark"] .cal-event-loc,
+[data-theme="dark"] .cal-event-more-btn {
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .cal-month-cell.is-today {
+  background: rgba(37, 99, 235, 0.22);
+}
