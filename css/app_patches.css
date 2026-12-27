@@ -3639,3 +3639,59 @@ body.nexus-page-home #mainContent {
     border-color: #0b1120;
   }
 }
+/* ==================== 20.14 Hotfix v7.2: บังคับ Sticky Search Bar + รวมหัวแอปทุกหน้า ==================== */
+
+/* 1. ปลด overflow: hidden ของทุกตัวครอบ เพื่อให้ position: sticky ทำงานได้จริงทั้งคอมและมือถือ */
+html,
+body,
+#appShell,
+.app-shell,
+.app-main {
+  overflow: visible !important;
+  overflow-x: clip !important;
+}
+
+#appShell,
+.app-shell,
+.app-main {
+  height: auto !important;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* ล็อกแถบค้นหา + ปุ่มสแกน QR ไว้ที่ขอบบนสุดของหน้าจอตลอดเวลา */
+#globalStickyBar,
+.nx-sticky-search-shell {
+  position: -webkit-sticky !important;
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 420 !important;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+/* 2. ซ่อนแถบหัวสีขาวเดิมในทุกหน้า และใช้หัว Executive Navy & Gold เหมือนกันทุกหน้า */
+.topbar,
+header.topbar,
+.nx-subpage-topbar {
+  display: none !important;
+}
+
+#nexusHomeHeroBar,
+html:not(.nexus-page-home) #nexusHomeHeroBar,
+body:not(.nexus-page-home) #nexusHomeHeroBar {
+  display: flex !important;
+}
+
+/* 3. จัดระยะขอบพื้นที่เนื้อหาของหน้าย่อย (คลัง, โน้ต, เครื่องมือ ฯลฯ) ให้โปร่งรับกับแถบค้นหาล็อกด้านบน */
+html:not(.nexus-page-home):not(.nexus-page-calendar) #mainContent,
+body:not(.nexus-page-home):not(.nexus-page-calendar) #mainContent {
+  padding: 18px 24px 40px !important;
+}
+
+@media (max-width: 768px) {
+  html:not(.nexus-page-home):not(.nexus-page-calendar) #mainContent,
+  body:not(.nexus-page-home):not(.nexus-page-calendar) #mainContent {
+    padding: 14px 14px 96px !important;
+  }
+}
