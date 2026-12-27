@@ -1,10 +1,13 @@
 /**
- * js/07_mod_pin.js
+ * js/07_mod_pin.js (v7.3 — Dynamic Schema-Driven Personal Document Wallet)
  * โมดูลคลังลับส่วนตัว: กระเป๋าเอกสารส่วนตัว (Personal Document Wallet)
  * เชื่อมต่อ API หลังบ้าน 11_Service_PersonalWallet.gs:
  * wallet_pin_status, wallet_pin_set, wallet_pin_verify, wallet_list, wallet_save,
  * wallet_delete, wallet_get_image, wallet_ocr, wallet_share_list, wallet_share_revoke
- * และส่งต่อภาพ/สิทธิ์ไปยังสตูดิโอทำสำเนาถูกต้อง (js/20_tool_cert_copy.js)
+ * - ฟอร์มกรอกข้อมูลเปลี่ยนช่องอัตโนมัติตามประเภทเอกสาร (10 ประเภท)
+ * - ซ่อนข้อมูลอ่อนไหวเป็นรายช่อง (Laser ID / รหัสผ่าน) + คัดลอก 1 คลิก + ตัดขีดเลขบัญชีอัตโนมัติ
+ * - แจ้งเตือนวันหมดอายุแยกเกณฑ์ (Passport < 6 เดือน, รถยนต์แยกภาษี/พ.ร.บ. กับประกันภัย)
+ * - คงการเชื่อมต่อ Biometric (js/21_mod_biometric.js) และ Cert Copy Studio (js/20_tool_cert_copy.js) ครบ 100%
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -25,16 +28,131 @@ NEXUS.MOD_PIN = {
   _selectedUploadFile: null,
   _loadedForUserId: '',
   _keyBound: false,
+  _draftFormValues: {},     // เก็บค่าระหว่างสลับประเภทเอกสารในฟอร์ม
+  _cardCopyMap: {},         // เก็บข้อมูลคัดลอกบนการ์ดในหน่วยความจำ (ป้องกันข้อมูลลับค้างใน DOM attribute)
+
+  META_MARKER: '__NX_META__:',
+  STANDARD_KEYS: ['idNumber', 'holderName', 'bankName', 'accountNo', 'issueDate', 'expiryDate', 'address'],
 
   DOC_TYPES: [
-    { key: 'id_card', label: 'บัตรประชาชน', icon: 'credit-card', color: '#1d4ed8', bg: 'var(--navy-100)' },
-    { key: 'gov_card', label: 'บัตรข้าราชการ', icon: 'shield', color: '#0f2544', bg: 'var(--navy-100)' },
-    { key: 'house_reg', label: 'ทะเบียนบ้าน', icon: 'home', color: '#0f766e', bg: 'var(--success-bg)' },
-    { key: 'name_change', label: 'ใบเปลี่ยนชื่อ-สกุล', icon: 'file-signature', color: '#7c3aed', bg: 'var(--info-bg)' },
-    { key: 'bookbank', label: 'หน้าสมุดบัญชี', icon: 'landmark', color: '#15803d', bg: 'var(--success-bg)' },
-    { key: 'license', label: 'ใบขับขี่ / พาสปอร์ต', icon: 'car', color: '#b45309', bg: 'var(--gold-100)' },
-    { key: 'other', label: 'เอกสารส่วนตัวอื่น', icon: 'file-lock-2', color: '#475569', bg: 'var(--bg-hover)' }
+    { key: 'id_card',     label: 'บัตรประชาชน',               icon: 'credit-card',    color: '#1d4ed8', bg: 'var(--navy-100)' },
+    { key: 'gov_card',    label: 'บัตรข้าราชการ',             icon: 'shield',         color: '#0f2544', bg: 'var(--navy-100)' },
+    { key: 'license',     label: 'ใบอนุญาตขับขี่',            icon: 'car',            color: '#b45309', bg: 'var(--gold-100)' },
+    { key: 'passport',    label: 'หนังสือเดินทาง (Passport)', icon: 'globe-2',        color: '#0369a1', bg: 'var(--info-bg)' },
+    { key: 'bookbank',    label: 'บัญชีธนาคาร / พร้อมเพย์',   icon: 'landmark',       color: '#15803d', bg: 'var(--success-bg)' },
+    { key: 'vehicle',     label: 'ทะเบียนรถ / พ.ร.บ. / ประกัน', icon: 'file-badge',   color: '#c2410c', bg: 'var(--gold-100)' },
+    { key: 'house_reg',   label: 'ทะเบียนบ้าน',               icon: 'home',           color: '#0f766e', bg: 'var(--success-bg)' },
+    { key: 'name_change', label: 'ใบเปลี่ยนชื่อ-สกุล',        icon: 'file-signature', color: '#7c3aed', bg: 'var(--info-bg)' },
+    { key: 'credential',  label: 'รหัสผ่าน / บัญชีระบบ / PIN', icon: 'key-round',      color: '#991b1b', bg: 'var(--maroon-50, #fef2f2)' },
+    { key: 'other',       label: 'เอกสารทั่วไป / อื่นๆ',      icon: 'file-lock-2',    color: '#475569', bg: 'var(--bg-hover)' }
   ],
+
+  /**
+   * สคีมาช่องกรอกแยกตามประเภทเอกสาร
+   * standard: true = บันทึกลงคอลัมน์เดิมใน Google Sheets
+   * standard: false = เก็บเป็น JSON ในส่วนเมทาดาทาของ notes (ไม่ต้องแก้หลังบ้าน)
+   */
+  DOC_SCHEMAS: {
+    id_card: [
+      { key: 'idNumber',     label: 'เลขประจำตัวประชาชน 13 หลัก', type: 'text',     standard: true,  placeholder: 'เช่น 1-1000-00000-00-0', copyCleanDigits: true },
+      { key: 'laserCode',    label: 'เลขหลังบัตร (Laser ID)',      type: 'secret',   standard: false, placeholder: 'เช่น ME0-1234567-89', masked: true },
+      { key: 'holderName',   label: 'ชื่อ-สกุล (ภาษาไทย)',         type: 'text',     standard: true,  placeholder: 'เช่น นายวัชร์ชัยนันท์ บุญไพโรจน์' },
+      { key: 'holderNameEn', label: 'ชื่อ-สกุล (ภาษาอังกฤษ)',      type: 'text',     standard: false, placeholder: 'เช่น Mr. Watchaiyanun ...' },
+      { key: 'birthDate',    label: 'วันเกิด',                      type: 'date',     standard: false },
+      { key: 'issueDate',    label: 'วันออกบัตร',                   type: 'date',     standard: true },
+      { key: 'expiryDate',   label: 'วันหมดอายุ (เตือนก่อน 60 วัน)', type: 'date',    standard: true },
+      { key: 'address',      label: 'ที่อยู่ตามบัตรประชาชน',        type: 'textarea', standard: true,  fullWidth: true, placeholder: 'ระบุที่อยู่ตามบัตรสำหรับกดคัดลอก 1 คลิก...' }
+    ],
+    gov_card: [
+      { key: 'idNumber',   label: 'เลขบัตรประจำตัวเจ้าหน้าที่รัฐ', type: 'text', standard: true,  placeholder: 'เช่น เลขบัตรข้าราชการ หรือ 13 หลัก' },
+      { key: 'holderName', label: 'ยศ / คำนำหน้า และชื่อ-สกุล',    type: 'text', standard: true,  placeholder: 'เช่น ร.ต.อ. วัชร์ชัยนันท์ บุญไพโรจน์' },
+      { key: 'position',   label: 'ตำแหน่ง',                        type: 'text', standard: false, placeholder: 'เช่น รองสารวัตร / สารวัตร' },
+      { key: 'department', label: 'สังกัด / หน่วยงาน',              type: 'text', standard: false, placeholder: 'เช่น สยศ.ตร. / สำนักงานตำรวจแห่งชาติ' },
+      { key: 'issueDate',  label: 'วันออกบัตร',                     type: 'date', standard: true },
+      { key: 'expiryDate', label: 'วันหมดอายุ (เตือนก่อน 60 วัน)',  type: 'date', standard: true }
+    ],
+    license: [
+      { key: 'idNumber',    label: 'เลขที่ใบอนุญาตขับขี่', type: 'text',   standard: true,  placeholder: 'เช่น 60001234' },
+      {
+        key: 'licenseType',
+        label: 'ประเภทใบอนุญาต',
+        type: 'select',
+        standard: false,
+        options: [
+          'รถยนต์ส่วนบุคคล (5 ปี)',
+          'รถยนต์ส่วนบุคคลชั่วคราว (2 ปี)',
+          'รถจักรยานยนต์ส่วนบุคคล (5 ปี)',
+          'รถจักรยานยนต์ส่วนบุคคลชั่วคราว (2 ปี)',
+          'ตลอดชีพ',
+          'ใบขับขี่สากล / อื่นๆ'
+        ]
+      },
+      { key: 'holderName',  label: 'ชื่อ-สกุลบนใบอนุญาต',          type: 'text', standard: true,  placeholder: 'ระบุชื่อ-สกุล' },
+      { key: 'issueDate',   label: 'วันอนุญาต',                     type: 'date', standard: true },
+      {
+        key: 'expiryDate',
+        label: 'วันสิ้นอายุ (เตือนก่อน 60 วัน)',
+        type: 'date',
+        standard: true,
+        hideWhen: (vals) => vals.licenseType === 'ตลอดชีพ'
+      }
+    ],
+    passport: [
+      { key: 'idNumber',   label: 'เลขที่หนังสือเดินทาง (Passport No.)', type: 'text', standard: true,  placeholder: 'เช่น AC1234567' },
+      { key: 'holderName', label: 'ชื่อ-สกุล (ภาษาอังกฤษตามเล่ม)',        type: 'text', standard: true,  placeholder: 'เช่น WATCHAIYANUN ...' },
+      { key: 'issueDate',  label: 'วันออกเล่ม (Date of Issue)',           type: 'date', standard: true },
+      { key: 'expiryDate', label: 'วันหมดอายุ (เตือนพิเศษเมื่อเหลือ < 6 เดือน)', type: 'date', standard: true },
+      { key: 'issuePlace', label: 'สถานที่ออกเล่ม / หน่วยงานผู้ออก',      type: 'text', standard: false, fullWidth: true, placeholder: 'เช่น Ministry of Foreign Affairs, Bangkok' }
+    ],
+    bookbank: [
+      { key: 'bankName',    label: 'ธนาคาร',                            type: 'text',   standard: true,  placeholder: 'เช่น ธนาคารกรุงไทย (KTB) / กสิกรไทย (KBANK)' },
+      { key: 'accountNo',   label: 'เลขที่บัญชี (คัดลอกตัดขีดอัตโนมัติ)', type: 'text', standard: true,  placeholder: 'เช่น 000-0-00000-0', copyCleanDigits: true },
+      { key: 'holderName',  label: 'ชื่อบัญชี',                          type: 'text',   standard: true,  placeholder: 'ระบุชื่อเจ้าของบัญชี' },
+      { key: 'branchName',  label: 'สาขา',                               type: 'text',   standard: false, placeholder: 'เช่น สาขาพญาไท / ออนไลน์' },
+      {
+        key: 'accountType',
+        label: 'ประเภทบัญชี',
+        type: 'select',
+        standard: false,
+        options: ['ออมทรัพย์', 'กระแสรายวัน', 'ฝากประจำ', 'บัญชีออนไลน์ / E-Savings', 'อื่นๆ']
+      },
+      { key: 'promptPay',   label: 'เลขพร้อมเพย์ (PromptPay)',           type: 'text',   standard: false, placeholder: 'เบอร์มือถือ หรือ เลข 13 หลัก', copyCleanDigits: true }
+    ],
+    vehicle: [
+      { key: 'idNumber',        label: 'เลขทะเบียนรถ และจังหวัด',             type: 'text', standard: true,  placeholder: 'เช่น กข 1234 กรุงเทพมหานคร' },
+      { key: 'vehicleModel',    label: 'ยี่ห้อ / รุ่น / สีรถ',                 type: 'text', standard: false, placeholder: 'เช่น Honda City 1.0 Turbo (สีขาว)' },
+      { key: 'vinNumber',       label: 'เลขตัวถัง / เลขเครื่องยนต์',          type: 'text', standard: false, placeholder: 'ระบุเลขตัวถัง (VIN)' },
+      { key: 'insuranceInfo',   label: 'บริษัทประกันภัย / เลขกรมธรรม์',       type: 'text', standard: false, placeholder: 'เช่น วิริยะประกันภัย ชั้น 1 เลขที่ ...' },
+      { key: 'expiryDate',      label: 'วันหมดอายุภาษี / พ.ร.บ. (เตือน 60 วัน)', type: 'date', standard: true },
+      { key: 'insuranceExpiry', label: 'วันหมดอายุประกันภัย (เตือน 60 วัน)',   type: 'date', standard: false }
+    ],
+    house_reg: [
+      { key: 'idNumber',        label: 'เลขรหัสประจำบ้าน 11 หลัก', type: 'text',     standard: true,  placeholder: 'เช่น 1004-000000-0', copyCleanDigits: true },
+      { key: 'holderName',      label: 'ชื่อเจ้าบ้าน',              type: 'text',     standard: true,  placeholder: 'ระบุชื่อ-สกุลเจ้าบ้าน' },
+      { key: 'registrarOffice', label: 'สำนักทะเบียน',              type: 'text',     standard: false, fullWidth: true, placeholder: 'เช่น สำนักทะเบียนท้องถิ่นเขตพญาไท' },
+      { key: 'address',         label: 'ที่อยู่ตามทะเบียนบ้าน',      type: 'textarea', standard: true,  fullWidth: true, placeholder: 'บ้านเลขที่ หมู่ ซอย ถนน แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์' }
+    ],
+    name_change: [
+      { key: 'idNumber',        label: 'เลขที่หนังสือสำคัญ (ช.3 / ช.5)', type: 'text', standard: true,  placeholder: 'เช่น เล่มที่ ... เลขที่ ...' },
+      { key: 'holderName',      label: 'ชื่อ-สกุล (ใหม่)',                type: 'text', standard: true,  placeholder: 'ระบุชื่อ-สกุลปัจจุบัน' },
+      { key: 'oldName',         label: 'ชื่อ-สกุล (เดิม)',                type: 'text', standard: false, placeholder: 'ระบุชื่อ-สกุลเดิมก่อนเปลี่ยน' },
+      { key: 'issueDate',       label: 'วันที่จดทะเบียนเปลี่ยนชื่อ',      type: 'date', standard: true },
+      { key: 'registrarOffice', label: 'สำนักทะเบียนที่ออกให้',           type: 'text', standard: false, fullWidth: true, placeholder: 'เช่น สำนักงานเขต / ที่ว่าการอำเภอ' }
+    ],
+    credential: [
+      { key: 'systemName',   label: 'ชื่อระบบ / เว็บไซต์ / URL',      type: 'text',   standard: false, placeholder: 'เช่น POLIS / PRS / อีเมลราชการ / https://...' },
+      { key: 'username',     label: 'ชื่อผู้ใช้งาน (Username / Email)', type: 'text',   standard: false, placeholder: 'ระบุ Username หรือ อีเมล' },
+      { key: 'secretValue',  label: 'รหัสผ่าน / PIN / รหัสลับ',         type: 'secret', standard: false, placeholder: 'กรอกรหัสผ่านหรือ PIN', masked: true },
+      { key: 'recoveryInfo', label: 'อีเมลหรือเบอร์กู้คืน / 2FA',      type: 'text',   standard: false, placeholder: 'เช่น เบอร์มือถือ หรือโค้ดกู้คืน' }
+    ],
+    other: [
+      { key: 'idNumber',   label: 'เลขที่เอกสาร / เลขอ้างอิง',        type: 'text',     standard: true,  placeholder: 'เช่น เลขที่ใบรับรอง / เลขที่สัญญา' },
+      { key: 'holderName', label: 'ชื่อผู้ถือเอกสาร / หน่วยงานผู้ออก', type: 'text',     standard: true,  placeholder: 'ระบุชื่อบุคคลหรือหน่วยงาน' },
+      { key: 'issueDate',  label: 'วันที่ออกเอกสาร',                   type: 'date',     standard: true },
+      { key: 'expiryDate', label: 'วันหมดอายุ (ไม่บังคับ)',            type: 'date',     standard: true },
+      { key: 'address',    label: 'รายละเอียดเพิ่มเติม',               type: 'textarea', standard: true,  fullWidth: true, placeholder: 'ระบุรายละเอียดสำคัญสำหรับกดคัดลอก...' }
+    ]
+  },
 
   /* ==================== 1. Public API & Security Lock ==================== */
 
@@ -45,6 +163,8 @@ NEXUS.MOD_PIN = {
     this._items = [];
     this._shares = [];
     this._imageCache = {};
+    this._cardCopyMap = {};
+    this._draftFormValues = {};
     this._selectedUploadFile = null;
     this._loaded = false;
     this._loading = false;
@@ -112,7 +232,7 @@ NEXUS.MOD_PIN = {
   },
 
   /**
-   * เรียกเปิดสตูดิโอทำสำเนาถูกต้อง (เชื่อมต่อกับไฟล์ขั้นที่ 3: js/20_tool_cert_copy.js)
+   * เรียกเปิดสตูดิโอทำสำเนาถูกต้อง (เชื่อมต่อกับ js/20_tool_cert_copy.js)
    */
   openCertCopyStudio(doc) {
     if (!doc) return;
@@ -126,7 +246,7 @@ NEXUS.MOD_PIN = {
       NEXUS.TOOLS.cert_copy.open(doc);
       return;
     }
-    NEXUS.UI.toast('พร้อมเชื่อมต่อสตูดิโอทำสำเนาถูกต้อง — ติดตั้งไฟล์ขั้นที่ 3 (js/20_tool_cert_copy.js) เพื่อใช้งานส่วนนี้', 'info');
+    NEXUS.UI.toast('พร้อมเชื่อมต่อสตูดิโอทำสำเนาถูกต้อง — ติดตั้งไฟล์ js/20_tool_cert_copy.js เพื่อใช้งานส่วนนี้', 'info');
   },
 
   async refreshShares(silent = true) {
@@ -462,7 +582,6 @@ NEXUS.MOD_PIN = {
       if (NEXUS.STATE.activeTab !== 'personal_pin') return;
       if (this._hasPin !== true || this.isUnlocked()) return;
 
-      // ไม่ดักคีย์บอร์ดเมื่อมี Modal / Spotlight เปิดอยู่ หรือกำลังพิมพ์ในช่องอื่น
       const sp = document.getElementById('nexusSpotlightBackdrop');
       const md = document.getElementById('globalModalBackdrop');
       if ((sp && !sp.classList.contains('hidden')) || (md && !md.classList.contains('hidden'))) return;
@@ -543,17 +662,17 @@ NEXUS.MOD_PIN = {
         </div>
       </div>
 
-      <!-- แถบแจ้งเตือนบัตรหมดอายุ / ใกล้หมดอายุ -->
+      <!-- แถบแจ้งเตือนเอกสารหมดอายุ / ใกล้หมดอายุ (รองรับ Passport < 6 เดือน และภาษี/ประกันรถ) -->
       ${expiryAlerts.length > 0 ? `
         <div class="card" style="margin-bottom:14px;padding:12px 14px;border-left:4px solid var(--gold-500);background:var(--gold-50);">
-          <div style="font-weight:700;font-size:0.86rem;color:var(--gold-600);margin-bottom:4px;display:flex;align-items:center;gap:6px;">
+          <div style="font-weight:700;font-size:0.86rem;color:var(--gold-600);margin-bottom:6px;display:flex;align-items:center;gap:6px;">
             <i data-lucide="alert-triangle" style="width:16px;height:16px;"></i>
             <span>แจ้งเตือนวันหมดอายุเอกสาร (${expiryAlerts.length} รายการ)</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;">
             ${expiryAlerts.map(a => `
-              <button type="button" class="badge ${a.daysLeft < 0 ? 'badge-danger' : 'badge-warning'}" data-wd-open="${esc(a.doc.id)}" style="cursor:pointer;border:none;">
-                ${esc(a.doc.title)}: ${a.daysLeft < 0 ? 'หมดอายุแล้ว ' + Math.abs(a.daysLeft) + ' วัน' : (a.daysLeft === 0 ? 'หมดอายุวันนี้' : 'เหลือ ' + a.daysLeft + ' วัน')}
+              <button type="button" class="badge ${a.daysLeft <= 0 ? 'badge-danger' : 'badge-warning'}" data-wd-open="${esc(a.doc.id)}" style="cursor:pointer;border:none;">
+                ${esc(a.doc.title)}${a.suffix ? ` ${esc(a.suffix)}` : ''}: ${esc(a.text)}
               </button>
             `).join('')}
           </div>
@@ -586,7 +705,7 @@ NEXUS.MOD_PIN = {
                 id="walletSearchInput"
                 class="form-control"
                 value="${esc(this._searchQuery)}"
-                placeholder="ค้นหาชื่อเอกสาร, เลข 13 หลัก, เลขบัญชี, ธนาคาร, ที่อยู่ หรือข้อความ OCR..."
+                placeholder="ค้นหาชื่อเอกสาร, เลข 13 หลัก, ทะเบียนรถ, เลขบัญชี, สังกัด, ชื่อระบบ หรือข้อความ OCR..."
               />
             </div>
 
@@ -616,11 +735,12 @@ NEXUS.MOD_PIN = {
     this._bindBodyEvents(el);
   },
 
-  /* ==================== 5. การ์ดกระเป๋าเอกสาร + ชิปคัดลอก 1 คลิก ==================== */
+  /* ==================== 5. การ์ดกระเป๋าเอกสาร + ชิปคัดลอก 1 คลิกตามประเภทเอกสาร ==================== */
 
   _renderDocsGridHtml() {
     const esc = NEXUS.UI.escapeHtml;
     const list = this._getFilteredDocs();
+    this._cardCopyMap = {};
 
     if (list.length === 0) {
       const hasFilter = Boolean(this._searchQuery || this._filterType !== 'all');
@@ -632,7 +752,7 @@ NEXUS.MOD_PIN = {
           </h3>
           <p class="text-sm text-muted" style="margin-bottom:16px;">
             ${this._items.length === 0
-              ? 'เก็บรูปบัตรประชาชน บัตรข้าราชการ ทะเบียนบ้าน ใบเปลี่ยนชื่อ และหน้าสมุดบัญชี เพื่อคัดลอกข้อมูล 1 คลิก ถอดข้อความ OCR และทำสำเนาถูกต้องพร้อมแชร์ QR หมดอายุอัตโนมัติ'
+              ? 'เก็บเอกสารสำคัญพร้อมชุดช่องกรอกอัตโนมัติตามประเภท คัดลอก 1 คลิก ถอดข้อความ OCR และทำสำเนาถูกต้องพร้อมแชร์ QR หมดอายุอัตโนมัติ'
               : 'ลองล้างตัวกรองหรือเปลี่ยนคำค้นหาใหม่'}
           </p>
           <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
@@ -645,11 +765,13 @@ NEXUS.MOD_PIN = {
       `;
     }
 
+    let copySeq = 0;
+
     return `
       <div class="vault-grid">
         ${list.map(doc => {
           const meta = this._getTypeMeta(doc.docType);
-          const expInfo = this._getExpiryStatus(doc.expiryDate);
+          const expInfo = this._getDocExpiryBadge(doc);
           const copyChips = this._buildQuickCopyChips(doc);
 
           return `
@@ -671,25 +793,28 @@ NEXUS.MOD_PIN = {
               <!-- ชิปคัดลอกข้อมูลสำคัญ 1 คลิก -->
               ${copyChips.length > 0 ? `
                 <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0;">
-                  ${copyChips.map(ch => `
-                    <button
-                      type="button"
-                      class="check-chip"
-                      data-wd-copy-val="${esc(ch.copyValue)}"
-                      data-wd-copy-lbl="${esc(ch.toastLabel)}"
-                      title="คลิกเพื่อคัดลอก ${esc(ch.toastLabel)}"
-                      style="padding:4px 9px;font-size:0.76rem;cursor:pointer;max-width:100%;"
-                    >
-                      <i data-lucide="copy" style="width:12px;height:12px;color:${meta.color};flex-shrink:0;"></i>
-                      <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px;">
-                        <strong>${esc(ch.shortLabel)}:</strong> ${esc(ch.displayValue)}
-                      </span>
-                    </button>
-                  `).join('')}
+                  ${copyChips.map(ch => {
+                    const cid = 'cp_' + (++copySeq);
+                    this._cardCopyMap[cid] = { value: ch.copyValue, label: ch.toastLabel };
+                    return `
+                      <button
+                        type="button"
+                        class="check-chip"
+                        data-wd-copy-id="${cid}"
+                        title="คลิกเพื่อคัดลอก ${esc(ch.toastLabel)}"
+                        style="padding:4px 9px;font-size:0.76rem;cursor:pointer;max-width:100%;"
+                      >
+                        <i data-lucide="${ch.isSecret ? 'key-round' : 'copy'}" style="width:12px;height:12px;color:${meta.color};flex-shrink:0;"></i>
+                        <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:210px;">
+                          <strong>${esc(ch.shortLabel)}:</strong> ${esc(ch.displayValue)}
+                        </span>
+                      </button>
+                    `;
+                  }).join('')}
                 </div>
               ` : `
                 <p class="text-xs text-muted" style="margin:4px 0;">
-                  ${doc.ocrText ? 'มีข้อความ OCR ที่ถอดไว้แล้ว — คลิกการ์ดเพื่อเปิดดูหรือคัดลอก' : 'คลิกการ์ดเพื่อดูรูปต้นฉบับ หรือกดปุ่ม OCR เพื่อถอดข้อความ'}
+                  ${doc.ocrText ? 'มีข้อความ OCR ที่ถอดไว้แล้ว — คลิกการ์ดเพื่อเปิดดูหรือคัดลอก' : 'คลิกการ์ดเพื่อดูรายละเอียด รูปต้นฉบับ หรือกดปุ่ม OCR'}
                 </p>
               `}
 
@@ -725,40 +850,58 @@ NEXUS.MOD_PIN = {
   },
 
   _buildQuickCopyChips(doc) {
+    const d = this._parseDocData(doc);
+    const t = doc.docType || 'other';
     const chips = [];
-    if (doc.idNumber) {
-      chips.push({
-        shortLabel: 'เลขประจำตัว',
-        displayValue: doc.idNumber,
-        copyValue: doc.idNumber,
-        toastLabel: 'เลขประจำตัว'
-      });
+    const cut = (str, n = 26) => (str.length > n ? str.slice(0, n) + '…' : str);
+
+    if (t === 'id_card') {
+      if (d.idNumber) chips.push({ shortLabel: '13 หลัก', displayValue: d.idNumber, copyValue: this._cleanDigits(d.idNumber), toastLabel: 'เลขบัตรประชาชน (ตัดขีด)' });
+      if (d.holderName) chips.push({ shortLabel: 'ชื่อ', displayValue: cut(d.holderName), copyValue: d.holderName, toastLabel: 'ชื่อ-สกุล' });
+      if (d.laserCode) chips.push({ shortLabel: 'Laser ID', displayValue: '••••••••', copyValue: d.laserCode, toastLabel: 'เลขหลังบัตร (Laser ID)', isSecret: true });
+      if (d.address) chips.push({ shortLabel: 'ที่อยู่', displayValue: cut(d.address, 24), copyValue: d.address, toastLabel: 'ที่อยู่ตามบัตร' });
+    } else if (t === 'gov_card') {
+      if (d.idNumber) chips.push({ shortLabel: 'เลขบัตร', displayValue: d.idNumber, copyValue: d.idNumber, toastLabel: 'เลขบัตรข้าราชการ' });
+      const combined = [d.holderName, d.position, d.department].filter(Boolean).join(' ');
+      if (combined) chips.push({ shortLabel: 'ชื่อ-สังกัด', displayValue: cut(combined, 28), copyValue: combined, toastLabel: 'ชื่อ-ตำแหน่ง-สังกัด' });
+    } else if (t === 'license') {
+      if (d.idNumber) chips.push({ shortLabel: 'เลขใบอนุญาต', displayValue: d.idNumber, copyValue: d.idNumber, toastLabel: 'เลขที่ใบอนุญาตขับขี่' });
+      if (d.licenseType) chips.push({ shortLabel: 'ประเภท', displayValue: cut(d.licenseType, 22), copyValue: d.licenseType, toastLabel: 'ประเภทใบอนุญาต' });
+    } else if (t === 'passport') {
+      if (d.idNumber) chips.push({ shortLabel: 'Passport', displayValue: d.idNumber, copyValue: d.idNumber, toastLabel: 'เลขที่หนังสือเดินทาง' });
+      if (d.holderName) chips.push({ shortLabel: 'Name', displayValue: cut(d.holderName), copyValue: d.holderName, toastLabel: 'ชื่อ-สกุลภาษาอังกฤษ' });
+    } else if (t === 'bookbank') {
+      if (d.accountNo) {
+        const bankShort = d.bankName ? d.bankName.split('(')[0].trim() : 'เลขบัญชี';
+        chips.push({ shortLabel: bankShort, displayValue: d.accountNo, copyValue: this._cleanDigits(d.accountNo), toastLabel: 'เลขที่บัญชี (ตัดขีดแล้ว)' });
+      }
+      if (d.promptPay) chips.push({ shortLabel: 'พร้อมเพย์', displayValue: d.promptPay, copyValue: this._cleanDigits(d.promptPay), toastLabel: 'เลขพร้อมเพย์ (ตัดขีดแล้ว)' });
+      if (d.holderName) chips.push({ shortLabel: 'ชื่อบัญชี', displayValue: cut(d.holderName), copyValue: d.holderName, toastLabel: 'ชื่อบัญชี' });
+    } else if (t === 'vehicle') {
+      if (d.idNumber) chips.push({ shortLabel: 'ทะเบียน', displayValue: d.idNumber, copyValue: d.idNumber, toastLabel: 'เลขทะเบียนรถ' });
+      if (d.vehicleModel) chips.push({ shortLabel: 'รุ่นรถ', displayValue: cut(d.vehicleModel, 22), copyValue: d.vehicleModel, toastLabel: 'ยี่ห้อ/รุ่นรถ' });
+      if (d.insuranceInfo) chips.push({ shortLabel: 'ประกัน', displayValue: cut(d.insuranceInfo, 22), copyValue: d.insuranceInfo, toastLabel: 'ข้อมูลประกันภัย' });
+    } else if (t === 'house_reg') {
+      if (d.idNumber) chips.push({ shortLabel: 'รหัสบ้าน', displayValue: d.idNumber, copyValue: this._cleanDigits(d.idNumber), toastLabel: 'เลขรหัสประจำบ้าน 11 หลัก' });
+      if (d.address) {
+        const fullAddr = d.idNumber ? `${d.address} (รหัสประจำบ้าน ${d.idNumber})` : d.address;
+        chips.push({ shortLabel: 'ที่อยู่เต็ม', displayValue: cut(d.address, 24), copyValue: fullAddr, toastLabel: 'ที่อยู่พร้อมรหัสประจำบ้าน' });
+      }
+    } else if (t === 'name_change') {
+      if (d.holderName) chips.push({ shortLabel: 'ชื่อใหม่', displayValue: cut(d.holderName), copyValue: d.holderName, toastLabel: 'ชื่อ-สกุลใหม่' });
+      if (d.oldName) chips.push({ shortLabel: 'ชื่อเดิม', displayValue: cut(d.oldName), copyValue: d.oldName, toastLabel: 'ชื่อ-สกุลเดิม' });
+      if (d.idNumber) chips.push({ shortLabel: 'เลขหนังสือ', displayValue: d.idNumber, copyValue: d.idNumber, toastLabel: 'เลขที่หนังสือสำคัญ' });
+    } else if (t === 'credential') {
+      if (d.username) chips.push({ shortLabel: 'User', displayValue: cut(d.username, 22), copyValue: d.username, toastLabel: 'ชื่อผู้ใช้งาน (Username)' });
+      if (d.secretValue) chips.push({ shortLabel: 'รหัสผ่าน', displayValue: '••••••••', copyValue: d.secretValue, toastLabel: 'รหัสผ่าน / PIN', isSecret: true });
+      if (d.systemName) chips.push({ shortLabel: 'ระบบ', displayValue: cut(d.systemName, 20), copyValue: d.systemName, toastLabel: 'ชื่อระบบ/URL' });
+    } else {
+      if (d.idNumber) chips.push({ shortLabel: 'เลขที่', displayValue: d.idNumber, copyValue: d.idNumber, toastLabel: 'เลขที่เอกสาร' });
+      if (d.holderName) chips.push({ shortLabel: 'ชื่อ/หน่วยงาน', displayValue: cut(d.holderName), copyValue: d.holderName, toastLabel: 'ชื่อ/หน่วยงาน' });
+      if (d.accountNo) chips.push({ shortLabel: 'บัญชี', displayValue: d.accountNo, copyValue: this._cleanDigits(d.accountNo), toastLabel: 'เลขที่บัญชี' });
+      if (d.address) chips.push({ shortLabel: 'รายละเอียด', displayValue: cut(d.address, 24), copyValue: d.address, toastLabel: 'รายละเอียด' });
     }
-    if (doc.accountNo) {
-      const bankShort = doc.bankName ? doc.bankName.split('(')[0].trim() : 'บัญชี';
-      chips.push({
-        shortLabel: bankShort,
-        displayValue: doc.accountNo,
-        copyValue: doc.accountNo,
-        toastLabel: 'เลขที่บัญชีธนาคาร'
-      });
-    }
-    if (doc.holderName) {
-      chips.push({
-        shortLabel: 'ชื่อ',
-        displayValue: doc.holderName,
-        copyValue: doc.holderName,
-        toastLabel: 'ชื่อ-สกุล'
-      });
-    }
-    if (doc.address) {
-      chips.push({
-        shortLabel: 'ที่อยู่',
-        displayValue: doc.address.length > 26 ? doc.address.slice(0, 26) + '…' : doc.address,
-        copyValue: doc.address,
-        toastLabel: 'ที่อยู่'
-      });
-    }
+
     return chips;
   },
 
@@ -879,13 +1022,14 @@ NEXUS.MOD_PIN = {
     }
   },
 
-  /* ==================== 7. หน้าต่างดูเอกสาร & รูป Private (Preview Drawer) ==================== */
+  /* ==================== 7. หน้าต่างดูเอกสาร & รูป Private (Preview Drawer + Masking + 1-Click Copy) ==================== */
 
   async openDocPreview(doc) {
     if (!doc) return;
     const esc = NEXUS.UI.escapeHtml;
     const meta = this._getTypeMeta(doc.docType);
-    const expInfo = this._getExpiryStatus(doc.expiryDate);
+    const parsed = this._parseDocData(doc);
+    const schema = this._getSchema(doc.docType);
 
     const toolbarHtml = `
       ${doc.hasFile ? `
@@ -904,16 +1048,86 @@ NEXUS.MOD_PIN = {
       </button>
     `;
 
-    const fields = [
-      { label: 'เลขประจำตัว (13 หลัก / บัตร)', val: doc.idNumber },
-      { label: 'ชื่อ-สกุลบนเอกสาร', val: doc.holderName },
-      { label: 'ธนาคาร', val: doc.bankName },
-      { label: 'เลขที่บัญชีธนาคาร', val: doc.accountNo },
-      { label: 'ที่อยู่', val: doc.address },
-      { label: 'วันที่ออกบัตร/เอกสาร', val: doc.issueDate ? NEXUS.UI.formatDateTH(doc.issueDate) : '' },
-      { label: 'วันหมดอายุ', val: doc.expiryDate ? NEXUS.UI.formatDateTH(doc.expiryDate) + (expInfo ? ` (${expInfo.label})` : '') : '' },
-      { label: 'หมายเหตุ', val: doc.notes }
-    ].filter(f => f.val);
+    // สร้างรายการฟิลด์ตามสคีมาของประเภทเอกสารนั้น + รองรับฟิลด์เก่าที่เคยกรอกไว้
+    const previewFields = [];
+    const usedKeys = new Set();
+
+    schema.forEach(f => {
+      usedKeys.add(f.key);
+      if (typeof f.hideWhen === 'function' && f.hideWhen(parsed)) return;
+      const rawVal = String(parsed[f.key] || '').trim();
+      if (!rawVal) return;
+
+      let displayVal = rawVal;
+      let copyVal = rawVal;
+      let badgeHtml = '';
+
+      if (f.type === 'date') {
+        displayVal = NEXUS.UI.formatDateTH(rawVal);
+        if (f.key === 'expiryDate' || f.key === 'insuranceExpiry') {
+          const threshold = (doc.docType === 'passport' && f.key === 'expiryDate') ? 180 : 60;
+          const st = this._getDateExpiryStatus(rawVal, threshold);
+          if (st) badgeHtml = ` <span class="badge ${st.cls}" style="font-size:0.68rem;margin-left:4px;">${esc(st.label)}</span>`;
+        }
+      }
+
+      if (f.copyCleanDigits) {
+        copyVal = this._cleanDigits(rawVal);
+      }
+
+      previewFields.push({
+        key: f.key,
+        label: f.label.replace(/\s*\([^)]*เตือน[^)]*\)/g, ''),
+        rawVal,
+        displayVal,
+        copyVal,
+        copyHint: f.copyCleanDigits ? 'คัดลอก (ตัดขีดอัตโนมัติ)' : 'คัดลอก',
+        masked: Boolean(f.masked),
+        badgeHtml
+      });
+    });
+
+    // กรณีเอกสารเดิมมีข้อมูลคอลัมน์เก่าที่อยู่นอกสคีมาปัจจุบัน ให้แสดงด้วยเพื่อไม่ให้ข้อมูลตกหล่น
+    const legacyFallbacks = [
+      { key: 'idNumber',   label: 'เลขประจำตัว' },
+      { key: 'holderName', label: 'ชื่อ-สกุลบนเอกสาร' },
+      { key: 'bankName',   label: 'ชื่อธนาคาร' },
+      { key: 'accountNo',  label: 'เลขที่บัญชีธนาคาร', copyCleanDigits: true },
+      { key: 'address',    label: 'ที่อยู่' },
+      { key: 'issueDate',  label: 'วันที่ออกเอกสาร', isDate: true },
+      { key: 'expiryDate', label: 'วันหมดอายุ', isDate: true }
+    ];
+    legacyFallbacks.forEach(lf => {
+      if (usedKeys.has(lf.key)) return;
+      const rawVal = String(parsed[lf.key] || '').trim();
+      if (!rawVal) return;
+      previewFields.push({
+        key: lf.key,
+        label: lf.label,
+        rawVal,
+        displayVal: lf.isDate ? NEXUS.UI.formatDateTH(rawVal) : rawVal,
+        copyVal: lf.copyCleanDigits ? this._cleanDigits(rawVal) : rawVal,
+        copyHint: 'คัดลอก',
+        masked: false,
+        badgeHtml: ''
+      });
+    });
+
+    if (parsed._plainNotes) {
+      previewFields.push({
+        key: '_plainNotes',
+        label: 'หมายเหตุเพิ่มเติม',
+        rawVal: parsed._plainNotes,
+        displayVal: parsed._plainNotes,
+        copyVal: parsed._plainNotes,
+        copyHint: 'คัดลอกหมายเหตุ',
+        masked: false,
+        badgeHtml: ''
+      });
+    }
+
+    // ปุ่มคัดลอกชุดข้อมูลรวมอัจฉริยะเฉพาะประเภท
+    const comboCopy = this._buildComboCopyAction(doc.docType, parsed);
 
     const bodyHtml = `
       ${doc.hasFile ? `
@@ -927,19 +1141,36 @@ NEXUS.MOD_PIN = {
         </div>
       `}
 
-      ${fields.length > 0 ? `
+      ${previewFields.length > 0 ? `
         <div class="reader-card" style="background:var(--bg-surface);">
-          <div style="font-weight:700;font-size:0.9rem;margin-bottom:4px;">ข้อมูลสำคัญ (แตะเพื่อคัดลอก)</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <span style="font-weight:700;font-size:0.9rem;">ข้อมูลสำคัญ (${esc(meta.label)})</span>
+            ${comboCopy ? `
+              <button type="button" id="wdPvComboCopy" class="btn btn-outline btn-sm" style="font-size:0.75rem;padding:4px 10px;">
+                <i data-lucide="clipboard-copy"></i> ${esc(comboCopy.btnLabel)}
+              </button>
+            ` : ''}
+          </div>
           <div style="display:flex;flex-direction:column;gap:8px;">
-            ${fields.map(f => `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:var(--radius-sm);background:var(--bg-subtle);border:1px solid var(--border-color);">
-                <div style="min-width:0;">
-                  <div class="text-xs text-muted">${esc(f.label)}</div>
-                  <div style="font-weight:600;font-size:0.9rem;word-break:break-word;">${esc(f.val)}</div>
+            ${previewFields.map((f, idx) => `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:var(--radius-sm);background:var(--bg-subtle);border:1px solid var(--border-color);">
+                <div style="min-width:0;flex:1;">
+                  <div class="text-xs text-muted">${esc(f.label)}${f.badgeHtml}</div>
+                  <div
+                    id="wdPvFieldVal_${idx}"
+                    style="font-weight:600;font-size:0.92rem;word-break:break-word;margin-top:2px;${f.masked ? 'letter-spacing:0.12em;' : ''}"
+                  >${f.masked ? '••••••••••••' : esc(f.displayVal)}</div>
                 </div>
-                <button type="button" class="btn-icon-sm" data-pv-copy="${esc(f.val)}" title="คัดลอก">
-                  <i data-lucide="copy"></i>
-                </button>
+                <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+                  ${f.masked ? `
+                    <button type="button" class="btn-icon-sm" data-pv-reveal="${idx}" title="กดเพื่อแสดง/ซ่อนข้อมูลลับ" aria-label="แสดงหรือซ่อนข้อมูล">
+                      <i data-lucide="eye"></i>
+                    </button>
+                  ` : ''}
+                  <button type="button" class="btn-icon-sm" data-pv-copy-idx="${idx}" title="${esc(f.copyHint)}" aria-label="${esc(f.copyHint)}">
+                    <i data-lucide="copy"></i>
+                  </button>
+                </div>
               </div>
             `).join('')}
           </div>
@@ -963,7 +1194,6 @@ NEXUS.MOD_PIN = {
 
     NEXUS.UI.openPreview(doc.title, `${meta.label} • อัปเดต ${NEXUS.UI.formatDateTH(doc.updatedAt)}`, bodyHtml, toolbarHtml);
 
-    // ผูกปุ่มต่างๆ ใน Preview Drawer
     const btnCert = document.getElementById('wdPvCert');
     if (btnCert) {
       btnCert.addEventListener('click', () => {
@@ -973,9 +1203,7 @@ NEXUS.MOD_PIN = {
     }
 
     const btnOcr = document.getElementById('wdPvOcr');
-    if (btnOcr) {
-      btnOcr.addEventListener('click', () => this._runOcrOnSavedDoc(doc));
-    }
+    if (btnOcr) btnOcr.addEventListener('click', () => this._runOcrOnSavedDoc(doc));
 
     const btnEdit = document.getElementById('wdPvEdit');
     if (btnEdit) {
@@ -993,14 +1221,76 @@ NEXUS.MOD_PIN = {
       btnCopyOcr.addEventListener('click', () => NEXUS.UI.copyText(doc.ocrText, 'คัดลอกข้อความ OCR ทั้งหมดแล้ว'));
     }
 
-    document.querySelectorAll('#previewDrawerBody [data-pv-copy]').forEach(btn => {
-      btn.addEventListener('click', () => NEXUS.UI.copyText(btn.getAttribute('data-pv-copy'), 'คัดลอกข้อมูลแล้ว'));
+    const btnCombo = document.getElementById('wdPvComboCopy');
+    if (btnCombo && comboCopy) {
+      btnCombo.addEventListener('click', () => NEXUS.UI.copyText(comboCopy.copyText, comboCopy.toastMsg));
+    }
+
+    // ผูกปุ่มคัดลอกรายช่อง (อ่านค่าจากตัวแปรในหน่วยความจำโดยตรง)
+    document.querySelectorAll('#previewDrawerBody [data-pv-copy-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-pv-copy-idx'));
+        const f = previewFields[idx];
+        if (!f) return;
+        NEXUS.UI.copyText(f.copyVal, `คัดลอก${f.label}แล้ว`);
+      });
     });
 
-    // โหลดภาพ Private แบบอะซิงโครนัส
+    // ผูกปุ่มลูกตาเปิด/ปิดดูข้อมูลลับ (Laser ID / รหัสผ่าน)
+    document.querySelectorAll('#previewDrawerBody [data-pv-reveal]').forEach(btn => {
+      let revealed = false;
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-pv-reveal'));
+        const f = previewFields[idx];
+        const valEl = document.getElementById(`wdPvFieldVal_${idx}`);
+        if (!f || !valEl) return;
+        revealed = !revealed;
+        valEl.textContent = revealed ? f.displayVal : '••••••••••••';
+        valEl.style.letterSpacing = revealed ? 'normal' : '0.12em';
+        btn.innerHTML = `<i data-lucide="${revealed ? 'eye-off' : 'eye'}"></i>`;
+        if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+      });
+    });
+
     if (doc.hasFile) {
       this._hydratePreviewImage(doc);
     }
+  },
+
+  _buildComboCopyAction(docType, parsed) {
+    if (docType === 'gov_card') {
+      const parts = [parsed.holderName, parsed.position, parsed.department].filter(Boolean);
+      if (parts.length >= 2) {
+        return {
+          btnLabel: 'คัดลอกชื่อ-ตำแหน่ง-สังกัด',
+          copyText: parts.join(' '),
+          toastMsg: 'คัดลอกชื่อ ตำแหน่ง และสังกัดแล้ว'
+        };
+      }
+    }
+    if (docType === 'bookbank' && parsed.accountNo) {
+      const lines = [
+        parsed.bankName ? `ธนาคาร: ${parsed.bankName}` : '',
+        `เลขที่บัญชี: ${this._cleanDigits(parsed.accountNo)}`,
+        parsed.holderName ? `ชื่อบัญชี: ${parsed.holderName}` : ''
+      ].filter(Boolean);
+      return {
+        btnLabel: 'คัดลอกข้อมูลโอนเงิน',
+        copyText: lines.join('\n'),
+        toastMsg: 'คัดลอกข้อมูลบัญชีสำหรับโอนเงินแล้ว'
+      };
+    }
+    if (docType === 'house_reg' && parsed.address) {
+      const text = parsed.idNumber
+        ? `${parsed.address}\nรหัสประจำบ้าน: ${parsed.idNumber}`
+        : parsed.address;
+      return {
+        btnLabel: 'คัดลอกที่อยู่ + รหัสบ้าน',
+        copyText: text,
+        toastMsg: 'คัดลอกที่อยู่พร้อมเลขรหัสประจำบ้านแล้ว'
+      };
+    }
+    return null;
   },
 
   async _hydratePreviewImage(doc) {
@@ -1044,18 +1334,22 @@ NEXUS.MOD_PIN = {
     }
   },
 
-  /* ==================== 8. เพิ่ม / แก้ไขเอกสารส่วนตัว + ปุ่ม OCR ทันที ==================== */
+  /* ==================== 8. เพิ่ม / แก้ไขเอกสารส่วนตัว (Dynamic Schema-Driven Form + OCR) ==================== */
 
   openFormModal(editDoc = null) {
     const isEdit = Boolean(editDoc);
     const esc = NEXUS.UI.escapeHtml;
     this._selectedUploadFile = null;
 
+    const parsed = isEdit ? this._parseDocData(editDoc) : {};
+    this._draftFormValues = Object.assign({}, parsed);
+
     const curType = isEdit ? (editDoc.docType || 'other') : 'id_card';
-    const curTitle = isEdit ? (editDoc.title || '') : 'บัตรประจำตัวประชาชน';
+    const curTitle = isEdit ? (editDoc.title || '') : this._getTypeMeta(curType).label;
 
     const bodyHtml = `
       <form id="walletDocForm" class="auth-form">
+        <!-- ส่วนคงที่ด้านบน: ประเภทเอกสาร + ชื่อเรียก -->
         <div class="form-row">
           <div class="form-group">
             <label for="wdDocType">ประเภทเอกสาร <span style="color:var(--danger);">*</span></label>
@@ -1065,23 +1359,23 @@ NEXUS.MOD_PIN = {
           </div>
           <div class="form-group">
             <label for="wdTitle">ชื่อเรียกเอกสาร <span style="color:var(--danger);">*</span></label>
-            <input type="text" id="wdTitle" value="${esc(curTitle)}" placeholder="เช่น บัตรประชาชน (ปอ) หรือ หน้าสมุดบัญชีกรุงไทย" required />
+            <input type="text" id="wdTitle" value="${esc(curTitle)}" placeholder="เช่น บัตรประชาชน (ล่าสุด) หรือ บัญชีกรุงไทย" required />
           </div>
         </div>
 
         <!-- โซนอัปโหลดรูป + ปุ่มถอดข้อความ OCR ทันที -->
-        <div class="dropzone" id="wdDropzone" style="padding:16px;">
+        <div class="dropzone" id="wdDropzone" style="padding:14px;">
           <i data-lucide="image-plus"></i>
-          <div style="font-weight:600;font-size:0.9rem;" id="wdFileLabel">
+          <div style="font-weight:600;font-size:0.88rem;" id="wdFileLabel">
             ${isEdit && editDoc.hasFile
               ? `มีรูปต้นฉบับแล้ว (${esc(editDoc.fileName || 'ไฟล์เดิม')}) — คลิกหรือลากวางเพื่อเปลี่ยนรูป`
-              : 'คลิกเลือกรูปเอกสาร หรือลากวางที่นี่ (JPG, PNG, WebP แนะนำสำหรับทำสำเนาและ OCR)'}
+              : 'คลิกเลือกรูปเอกสาร หรือลากวางที่นี่ (JPG, PNG, WebP, PDF — ไม่บังคับสำหรับรหัสผ่าน/PIN)'}
           </div>
-          <div class="text-xs text-muted" style="margin-top:4px;">จัดเก็บในโฟลเดอร์ส่วนตัว (Private) ไม่เปิดแชร์สาธารณะ</div>
+          <div class="text-xs text-muted" style="margin-top:3px;">จัดเก็บในโฟลเดอร์ส่วนตัว (Private) ไม่เปิดแชร์สาธารณะ</div>
           <input type="file" id="wdFileInput" accept="image/*,application/pdf" class="hidden" />
         </div>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;border-radius:var(--radius-sm);background:var(--navy-50);border:1px solid var(--border-strong);">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 12px;border-radius:var(--radius-sm);background:var(--navy-50);border:1px solid var(--border-strong);">
           <span class="text-xs text-muted">ถอดข้อความภาษาไทยและดึงเลข 13 หลัก / เลขบัญชีจากรูปอัตโนมัติ</span>
           <button
             type="button"
@@ -1093,52 +1387,27 @@ NEXUS.MOD_PIN = {
           </button>
         </div>
 
-        <div class="form-row">
-          <div class="form-group">
-            <label for="wdIdNumber">เลขประจำตัว (13 หลัก / เลขบัตรข้าราชการ / พาสปอร์ต)</label>
-            <input type="text" id="wdIdNumber" value="${isEdit ? esc(editDoc.idNumber) : ''}" placeholder="เช่น 1-1000-00000-00-0" />
+        <!-- ส่วน Dynamic Fields: เปลี่ยนชุดช่องกรอกอัตโนมัติตามประเภทเอกสาร -->
+        <div id="wdDynamicSection" style="padding:12px 14px;border-radius:var(--radius-md);background:var(--bg-subtle);border:1px solid var(--border-color);display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span id="wdDynamicHeading" style="font-weight:700;font-size:0.86rem;color:var(--navy-800);display:inline-flex;align-items:center;gap:6px;">
+              <i data-lucide="${esc(this._getTypeMeta(curType).icon)}" style="width:15px;height:15px;"></i>
+              <span>รายละเอียด: ${esc(this._getTypeMeta(curType).label)}</span>
+            </span>
+            <span class="text-xs text-muted">ปรับช่องกรอกตามประเภทอัตโนมัติ</span>
           </div>
-          <div class="form-group">
-            <label for="wdHolderName">ยศ - ชื่อ - สกุล บนเอกสาร</label>
-            <input type="text" id="wdHolderName" value="${isEdit ? esc(editDoc.holderName) : ''}" placeholder="เช่น ร.ต.อ. วัชร์ชัยนันท์ บุญไพโรจน์" />
-          </div>
+          <div id="wdDynamicFieldsHost" style="display:flex;flex-direction:column;gap:10px;"></div>
         </div>
 
-        <div class="form-row">
-          <div class="form-group">
-            <label for="wdBankName">ชื่อธนาคาร (กรณี Bookbank)</label>
-            <input type="text" id="wdBankName" value="${isEdit ? esc(editDoc.bankName) : ''}" placeholder="เช่น ธนาคารกรุงไทย (KTB)" />
-          </div>
-          <div class="form-group">
-            <label for="wdAccountNo">เลขที่บัญชีธนาคาร</label>
-            <input type="text" id="wdAccountNo" value="${isEdit ? esc(editDoc.accountNo) : ''}" placeholder="เช่น 000-0-00000-0" />
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
-            <label for="wdIssueDate">วันที่ออกบัตร/เอกสาร</label>
-            <input type="date" id="wdIssueDate" value="${isEdit ? esc(this._toInputDate(editDoc.issueDate)) : ''}" />
-          </div>
-          <div class="form-group">
-            <label for="wdExpiryDate">วันหมดอายุ (ระบบจะแจ้งเตือนก่อน 60 วัน)</label>
-            <input type="date" id="wdExpiryDate" value="${isEdit ? esc(this._toInputDate(editDoc.expiryDate)) : ''}" />
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label for="wdAddress">ที่อยู่ตามเอกสาร (ทะเบียนบ้าน / บัตรประชาชน)</label>
-          <textarea id="wdAddress" rows="2" placeholder="ระบุที่อยู่สำหรับกดคัดลอก 1 คลิก...">${isEdit ? esc(editDoc.address) : ''}</textarea>
-        </div>
-
+        <!-- ส่วนคงที่ด้านล่าง: OCR Text + หมายเหตุเพิ่มเติม -->
         <div class="form-group">
           <label for="wdOcrText">ข้อความที่ถอดจากรูป (OCR Text — แก้ไขเพิ่มเติมได้)</label>
-          <textarea id="wdOcrText" class="font-doc" rows="4" placeholder="กดปุ่ม 'ถอดข้อความ OCR ทันที' ด้านบน หรือพิมพ์รายละเอียดที่ต้องการคัดลอก...">${isEdit ? esc(editDoc.ocrText) : ''}</textarea>
+          <textarea id="wdOcrText" class="font-doc" rows="3" placeholder="กดปุ่ม 'ถอดข้อความ OCR ทันที' ด้านบน หรือพิมพ์รายละเอียดเพิ่มเติม...">${isEdit ? esc(editDoc.ocrText) : ''}</textarea>
         </div>
 
         <div class="form-group">
           <label for="wdNotes">หมายเหตุเพิ่มเติม</label>
-          <input type="text" id="wdNotes" value="${isEdit ? esc(editDoc.notes) : ''}" placeholder="เช่น สาขาบัญชี, วันที่เปลี่ยนชื่อ ฯลฯ" />
+          <input type="text" id="wdNotes" value="${esc(parsed._plainNotes || '')}" placeholder="บันทึกช่วยจำเพิ่มเติม..." />
         </div>
       </form>
     `;
@@ -1157,7 +1426,148 @@ NEXUS.MOD_PIN = {
       { large: true }
     );
 
+    this._renderDynamicFields(curType);
     this._bindFormEvents(editDoc);
+  },
+
+  _renderDynamicFields(docType) {
+    const host = document.getElementById('wdDynamicFieldsHost');
+    const heading = document.getElementById('wdDynamicHeading');
+    if (!host) return;
+
+    const esc = NEXUS.UI.escapeHtml;
+    const meta = this._getTypeMeta(docType);
+    const schema = this._getSchema(docType);
+    const vals = this._draftFormValues || {};
+
+    if (heading) {
+      heading.innerHTML = `<i data-lucide="${esc(meta.icon)}" style="width:15px;height:15px;color:${meta.color};"></i><span>รายละเอียด: ${esc(meta.label)}</span>`;
+      if (window.lucide) window.lucide.createIcons({ nodes: [heading] });
+    }
+
+    const renderSingleField = (f) => {
+      const rawVal = vals[f.key] != null ? String(vals[f.key]) : '';
+      const val = f.type === 'date' ? this._toInputDate(rawVal) : rawVal;
+      const isHidden = typeof f.hideWhen === 'function' && f.hideWhen(vals);
+      const id = `wdDyn_${f.key}`;
+
+      let controlHtml = '';
+      if (f.type === 'textarea') {
+        controlHtml = `<textarea id="${id}" data-wd-field="${esc(f.key)}" rows="2" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea>`;
+      } else if (f.type === 'select') {
+        const opts = Array.isArray(f.options) ? f.options : [];
+        const hasVal = val && opts.includes(val);
+        controlHtml = `
+          <select id="${id}" data-wd-field="${esc(f.key)}">
+            ${!hasVal && val ? `<option value="${esc(val)}" selected>${esc(val)}</option>` : ''}
+            ${opts.map((o, i) => `<option value="${esc(o)}"${(val === o || (!val && i === 0)) ? ' selected' : ''}>${esc(o)}</option>`).join('')}
+          </select>
+        `;
+      } else if (f.type === 'secret') {
+        controlHtml = `
+          <div style="position:relative;display:flex;align-items:center;">
+            <input
+              type="password"
+              id="${id}"
+              data-wd-field="${esc(f.key)}"
+              value="${esc(val)}"
+              placeholder="${esc(f.placeholder || '')}"
+              autocomplete="new-password"
+              style="width:100%;padding-right:38px;"
+            />
+            <button
+              type="button"
+              class="btn-icon-sm"
+              data-wd-toggle-secret="${id}"
+              title="แสดง/ซ่อนข้อมูลลับ"
+              style="position:absolute;right:5px;width:28px;height:28px;"
+            >
+              <i data-lucide="eye"></i>
+            </button>
+          </div>
+        `;
+      } else if (f.type === 'date') {
+        controlHtml = `<input type="date" id="${id}" data-wd-field="${esc(f.key)}" value="${esc(val)}" />`;
+      } else {
+        controlHtml = `<input type="text" id="${id}" data-wd-field="${esc(f.key)}" value="${esc(val)}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" />`;
+      }
+
+      return `
+        <div class="form-group wd-dyn-field-wrap${isHidden ? ' hidden' : ''}" data-wd-wrap="${esc(f.key)}" style="margin-bottom:0;">
+          <label for="${id}">${esc(f.label)}</label>
+          ${controlHtml}
+        </div>
+      `;
+    };
+
+    // จัดกลุ่ม 2 ช่องต่อแถว ยกเว้นฟิลด์ที่กำหนด fullWidth: true
+    let html = '';
+    let pairBuf = [];
+
+    const flushPair = () => {
+      if (pairBuf.length === 0) return;
+      if (pairBuf.length === 1) {
+        html += renderSingleField(pairBuf[0]);
+      } else {
+        html += `<div class="form-row">${pairBuf.map(renderSingleField).join('')}</div>`;
+      }
+      pairBuf = [];
+    };
+
+    schema.forEach(f => {
+      if (f.fullWidth) {
+        flushPair();
+        html += renderSingleField(f);
+      } else {
+        pairBuf.push(f);
+        if (pairBuf.length === 2) flushPair();
+      }
+    });
+    flushPair();
+
+    host.innerHTML = html;
+
+    // ผูกปุ่มลูกตาเปิด/ปิดช่อง secret
+    host.querySelectorAll('[data-wd-toggle-secret]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-wd-toggle-secret');
+        const inputEl = document.getElementById(targetId);
+        if (!inputEl) return;
+        const nextType = inputEl.type === 'password' ? 'text' : 'password';
+        inputEl.type = nextType;
+        btn.innerHTML = `<i data-lucide="${nextType === 'text' ? 'eye-off' : 'eye'}"></i>`;
+        if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+      });
+    });
+
+    // อัปเดตเงื่อนไข hideWhen แบบเรียลไทม์ (เช่น เลือกใบขับขี่ "ตลอดชีพ" -> ซ่อนวันหมดอายุ)
+    const syncConditions = () => {
+      this._captureCurrentDynamicValues();
+      schema.forEach(f => {
+        if (typeof f.hideWhen !== 'function') return;
+        const wrap = host.querySelector(`[data-wd-wrap="${f.key}"]`);
+        if (wrap) wrap.classList.toggle('hidden', Boolean(f.hideWhen(this._draftFormValues)));
+      });
+    };
+
+    host.querySelectorAll('[data-wd-field]').forEach(el => {
+      el.addEventListener('change', syncConditions);
+      el.addEventListener('input', () => {
+        const k = el.getAttribute('data-wd-field');
+        if (k) this._draftFormValues[k] = el.value;
+      });
+    });
+
+    if (window.lucide) window.lucide.createIcons({ nodes: [host] });
+  },
+
+  _captureCurrentDynamicValues() {
+    const host = document.getElementById('wdDynamicFieldsHost');
+    if (!host) return;
+    host.querySelectorAll('[data-wd-field]').forEach(el => {
+      const k = el.getAttribute('data-wd-field');
+      if (k) this._draftFormValues[k] = el.value;
+    });
   },
 
   _bindFormEvents(editDoc) {
@@ -1170,11 +1580,18 @@ NEXUS.MOD_PIN = {
     const btnOcr = document.getElementById('btnWdFormOcr');
 
     const defaultTitleSet = new Set(this.DOC_TYPES.map(t => t.label));
-    if (typeSel && titleEl && !isEdit) {
+    if (typeSel) {
       typeSel.addEventListener('change', () => {
-        const meta = this._getTypeMeta(typeSel.value);
-        if (!titleEl.value.trim() || defaultTitleSet.has(titleEl.value.trim())) {
-          titleEl.value = meta.label;
+        // เก็บค่าที่กรอกค้างไว้ก่อนสลับประเภทเอกสาร
+        this._captureCurrentDynamicValues();
+        const nextType = typeSel.value || 'other';
+        this._renderDynamicFields(nextType);
+
+        if (titleEl && !isEdit) {
+          const meta = this._getTypeMeta(nextType);
+          if (!titleEl.value.trim() || defaultTitleSet.has(titleEl.value.trim())) {
+            titleEl.value = meta.label;
+          }
         }
       });
     }
@@ -1219,15 +1636,19 @@ NEXUS.MOD_PIN = {
 
           const res = await this.callApi('wallet_ocr', payload);
           const ocrEl = document.getElementById('wdOcrText');
-          const idEl = document.getElementById('wdIdNumber');
-          const bankEl = document.getElementById('wdBankName');
-          const accEl = document.getElementById('wdAccountNo');
-
           if (ocrEl && res.text) ocrEl.value = res.text;
+
           if (res.extracted) {
-            if (res.extracted.idNumber && idEl && !idEl.value.trim()) idEl.value = res.extracted.idNumber;
-            if (res.extracted.bankName && bankEl && !bankEl.value.trim()) bankEl.value = res.extracted.bankName;
-            if (res.extracted.accountNo && accEl && !accEl.value.trim()) accEl.value = res.extracted.accountNo;
+            ['idNumber', 'bankName', 'accountNo'].forEach(k => {
+              if (!res.extracted[k]) return;
+              const fieldEl = document.getElementById(`wdDyn_${k}`);
+              if (fieldEl && !fieldEl.value.trim()) {
+                fieldEl.value = res.extracted[k];
+                this._draftFormValues[k] = res.extracted[k];
+              } else if (!this._draftFormValues[k]) {
+                this._draftFormValues[k] = res.extracted[k];
+              }
+            });
           }
           NEXUS.UI.toast('ถอดข้อความ OCR เรียบร้อยแล้ว กรุณาตรวจสอบความถูกต้องก่อนบันทึก', 'success');
         } catch (err) {
@@ -1250,19 +1671,48 @@ NEXUS.MOD_PIN = {
     const docType = document.getElementById('wdDocType').value || 'other';
     if (!title) return NEXUS.UI.toast('กรุณาระบุชื่อเรียกเอกสาร', 'error');
 
+    this._captureCurrentDynamicValues();
+    const schema = this._getSchema(docType);
+    const vals = this._draftFormValues || {};
+
+    // แยกค่าลงคอลัมน์มาตรฐานของ Google Sheets และก้อนเมทาดาทาสำหรับฟิลด์เสริม
+    const standardData = {
+      idNumber: '',
+      holderName: '',
+      bankName: '',
+      accountNo: '',
+      issueDate: '',
+      expiryDate: '',
+      address: ''
+    };
+    const extraData = {};
+
+    schema.forEach(f => {
+      if (typeof f.hideWhen === 'function' && f.hideWhen(vals)) return;
+      const v = String(vals[f.key] != null ? vals[f.key] : '').trim();
+      if (f.standard) {
+        standardData[f.key] = v;
+      } else if (v) {
+        extraData[f.key] = v;
+      }
+    });
+
+    const plainNotes = (document.getElementById('wdNotes').value || '').trim();
+    const packedNotes = this._packNotes(plainNotes, extraData);
+
     const payload = {
       id: isEdit ? editDoc.id : '',
       docType,
       title,
-      idNumber: (document.getElementById('wdIdNumber').value || '').trim(),
-      holderName: (document.getElementById('wdHolderName').value || '').trim(),
-      bankName: (document.getElementById('wdBankName').value || '').trim(),
-      accountNo: (document.getElementById('wdAccountNo').value || '').trim(),
-      issueDate: document.getElementById('wdIssueDate').value || '',
-      expiryDate: document.getElementById('wdExpiryDate').value || '',
-      address: (document.getElementById('wdAddress').value || '').trim(),
+      idNumber: standardData.idNumber,
+      holderName: standardData.holderName,
+      bankName: standardData.bankName,
+      accountNo: standardData.accountNo,
+      issueDate: standardData.issueDate,
+      expiryDate: standardData.expiryDate,
+      address: standardData.address,
       ocrText: (document.getElementById('wdOcrText').value || '').trim(),
-      notes: (document.getElementById('wdNotes').value || '').trim()
+      notes: packedNotes
     };
 
     try {
@@ -1279,13 +1729,13 @@ NEXUS.MOD_PIN = {
         if (idx >= 0) this._items[idx] = res.item;
         else this._items.unshift(res.item);
 
-        // ล้างแคชภาพเดิมหากมีการเปลี่ยนไฟล์ใหม่
         if (this._selectedUploadFile && this._imageCache[res.item.id]) {
           delete this._imageCache[res.item.id];
         }
       }
 
       this._selectedUploadFile = null;
+      this._draftFormValues = {};
       NEXUS.UI.closeModal();
       this.render();
       NEXUS.UI.toast(isEdit ? 'อัปเดตเอกสารส่วนตัวเรียบร้อยแล้ว' : 'เพิ่มเอกสารเข้ากระเป๋าเรียบร้อยแล้ว', 'success');
@@ -1314,7 +1764,7 @@ NEXUS.MOD_PIN = {
         return;
       }
 
-      // บันทึกข้อความ OCR และข้อมูลที่ดึงได้ (เฉพาะช่องที่ยังว่าง) ลงชีตทันที
+      // บันทึกข้อความ OCR โดยคงค่า notes (รวมเมทาดาทา __NX_META__) เดิมไว้ครบถ้วน
       const saveRes = await this.callApi('wallet_save', {
         id: doc.id,
         docType: doc.docType,
@@ -1514,17 +1964,16 @@ NEXUS.MOD_PIN = {
     const btnEmptyAdd = scope.querySelector('#btnWalletEmptyAdd');
     if (btnEmptyAdd) btnEmptyAdd.addEventListener('click', () => this.openFormModal(null));
 
-    // คัดลอกชิป 1 คลิก
-    scope.querySelectorAll('[data-wd-copy-val]').forEach(btn => {
+    // คัดลอกชิป 1 คลิก (ดึงค่าจากหน่วยความจำ _cardCopyMap)
+    scope.querySelectorAll('[data-wd-copy-id]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const val = btn.getAttribute('data-wd-copy-val') || '';
-        const lbl = btn.getAttribute('data-wd-copy-lbl') || 'ข้อมูล';
-        NEXUS.UI.copyText(val, `คัดลอก${lbl}แล้ว`);
+        const item = this._cardCopyMap[btn.getAttribute('data-wd-copy-id')];
+        if (!item) return;
+        NEXUS.UI.copyText(item.value, `คัดลอก${item.label}แล้ว`);
       });
     });
 
-    // เปิดพรีวิวเอกสาร
     scope.querySelectorAll('[data-wd-open]').forEach(el => {
       el.addEventListener('click', () => {
         const doc = this._items.find(x => x.id === el.getAttribute('data-wd-open'));
@@ -1532,7 +1981,6 @@ NEXUS.MOD_PIN = {
       });
     });
 
-    // ปุ่มทำสำเนาถูกต้อง
     scope.querySelectorAll('[data-wd-cert]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1541,7 +1989,6 @@ NEXUS.MOD_PIN = {
       });
     });
 
-    // ปุ่ม OCR
     scope.querySelectorAll('[data-wd-ocr]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1550,7 +1997,6 @@ NEXUS.MOD_PIN = {
       });
     });
 
-    // แก้ไข / ลบ
     scope.querySelectorAll('[data-wd-edit]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1567,7 +2013,6 @@ NEXUS.MOD_PIN = {
       });
     });
 
-    // ปุ่มในแท็บลิงก์แชร์ชั่วคราว
     scope.querySelectorAll('[data-sh-copy]').forEach(btn => {
       btn.addEventListener('click', () => {
         NEXUS.UI.copyText(btn.getAttribute('data-sh-copy'), 'คัดลอกลิงก์แชร์แล้ว');
@@ -1589,12 +2034,84 @@ NEXUS.MOD_PIN = {
     });
   },
 
+  /* ==================== 11. Schema / Metadata Serializer & Expiry Helpers ==================== */
+
+  _getSchema(typeKey) {
+    return this.DOC_SCHEMAS[typeKey] || this.DOC_SCHEMAS.other;
+  },
+
+  _parseDocData(doc) {
+    if (!doc) return { _plainNotes: '', _extra: {} };
+    const rawNotes = String(doc.notes || '');
+    const markerIdx = rawNotes.indexOf(this.META_MARKER);
+    let plainNotes = rawNotes.trim();
+    let extra = {};
+
+    if (markerIdx >= 0) {
+      plainNotes = rawNotes.slice(0, markerIdx).trim();
+      const jsonStr = rawNotes.slice(markerIdx + this.META_MARKER.length).trim();
+      try {
+        const parsed = JSON.parse(jsonStr);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          extra = parsed;
+        }
+      } catch (e) {
+        extra = {};
+      }
+    }
+
+    return Object.assign(
+      {
+        idNumber: doc.idNumber || '',
+        holderName: doc.holderName || '',
+        bankName: doc.bankName || '',
+        accountNo: doc.accountNo || '',
+        issueDate: doc.issueDate || '',
+        expiryDate: doc.expiryDate || '',
+        address: doc.address || ''
+      },
+      extra,
+      { _plainNotes: plainNotes, _extra: extra }
+    );
+  },
+
+  _packNotes(plainNotes, extraObj) {
+    const cleanPlain = String(plainNotes || '').trim();
+    const cleanExtra = {};
+    let hasExtra = false;
+
+    if (extraObj && typeof extraObj === 'object') {
+      Object.keys(extraObj).forEach(k => {
+        const v = String(extraObj[k] != null ? extraObj[k] : '').trim();
+        if (v) {
+          cleanExtra[k] = v;
+          hasExtra = true;
+        }
+      });
+    }
+
+    if (!hasExtra) return cleanPlain;
+    const metaStr = this.META_MARKER + JSON.stringify(cleanExtra);
+    return cleanPlain ? `${cleanPlain}\n${metaStr}` : metaStr;
+  },
+
+  _cleanDigits(val) {
+    return String(val || '').replace(/[\s-]+/g, '');
+  },
+
   _getFilteredDocs() {
     const q = this._searchQuery.toLowerCase();
     return this._items.filter(d => {
       if (this._filterType !== 'all' && d.docType !== this._filterType) return false;
       if (q) {
-        const hay = [d.title, d.idNumber, d.holderName, d.bankName, d.accountNo, d.address, d.ocrText, d.notes].join(' ').toLowerCase();
+        const parsed = this._parseDocData(d);
+        const searchableExtra = Object.keys(parsed._extra || {})
+          .filter(k => k !== 'secretValue' && k !== 'laserCode')
+          .map(k => parsed._extra[k]);
+        const hay = [
+          d.title, d.idNumber, d.holderName, d.bankName, d.accountNo,
+          d.address, d.ocrText, parsed._plainNotes, ...searchableExtra
+        ].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1608,21 +2125,71 @@ NEXUS.MOD_PIN = {
   _getExpiryAlerts() {
     const alerts = [];
     this._items.forEach(doc => {
-      const daysLeft = this._calcDaysUntil(doc.expiryDate);
-      if (daysLeft !== null && daysLeft <= 60) {
-        alerts.push({ doc, daysLeft });
+      const parsed = this._parseDocData(doc);
+
+      if (doc.docType === 'license' && parsed.licenseType === 'ตลอดชีพ') return;
+
+      const mainThreshold = doc.docType === 'passport' ? 180 : 60;
+      const dMain = this._calcDaysUntil(doc.expiryDate);
+      if (dMain !== null && dMain <= mainThreshold) {
+        alerts.push({
+          doc,
+          daysLeft: dMain,
+          suffix: doc.docType === 'vehicle' ? '(ภาษี/พ.ร.บ.)' : '',
+          text: dMain < 0
+            ? `หมดอายุแล้ว ${Math.abs(dMain)} วัน`
+            : (dMain === 0 ? 'หมดอายุวันนี้' : (doc.docType === 'passport' && dMain > 60 ? `เหลือ ${dMain} วัน (< 6 เดือน)` : `เหลือ ${dMain} วัน`))
+        });
+      }
+
+      if (doc.docType === 'vehicle' && parsed.insuranceExpiry) {
+        const dIns = this._calcDaysUntil(parsed.insuranceExpiry);
+        if (dIns !== null && dIns <= 60) {
+          alerts.push({
+            doc,
+            daysLeft: dIns,
+            suffix: '(ประกันภัย)',
+            text: dIns < 0 ? `หมดอายุแล้ว ${Math.abs(dIns)} วัน` : (dIns === 0 ? 'หมดอายุวันนี้' : `เหลือ ${dIns} วัน`)
+          });
+        }
       }
     });
+
     alerts.sort((a, b) => a.daysLeft - b.daysLeft);
     return alerts;
   },
 
-  _getExpiryStatus(dateStr) {
+  _getDocExpiryBadge(doc) {
+    const parsed = this._parseDocData(doc);
+    if (doc.docType === 'license' && parsed.licenseType === 'ตลอดชีพ') {
+      return { label: 'ตลอดชีพ', cls: 'badge-success' };
+    }
+
+    const candidates = [];
+    const mainThreshold = doc.docType === 'passport' ? 180 : 60;
+    const stMain = this._getDateExpiryStatus(doc.expiryDate, mainThreshold, doc.docType === 'vehicle' ? 'ภาษี' : '');
+    if (stMain) candidates.push(stMain);
+
+    if (doc.docType === 'vehicle' && parsed.insuranceExpiry) {
+      const stIns = this._getDateExpiryStatus(parsed.insuranceExpiry, 60, 'ประกัน');
+      if (stIns) candidates.push(stIns);
+    }
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.days - b.days);
+    return candidates[0];
+  },
+
+  _getDateExpiryStatus(dateStr, threshold = 60, prefix = '') {
     const days = this._calcDaysUntil(dateStr);
     if (days === null) return null;
-    if (days < 0) return { label: 'หมดอายุแล้ว', cls: 'badge-danger' };
-    if (days === 0) return { label: 'หมดอายุวันนี้', cls: 'badge-danger' };
-    if (days <= 60) return { label: `เหลือ ${days} วัน`, cls: 'badge-warning' };
+    const tag = prefix ? `${prefix} ` : '';
+    if (days < 0) return { days, label: `${tag}หมดอายุแล้ว`, cls: 'badge-danger' };
+    if (days === 0) return { days, label: `${tag}หมดอายุวันนี้`, cls: 'badge-danger' };
+    if (days <= threshold) {
+      const lbl = (threshold === 180 && days > 60) ? `เหลือ ${days} วัน (< 6 ด.)` : `${tag}เหลือ ${days} วัน`;
+      return { days, label: lbl, cls: 'badge-warning' };
+    }
     return null;
   },
 
