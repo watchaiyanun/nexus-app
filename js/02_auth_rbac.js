@@ -1,13 +1,13 @@
 /**
  * js/02_auth_rbac.js
- * ระบบยืนยันตัวตน (Auth), ตรวจสิทธิ์ 3 ชั้น (RBAC), แก้ไขโปรไฟล์ และโหมดจำลองมุมมองผู้ใช้ (Impersonation)
- * ฉบับอัปเดต: เพิ่มโมดูล ศูนย์รวมระบบ (Web Portal) และ Multi-Drive Hub ใน APP_CATALOG
+ * ระบบยืนยันตัวตน (Auth), ตรวจสิทธิ์แบบเลือกเปิด-ปิดรายแอปและรายหน้า (Page Access Control),
+ * แก้ไขโปรไฟล์ และโหมดจำลองมุมมองผู้ใช้ (Impersonation)
  */
 window.NEXUS = window.NEXUS || {};
 
-/* ==================== 1. RBAC: ทะเบียนแอปและฟังก์ชันตรวจสิทธิ์ 3 ชั้น ==================== */
+/* ==================== 1. RBAC: ทะเบียนแอปหลัก & ทะเบียนหน้าเครื่องมือย่อย ==================== */
 NEXUS.RBAC = {
-  // ทะเบียนโมดูลหลักทั้ง 8 แอป (ตรงกับ Key สิทธิ์ใน Google Sheets + Multi-Drive + Web Portal)
+  // ทะเบียนหน้าหลักทั้งหมด (เปิด-ปิดได้รายหน้าในศูนย์แอดมิน ยกเว้น home ที่แสดงตลอด)
   APP_CATALOG: [
     {
       key: 'home',
@@ -24,7 +24,7 @@ NEXUS.RBAC = {
       shortLabel: 'คลังเอกสาร',
       icon: 'folder-kanban',
       gradient: 'linear-gradient(135deg, #1d4ed8 0%, #0f2544 100%)',
-      desc: 'เก็บไฟล์-ลิงก์ พร้อมพรีวิวในแอป'
+      desc: 'เก็บไฟล์-ลิงก์ พร้อมจัดการหมวดหมู่และพรีวิวในแอป'
     },
     {
       key: 'multidrive',
@@ -32,8 +32,7 @@ NEXUS.RBAC = {
       shortLabel: 'Drive',
       icon: 'hard-drive',
       gradient: 'linear-gradient(135deg, #0369a1 0%, #0f2544 100%)',
-      desc: 'เปิดดูและค้นหา Google Drive หลายอีเมลในหน้าเดียว',
-      alwaysVisible: true
+      desc: 'เปิดดูและค้นหา Google Drive หลายอีเมลในหน้าเดียว'
     },
     {
       key: 'portal',
@@ -41,8 +40,15 @@ NEXUS.RBAC = {
       shortLabel: 'ระบบงาน',
       icon: 'globe',
       gradient: 'linear-gradient(135deg, #4338ca 0%, #0f2544 100%)',
-      desc: 'รวมเว็บไซต์และระบบที่พัฒนาเอง พร้อมเปิดซ้อนในแอปและสร้าง QR Code',
-      alwaysVisible: true
+      desc: 'รวมเว็บไซต์และระบบที่พัฒนาเอง พร้อมเปิดซ้อนในแอปและสร้าง QR'
+    },
+    {
+      key: 'notes',
+      label: 'สมุดโน้ต',
+      shortLabel: 'โน้ต',
+      icon: 'notebook-pen',
+      gradient: 'linear-gradient(135deg, #0f766e 0%, #0d9488 100%)',
+      desc: 'จดบันทึกรายละเอียดงาน ปักหมุด และซิงก์ข้ามทุกเครื่อง'
     },
     {
       key: 'portfolio',
@@ -58,7 +64,7 @@ NEXUS.RBAC = {
       shortLabel: 'เครื่องมือ',
       icon: 'wrench',
       gradient: 'linear-gradient(135deg, #0f766e 0%, #115e59 100%)',
-      desc: 'เลขไทย Smart Paste QR และ Checklist'
+      desc: 'ศูนย์รวมเครื่องมือแยกเฉพาะด้าน (PDF, รูปภาพ, Drive, LINE, ZIP)'
     },
     {
       key: 'personal_pin',
@@ -74,88 +80,177 @@ NEXUS.RBAC = {
       shortLabel: 'แอดมิน',
       icon: 'shield-check',
       gradient: 'linear-gradient(135deg, #334155 0%, #0f172a 100%)',
-      desc: 'คุมสิทธิ์ผู้ใช้ 3 ชั้น และ Audit Log'
+      desc: 'จัดการบัญชีผู้ใช้ เปิด-ปิดการเข้าถึงแต่ละหน้า และดู Audit Log'
+    }
+  ],
+
+  // ทะเบียนหน้าเครื่องมือย่อยภายในโมดูล "เครื่องมือด่วน" (เลือกเปิด-ปิดได้รายเครื่องมือ)
+  TOOL_CATALOG: [
+    {
+      key: 'qr_bridge',
+      label: 'QR ↔ Web Bridge',
+      icon: 'scan-line',
+      color: '#1d4ed8',
+      desc: 'สแกน QR จากกล้อง/รูป แสดงลิงก์และพรีวิวหน้าเว็บ 2 ทาง'
+    },
+    {
+      key: 'checklist',
+      label: 'Quick Checklist',
+      icon: 'check-square',
+      color: '#0f766e',
+      desc: 'รายการงานประจำวัน ซิงก์ Google Sheets อัตโนมัติ'
+    },
+    {
+      key: 'pdf_studio',
+      label: 'Quick PDF Studio',
+      icon: 'file-stack',
+      color: '#b91c1c',
+      desc: 'รวม แยก และหมุนหน้า PDF ด่วนบนเบราว์เซอร์'
+    },
+    {
+      key: 'batch_image',
+      label: 'ย่อรูป + ประทับวันที่',
+      icon: 'images',
+      color: '#b45309',
+      desc: 'ย่อขนาดรูปเป็นชุดและประทับวันที่/สถานที่พร้อมโหลด ZIP'
+    },
+    {
+      key: 'drive_links',
+      label: 'แปลงลิงก์ Google Drive',
+      icon: 'link-2',
+      color: '#0369a1',
+      desc: 'สร้างลิงก์ดาวน์โหลดตรง, /copy, /preview และส่งออก PDF'
+    },
+    {
+      key: 'line_builder',
+      label: 'สร้างข้อความกลุ่ม LINE',
+      icon: 'message-square-text',
+      color: '#15803d',
+      desc: 'เทมเพลตแจ้งนัดประชุม สรุปงาน และแจ้งเดดไลน์ส่งกลุ่ม'
+    },
+    {
+      key: 'batch_renamer',
+      label: 'เปลี่ยนชื่อไฟล์ + แพ็ก ZIP',
+      icon: 'folder-archive',
+      color: '#4338ca',
+      desc: 'ตั้งชื่อไฟล์มาตรฐานเรียงลำดับยกชุดแล้วรวมเป็นไฟล์ ZIP'
+    },
+    {
+      key: 'mini_utils',
+      label: 'วันที่ • คลิปบอร์ด • แก้แป้นพิมพ์',
+      icon: 'calendar-clock',
+      color: '#334155',
+      desc: 'คำนวณวันทำการ พ.ศ., พักข้อความข้ามเครื่อง และแก้พิมพ์ลืมเปลี่ยนภาษา'
     }
   ],
 
   ROLE_LABELS: {
     admin: 'ผู้ดูแลระบบ (Admin)',
     staff: 'เจ้าหน้าที่ปฏิบัติการ',
-    executive: 'ผู้บังคับบัญชา (Read-Only)',
-    temp_assistant: 'ผู้ช่วยชั่วคราว'
-  },
-
-  SCOPE_LABELS: {
-    all: 'ทุกขอบเขตข้อมูล (All)',
-    work_public_participation: 'งานกลุ่มงานการมีส่วนร่วมฯ',
-    work_ita: 'งานประเมิน ITA / คู่มือ',
-    work_orders: 'หนังสือสั่งการและระเบียบ'
+    executive: 'ผู้บังคับบัญชา',
+    temp_assistant: 'ผู้ช่วยชั่วคราว',
+    custom: 'กำหนดหน้าเอง (Custom)'
   },
 
   getRoleLabel(preset) {
     return this.ROLE_LABELS[preset] || preset || 'ผู้ใช้งาน';
   },
 
-  getScopeLabel(scope) {
-    return this.SCOPE_LABELS[scope] || scope || 'ทั่วไป';
+  getScopeLabel() {
+    return 'ทั่วไป';
   },
 
   getAppMeta(appKey) {
     return this.APP_CATALOG.find(a => a.key === appKey) || this.APP_CATALOG[0];
   },
 
+  getToolMeta(toolKey) {
+    return this.TOOL_CATALOG.find(t => t.key === toolKey) || null;
+  },
+
   /**
-   * ชั้นที่ 1: ตรวจสิทธิ์เข้าถึงตัวแอป (App Visibility)
+   * ตรวจสิทธิ์เข้าถึงแต่ละแอป / หน้าหลัก (เปิด = ใช้ได้เต็มที่, ปิด = ซ่อนและห้ามเข้า)
    */
   canAccessApp(appKey) {
     if (appKey === 'home') return true;
     const meta = this.APP_CATALOG.find(a => a.key === appKey);
     if (meta && meta.alwaysVisible) return true;
+
     const user = NEXUS.AUTH.getActiveUser();
-    if (!user || !user.permissions) return false;
-    const perm = user.permissions[appKey];
+    if (!user) return false;
+
+    const perms = user.permissions || {};
+    const perm = perms[appKey];
+
+    // รองรับข้อมูลบัญชีเดิมที่ยังไม่มีคีย์ของหน้าใหม่ (multidrive / portal / notes)
+    if (perm === undefined) {
+      return user.rolePreset === 'admin';
+    }
     return Boolean(perm && perm.enabled);
   },
 
   /**
-   * ชั้นที่ 2: ตรวจสิทธิ์ระดับฟังก์ชัน/ปุ่มคำสั่งภายในแอป (Action Permission)
+   * ตรวจสิทธิ์เข้าถึงเครื่องมือย่อยแต่ละหน้าภายในโมดูล "เครื่องมือด่วน"
+   */
+  canAccessTool(toolKey) {
+    if (!this.canAccessApp('tools')) return false;
+    const user = NEXUS.AUTH.getActiveUser();
+    if (!user) return false;
+
+    const toolsPerm = user.permissions && user.permissions.tools ? user.permissions.tools : null;
+    if (!toolsPerm) return user.rolePreset === 'admin';
+
+    // หากมีการระบุรายชื่อหน้าเครื่องมือไว้ใน pages ให้ยึดตามนั้น
+    if (Array.isArray(toolsPerm.pages)) {
+      return toolsPerm.pages.includes(toolKey);
+    }
+
+    // กรณีบัญชีเดิมที่ยังไม่ได้บันทึก pages ใหม่ -> เปิดทุกเครื่องมือให้ชั่วคราวเมื่อ tools.enabled = true
+    return Boolean(toolsPerm.enabled);
+  },
+
+  /**
+   * คืนค่ารายชื่อเครื่องมือย่อยทั้งหมดที่ผู้ใช้ปัจจุบันเปิดสิทธิ์ไว้
+   */
+  getVisibleTools() {
+    if (!this.canAccessApp('tools')) return [];
+    return this.TOOL_CATALOG.filter(t => this.canAccessTool(t.key));
+  },
+
+  /**
+   * คงเมธอด can(appKey, action) ไว้เพื่อความเข้ากันได้กับโมดูลเดิมทั้งหมด:
+   * - หากเป็นหน้า tools และระบุ key เครื่องมือย่อย -> เช็กสิทธิ์หน้าเครื่องมือนั้น
+   * - หากเป็นหน้าอื่น -> เปิดสิทธิ์หน้าไหน = ใช้งานฟังก์ชันในหน้านั้นได้ครบ
    */
   can(appKey, action) {
     if (!this.canAccessApp(appKey)) return false;
-    const user = NEXUS.AUTH.getActiveUser();
-    const perm = user && user.permissions ? user.permissions[appKey] : null;
-    if (!perm) return false;
-    if (!action) return true;
-    return Array.isArray(perm.actions) && perm.actions.includes(action);
+    if (appKey === 'tools' && action) {
+      const isKnownTool = this.TOOL_CATALOG.some(t => t.key === action);
+      if (isKnownTool) return this.canAccessTool(action);
+    }
+    return true;
   },
 
   /**
-   * ชั้นที่ 3: ตรวจสิทธิ์ขอบเขตข้อมูลในคลังเอกสาร (Data Scope)
+   * ยกเลิกระบบขอบเขตข้อมูล (Data Scopes) — หากเข้าหน้าคลังเอกสารได้จะมองเห็นเอกสารทั้งหมด
    */
   getAllowedScopes() {
-    const user = NEXUS.AUTH.getActiveUser();
-    const vaultPerm = user && user.permissions ? user.permissions.vault : null;
-    if (!vaultPerm || !vaultPerm.enabled || !Array.isArray(vaultPerm.scopes)) {
-      return [];
-    }
-    return vaultPerm.scopes;
+    return this.canAccessApp('vault') ? ['all'] : [];
   },
 
-  canAccessScope(scope) {
-    const scopes = this.getAllowedScopes();
-    if (scopes.includes('all')) return true;
-    return scopes.includes(scope);
+  canAccessScope() {
+    return this.canAccessApp('vault');
   },
 
   /**
-   * คืนค่ารายชื่อแอปทั้งหมดที่ผู้ใช้ปัจจุบันมีสิทธิ์มองเห็น
+   * คืนค่ารายชื่อแอปหลักทั้งหมดที่ผู้ใช้ปัจจุบันมีสิทธิ์มองเห็น
    */
   getVisibleApps() {
     return this.APP_CATALOG.filter(app => app.alwaysVisible || this.canAccessApp(app.key));
   },
 
   /**
-   * วาดแถบเมนู Desktop Sidebar และ Mobile Bottom Nav ใหม่ตามสิทธิ์ของผู้ใช้ที่ใช้งานอยู่
+   * วาดแถบเมนู Desktop Sidebar และ Mobile Bottom Nav ตามหน้าที่ผู้ใช้ได้รับสิทธิ์
    */
   renderNavigation() {
     const visibleApps = this.getVisibleApps();
@@ -205,6 +300,12 @@ NEXUS.RBAC = {
       });
     }
 
+    // แสดง/ซ่อนปุ่มสแกน QR บน Topbar ตามสิทธิ์หน้า qr_bridge
+    const topbarQrBtn = document.getElementById('btnOpenQrBridge');
+    if (topbarQrBtn) {
+      topbarQrBtn.classList.toggle('hidden', !this.canAccessTool('qr_bridge'));
+    }
+
     if (window.lucide) window.lucide.createIcons();
   },
 
@@ -241,9 +342,6 @@ NEXUS.RBAC = {
 NEXUS.AUTH = {
   _bound: false,
 
-  /**
-   * ผูก Event ปุ่มล็อกอิน ออกจากระบบ โหมดจำลองมุมมอง และปุ่มเปิดโปรไฟล์
-   */
   init() {
     if (this._bound) return;
     this._bound = true;
@@ -269,9 +367,6 @@ NEXUS.AUTH = {
     if (btnOpenProfile) btnOpenProfile.addEventListener('click', () => this.openProfileModal());
   },
 
-  /**
-   * คืนค่าผู้ใช้ที่มีผลต่อหน้าจอตอนนี้ (หากแอดมินกำลังจำลองมุมมอง จะคืนค่าคนนั้นแทน)
-   */
   getActiveUser() {
     return NEXUS.STATE.impersonatedUser || NEXUS.STATE.currentUser;
   },
@@ -284,9 +379,6 @@ NEXUS.AUTH = {
     return Boolean(NEXUS.STATE.impersonatedUser);
   },
 
-  /**
-   * ตรวจสอบการเชื่อมต่อกับ Google Apps Script Web App (GET)
-   */
   async checkApiHealth() {
     const badge = document.getElementById('apiHealthBadge');
     if (!badge) return;
@@ -308,9 +400,6 @@ NEXUS.AUTH = {
     }
   },
 
-  /**
-   * ตรวจสอบ Token เดิมในเบราว์เซอร์เมื่อเปิดเว็บ
-   */
   async checkSession() {
     const token = NEXUS.API.getToken();
     if (!token) {
@@ -421,6 +510,7 @@ NEXUS.AUTH = {
     NEXUS.STATE.vaultItems = [];
     NEXUS.STATE.portfolioItems = [];
     NEXUS.STATE.portalItems = [];
+    NEXUS.STATE.notesItems = [];
     NEXUS.STATE.usersList = [];
 
     if (NEXUS.MOD_PIN && typeof NEXUS.MOD_PIN.lock === 'function') {
@@ -429,6 +519,10 @@ NEXUS.AUTH = {
     if (NEXUS.MOD_PORTAL) {
       NEXUS.MOD_PORTAL._loaded = false;
       NEXUS.MOD_PORTAL._items = [];
+    }
+    if (NEXUS.MOD_NOTES) {
+      NEXUS.MOD_NOTES._loaded = false;
+      NEXUS.MOD_NOTES._items = [];
     }
     if (NEXUS.MOD_MULTIDRIVE) {
       NEXUS.MOD_MULTIDRIVE._accountsLoaded = false;
@@ -443,9 +537,6 @@ NEXUS.AUTH = {
 
   /* -------------------- โหมดจำลองมุมมองผู้ใช้ (Preview as User) -------------------- */
 
-  /**
-   * เริ่มจำลองมุมมองของผู้ใช้เป้าหมาย (ใช้ได้เฉพาะแอดมิน)
-   */
   startImpersonate(targetUser) {
     if (!targetUser) return;
     NEXUS.STATE.impersonatedUser = JSON.parse(JSON.stringify(targetUser));
