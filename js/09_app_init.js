@@ -1,10 +1,10 @@
 /**
  * js/09_app_init.js
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * เวอร์ชันอัปเกรดประสิทธิภาพ:
- * - Local Cache (Stale-While-Revalidate): เปิดแอปแสดงข้อมูลทันทีแล้วซิงก์ Google Sheets เบื้องหลัง
- * - แถบเมนูล่างมือถือ 5 ปุ่มหลัก (หน้าแรก / โน้ต / คลัง / เครื่องมือ / เมนู) แบบ Native App
- * - เชื่อม Spotlight Command Palette, QR Bridge, Smart Notes และ Personal Wallet ครบทุกโมดูล
+ * เวอร์ชัน Mobile Super-App + Google Calendar 2-Way Sync:
+ * - ลงทะเบียนโมดูลปฏิทิน (calendar) เข้า RBAC, Sidebar, Router, Spotlight และ Local Cache อัตโนมัติ
+ * - แถบเมนูล่างมือถือ 5 ช่องพร้อมปุ่มบวก (+) ลอยตรงกลาง (Quick Action Sheet)
+ * - Local Cache (Stale-While-Revalidate): แสดงข้อมูลทันทีแล้วซิงก์ Google Sheets / Calendar เบื้องหลัง
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -18,6 +18,7 @@ NEXUS.STATE = Object.assign(
     portfolioItems: [],
     portalItems: [],
     notesItems: [],
+    calendarToday: null,
     usersList: [],
     settings: {},
     lastSyncAt: '',
@@ -375,16 +376,25 @@ NEXUS.APP = {
   _initialized: false,
   _isSyncing: false,
   _ignoreNextHash: false,
+  _spotlightCalHooked: false,
 
-  CACHE_VERSION: 2,
+  CACHE_VERSION: 3,
   CACHE_MAX_AGE_HOURS: 72,
 
-  // ลำดับความสำคัญ 4 ปุ่มหลักบนแถบเมนูล่างมือถือ (ปุ่มที่ 5 คือ "เมนู")
-  MOBILE_NAV_PRIORITY: ['home', 'notes', 'vault', 'tools', 'portal', 'multidrive', 'portfolio', 'personal_pin', 'admin_console'],
+  CALENDAR_APP_META: {
+    key: 'calendar',
+    label: 'ปฏิทิน',
+    shortLabel: 'ปฏิทิน',
+    icon: 'calendar-days',
+    desc: 'ตารางงานและนัดหมายเชื่อม Google Calendar 2 ทาง',
+    gradient: 'linear-gradient(135deg, #2563eb 0%, #1e3a8a 100%)'
+  },
+
   MOBILE_NAV_SHORT_LABELS: {
     home: 'หน้าแรก',
-    notes: 'โน้ต',
+    calendar: 'ปฏิทิน',
     vault: 'คลัง',
+    notes: 'โน้ต',
     tools: 'เครื่องมือ',
     portal: 'ระบบงาน',
     multidrive: 'ไดรฟ์',
@@ -398,7 +408,9 @@ NEXUS.APP = {
     this._initialized = true;
 
     this._initTheme();
+    this._patchRbacForCalendar();
     this._patchMobileBottomNav();
+    this._hookSpotlightForCalendar();
     this._bindGlobalControls();
     this._bindModalAndDrawerDismiss();
     this._checkBootDiagnostics();
@@ -415,10 +427,11 @@ NEXUS.APP = {
   },
 
   async onLoginSuccess() {
+    this._patchRbacForCalendar();
     NEXUS.RBAC.renderUserIdentity();
     NEXUS.RBAC.renderNavigation();
 
-    // 1. กู้ข้อมูลจาก Local Cache ทันที (< 10ms) เพื่อให้หน้าเว็บแสดงผลไวเหมือนแอป Native
+    // 1. กู้ข้อมูลจาก Local Cache ทันที (< 10ms)
     this.hydrateFromLocalCache();
 
     // 2. เปิดหน้าจอทันทีโดยไม่ต้องรอค้าง
@@ -426,12 +439,12 @@ NEXUS.APP = {
     const targetTab = NEXUS.RBAC.canAccessApp(startTab) ? startTab : 'home';
     this.navigate(targetTab, { forceRender: true });
 
-    // 3. ซิงก์ข้อมูลสดจาก Google Sheets แบบเบื้องหลัง (Stale-While-Revalidate)
+    // 3. ซิงก์ข้อมูลสดจาก Google Sheets และ Google Calendar เบื้องหลัง (SWR)
     await this.preloadData(true);
 
-    // 4. รีเฟรชหน้าปัจจุบันอย่างนุ่มนวลเฉพาะเมื่อผู้ใช้ไม่ได้กำลังพิมพ์ข้อความหรือเปิด Modal ค้างอยู่
+    // 4. รีเฟรชหน้าปัจจุบันอย่างนุ่มนวลหากผู้ใช้ไม่ได้กำลังพิมพ์หรือเปิดหน้าต่างค้างอยู่
     const currentTab = NEXUS.STATE.activeTab || 'home';
-    if (['home', 'vault', 'portfolio', 'portal', 'notes'].includes(currentTab)) {
+    if (['home', 'vault', 'portfolio', 'portal', 'notes', 'calendar'].includes(currentTab)) {
       if (!this._isUserBusyEditing()) {
         this.renderActiveModule();
       } else {
@@ -440,7 +453,68 @@ NEXUS.APP = {
     }
   },
 
-  /* ==================== 2. Local Cache (Stale-While-Revalidate) ==================== */
+  /* ==================== 2. ผูกโมดูลปฏิทินเข้า RBAC อัตโนมัติ (ไม่แตะ 02_auth_rbac.js) ==================== */
+
+  _patchRbacForCalendar() {
+    if (!NEXUS.RBAC || NEXUS.RBAC._calendarPatched) return;
+    NEXUS.RBAC._calendarPatched = true;
+
+    const calMeta = this.CALENDAR_APP_META;
+
+    // 2.1 แทรกในรายการ APPS หากโครงสร้างเดิมเก็บไว้เป็น Array หรือ Object
+    if (Array.isArray(NEXUS.RBAC.APPS) && !NEXUS.RBAC.APPS.some(a => a.key === 'calendar')) {
+      const homeIdx = NEXUS.RBAC.APPS.findIndex(a => a.key === 'home');
+      if (homeIdx >= 0) NEXUS.RBAC.APPS.splice(homeIdx + 1, 0, calMeta);
+      else NEXUS.RBAC.APPS.unshift(calMeta);
+    } else if (NEXUS.RBAC.APPS && typeof NEXUS.RBAC.APPS === 'object' && !Array.isArray(NEXUS.RBAC.APPS) && !NEXUS.RBAC.APPS.calendar) {
+      NEXUS.RBAC.APPS.calendar = calMeta;
+    }
+
+    // 2.2 ครอบฟังก์ชันตรวจสิทธิ์ canAccessApp('calendar')
+    if (typeof NEXUS.RBAC.canAccessApp === 'function') {
+      const origCanAccess = NEXUS.RBAC.canAccessApp.bind(NEXUS.RBAC);
+      NEXUS.RBAC.canAccessApp = (appKey) => {
+        if (appKey === 'calendar') {
+          const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
+          if (!u) return false;
+          const perms = u.permissions || {};
+          if (perms.calendar && typeof perms.calendar.enabled === 'boolean') {
+            return perms.calendar.enabled;
+          }
+          // บัญชีแอดมินเข้าใช้ปฏิทินได้ทันทีโดยไม่ต้องไปบันทึกสิทธิ์ใหม่ก่อน
+          return String(u.rolePreset || '').trim().toLowerCase() === 'admin';
+        }
+        return origCanAccess(appKey);
+      };
+    }
+
+    // 2.3 ครอบ getAppMeta('calendar')
+    if (typeof NEXUS.RBAC.getAppMeta === 'function') {
+      const origGetMeta = NEXUS.RBAC.getAppMeta.bind(NEXUS.RBAC);
+      NEXUS.RBAC.getAppMeta = (appKey) => {
+        if (appKey === 'calendar') return calMeta;
+        return origGetMeta(appKey);
+      };
+    }
+
+    // 2.4 ครอบ getVisibleApps() ให้รวมปฏิทินไว้หลังหน้าแรกเสมอ
+    if (typeof NEXUS.RBAC.getVisibleApps === 'function') {
+      const origGetVisible = NEXUS.RBAC.getVisibleApps.bind(NEXUS.RBAC);
+      NEXUS.RBAC.getVisibleApps = () => {
+        const list = origGetVisible() || [];
+        if (NEXUS.RBAC.canAccessApp('calendar') && !list.some(a => a.key === 'calendar')) {
+          const next = [...list];
+          const homeIdx = next.findIndex(a => a.key === 'home');
+          if (homeIdx >= 0) next.splice(homeIdx + 1, 0, calMeta);
+          else next.unshift(calMeta);
+          return next;
+        }
+        return list;
+      };
+    }
+  },
+
+  /* ==================== 3. Local Cache (Stale-While-Revalidate) ==================== */
 
   _getSwrCacheKey() {
     const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
@@ -492,6 +566,9 @@ NEXUS.APP = {
           NEXUS.MOD_NOTES._loadedForUserId = uid;
         }
       }
+      if (NEXUS.RBAC.canAccessApp('calendar') && cached.calendarToday && typeof cached.calendarToday === 'object') {
+        NEXUS.STATE.calendarToday = cached.calendarToday;
+      }
       if (cached.settings && typeof cached.settings === 'object') {
         NEXUS.STATE.settings = Object.assign({}, NEXUS.STATE.settings || {}, cached.settings);
       }
@@ -505,7 +582,7 @@ NEXUS.APP = {
   },
 
   saveLocalCache() {
-    // ไม่บันทึกแคชในโหมดจำลองมุมมองผู้ใช้ และไม่แคชเอกสารส่วนตัวใน PIN Wallet
+    // ไม่บันทึกแคชในโหมดจำลองมุมมองผู้ใช้ และไม่แคชเอกสารลับใน PIN Wallet
     if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) return;
     const key = this._getSwrCacheKey();
     if (!key) return;
@@ -519,13 +596,13 @@ NEXUS.APP = {
       portfolioItems: Array.isArray(NEXUS.STATE.portfolioItems) ? NEXUS.STATE.portfolioItems : [],
       portalItems: Array.isArray(NEXUS.STATE.portalItems) ? NEXUS.STATE.portalItems : [],
       notesItems: Array.isArray(NEXUS.STATE.notesItems) ? NEXUS.STATE.notesItems : [],
+      calendarToday: NEXUS.STATE.calendarToday || null,
       settings: NEXUS.STATE.settings && typeof NEXUS.STATE.settings === 'object' ? NEXUS.STATE.settings : {}
     };
 
     try {
       localStorage.setItem(key, JSON.stringify(payload));
     } catch (err) {
-      // กรณีพื้นที่เต็ม ให้ลองล้างแคชเก่าแล้วบันทึกเฉพาะข้อมูลหลัก
       try {
         localStorage.removeItem(key);
         payload.portfolioItems = [];
@@ -548,6 +625,9 @@ NEXUS.APP = {
     const drawer = document.getElementById('previewDrawerBackdrop');
     if (drawer && !drawer.classList.contains('hidden')) return true;
 
+    const sheet = document.getElementById('nexusQuickActionBackdrop');
+    if (sheet && !sheet.classList.contains('hidden')) return true;
+
     const active = document.activeElement;
     if (active && active.closest('#mainContent')) {
       const tag = active.tagName;
@@ -560,23 +640,23 @@ NEXUS.APP = {
     const el = document.getElementById('homeSyncStatusText');
     if (el && NEXUS.STATE.lastSyncAt) {
       const t = new Date(NEXUS.STATE.lastSyncAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-      el.textContent = `ซิงก์ล่าสุด ${t} น.`;
+      el.textContent = `ซิงก์ ${t} น.`;
     }
   },
 
-  /* ==================== 3. แถบเมนูล่างมือถือ 5 ปุ่มหลัก (Native App Bar) ==================== */
+  /* ==================== 4. แถบเมนูล่างมือถือ 5 ช่อง + ปุ่ม (+) ลอยตรงกลาง (Quick Action Sheet) ==================== */
 
   _patchMobileBottomNav() {
-    if (!NEXUS.RBAC || typeof NEXUS.RBAC.renderNavigation !== 'function' || NEXUS.RBAC._mobileNav5Patched) return;
+    if (!NEXUS.RBAC || typeof NEXUS.RBAC.renderNavigation !== 'function' || NEXUS.RBAC._mobileNavFabPatched) return;
     const origRenderNav = NEXUS.RBAC.renderNavigation.bind(NEXUS.RBAC);
-    NEXUS.RBAC._mobileNav5Patched = true;
+    NEXUS.RBAC._mobileNavFabPatched = true;
     NEXUS.RBAC.renderNavigation = () => {
       origRenderNav();
-      this._renderCompactMobileBottomNav();
+      this._renderNativeBottomNav();
     };
   },
 
-  _renderCompactMobileBottomNav() {
+  _renderNativeBottomNav() {
     const nav = document.getElementById('bottomNav') || document.querySelector('.bottom-nav');
     if (!nav || !NEXUS.RBAC || typeof NEXUS.RBAC.getVisibleApps !== 'function') return;
 
@@ -587,42 +667,50 @@ NEXUS.APP = {
     const activeTab = NEXUS.STATE.activeTab || 'home';
     const appMap = new Map(visibleApps.map(a => [a.key, a]));
 
-    // เรียงตามลำดับความสำคัญที่ใช้งานบ่อยที่สุดบนมือถือ
-    const ordered = [];
-    this.MOBILE_NAV_PRIORITY.forEach(k => {
-      if (appMap.has(k)) ordered.push(appMap.get(k));
-    });
-    visibleApps.forEach(a => {
-      if (!ordered.some(x => x.key === a.key)) ordered.push(a);
-    });
+    // จัด 3 ปุ่มหลักรอบปุ่ม + ตรงกลาง: [หน้าแรก] [ปฏิทิน] [ (+) ] [คลัง/โน้ต] [เมนู]
+    const slot1 = appMap.get('home') || visibleApps[0];
+    const slot2 = appMap.get('calendar') || appMap.get('notes') || appMap.get('tools') || visibleApps.find(a => a.key !== slot1.key);
+    const slot4 =
+      appMap.get('vault') ||
+      appMap.get('notes') ||
+      appMap.get('tools') ||
+      visibleApps.find(a => a.key !== slot1.key && (!slot2 || a.key !== slot2.key));
 
-    // หากมีไม่เกิน 4 หน้า แสดงตามจริง + ปุ่มเมนู (เพื่อเข้าโปรไฟล์/ธีม/ออกจากระบบได้เสมอ)
-    const primaryApps = ordered.slice(0, 4);
-    const hiddenApps = ordered.slice(4);
-    const isHiddenActive = hiddenApps.some(a => a.key === activeTab);
+    const pinnedKeys = new Set([slot1 && slot1.key, slot2 && slot2.key, slot4 && slot4.key].filter(Boolean));
+    const isMenuTabActive = !pinnedKeys.has(activeTab);
 
-    nav.classList.add('bottom-nav-5');
+    const renderNavBtn = (app) => {
+      if (!app) return '<div></div>';
+      const isActive = activeTab === app.key;
+      const shortLabel = this.MOBILE_NAV_SHORT_LABELS[app.key] || app.shortLabel || app.label;
+      return `
+        <button
+          type="button"
+          class="bottom-nav-item ${isActive ? 'active' : ''}"
+          data-bnav-tab="${esc(app.key)}"
+          aria-label="${esc(app.label)}"
+        >
+          <i data-lucide="${esc(app.icon || 'grid')}"></i>
+          <span>${esc(shortLabel)}</span>
+        </button>
+      `;
+    };
+
+    nav.classList.add('bottom-nav-5', 'bottom-nav-native');
     nav.innerHTML = `
-      ${primaryApps.map(app => {
-        const isActive = activeTab === app.key;
-        const shortLabel = this.MOBILE_NAV_SHORT_LABELS[app.key] || app.shortLabel || app.label;
-        return `
-          <button
-            type="button"
-            class="bottom-nav-item ${isActive ? 'active' : ''}"
-            data-bnav-tab="${esc(app.key)}"
-            aria-label="${esc(app.label)}"
-          >
-            <i data-lucide="${esc(app.icon || 'grid')}"></i>
-            <span>${esc(shortLabel)}</span>
-          </button>
-        `;
-      }).join('')}
+      ${renderNavBtn(slot1)}
+      ${renderNavBtn(slot2)}
+      <div class="bottom-nav-fab-slot">
+        <button type="button" id="btnBottomNavQuickAdd" class="bottom-nav-fab" aria-label="สร้างรายการด่วน">
+          <i data-lucide="plus"></i>
+        </button>
+      </div>
+      ${renderNavBtn(slot4)}
       <button
         type="button"
-        class="bottom-nav-item ${isHiddenActive ? 'active' : ''}"
+        class="bottom-nav-item ${isMenuTabActive ? 'active' : ''}"
         id="btnBottomNavMore"
-        aria-label="เปิดเมนูทั้งหมด"
+        aria-label="เปิดเมนูทั้งหมดและตั้งค่า"
       >
         <i data-lucide="menu"></i>
         <span>เมนู</span>
@@ -633,23 +721,228 @@ NEXUS.APP = {
       btn.addEventListener('click', () => {
         const target = btn.getAttribute('data-bnav-tab');
         if (!target) return;
-        // แตะปุ่ม "เครื่องมือ" ซ้ำขณะอยู่ในหน้าเครื่องมือย่อย ให้กลับหน้าศูนย์รวมเครื่องมือ
-        if (target === 'tools' && NEXUS.MOD_TOOLS) {
-          NEXUS.MOD_TOOLS._activeTool = null;
-        }
+        if (target === 'tools' && NEXUS.MOD_TOOLS) NEXUS.MOD_TOOLS._activeTool = null;
         this.navigate(target);
       });
     });
 
+    const btnFab = nav.querySelector('#btnBottomNavQuickAdd');
+    if (btnFab) btnFab.addEventListener('click', () => this.openQuickActionSheet());
+
     const btnMore = nav.querySelector('#btnBottomNavMore');
-    if (btnMore) {
-      btnMore.addEventListener('click', () => this._toggleMobileSidebar());
-    }
+    if (btnMore) btnMore.addEventListener('click', () => this._toggleMobileSidebar());
 
     if (window.lucide) window.lucide.createIcons({ nodes: [nav] });
   },
 
-  /* ==================== 4. Data Preloader & Sync ==================== */
+  openQuickActionSheet() {
+    let backdrop = document.getElementById('nexusQuickActionBackdrop');
+    if (!backdrop) {
+      backdrop = document.createElement('div');
+      backdrop.id = 'nexusQuickActionBackdrop';
+      backdrop.className = 'qa-sheet-backdrop hidden';
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) this.closeQuickActionSheet();
+      });
+      document.body.appendChild(backdrop);
+    }
+
+    const esc = NEXUS.UI.escapeHtml;
+    const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
+    const items = [];
+
+    if (NEXUS.RBAC.canAccessApp('calendar') && !isImp) {
+      items.push({
+        key: 'new_event',
+        label: 'เพิ่มนัดหมาย',
+        sub: 'Google Calendar',
+        icon: 'calendar-plus',
+        bg: 'linear-gradient(135deg,#2563eb,#1d4ed8)'
+      });
+    }
+    if (NEXUS.RBAC.canAccessTool('checklist') && !isImp) {
+      items.push({
+        key: 'new_task',
+        label: 'เพิ่มงานใหม่',
+        sub: 'Checklist',
+        icon: 'check-square',
+        bg: 'linear-gradient(135deg,#16a34a,#15803d)'
+      });
+    }
+    if (NEXUS.RBAC.canAccessApp('notes') && !isImp) {
+      items.push({
+        key: 'new_note',
+        label: 'จดสมุดโน้ต',
+        sub: 'บันทึกด่วน',
+        icon: 'notebook-pen',
+        bg: 'linear-gradient(135deg,#0f766e,#0d9488)'
+      });
+    }
+    if (NEXUS.RBAC.canAccessApp('vault') && !isImp) {
+      items.push({
+        key: 'new_vault',
+        label: 'เก็บไฟล์ / ลิงก์',
+        sub: 'คลังเอกสาร',
+        icon: 'file-up',
+        bg: 'linear-gradient(135deg,#4338ca,#3730a3)'
+      });
+    }
+    if (NEXUS.RBAC.canAccessTool('qr_bridge')) {
+      items.push({
+        key: 'open_qr',
+        label: 'QR ↔ Web',
+        sub: 'สแกน/โยนลิงก์',
+        icon: 'qr-code',
+        bg: 'linear-gradient(135deg,#ea580c,#c2410c)'
+      });
+    }
+    if (NEXUS.RBAC.canAccessApp('personal_pin') && !isImp) {
+      items.push({
+        key: 'open_pin',
+        label: 'คลังลับ PIN',
+        sub: 'ทำสำเนา + OCR',
+        icon: 'wallet-cards',
+        bg: 'linear-gradient(135deg,#991b1b,#7f1d1d)'
+      });
+    }
+
+    backdrop.innerHTML = `
+      <div class="qa-sheet-panel">
+        <div class="qa-sheet-handle"></div>
+        <div class="qa-sheet-head">
+          <div>
+            <strong>สร้างรายการด่วน</strong>
+            <div class="text-xs text-muted">เลือกสิ่งที่ต้องการทำทันที</div>
+          </div>
+          <button type="button" id="btnCloseQaSheet" class="btn-icon-sm" aria-label="ปิด">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+
+        <div class="qa-sheet-grid">
+          ${items.map(it => `
+            <button type="button" class="qa-sheet-item" data-qa-key="${esc(it.key)}">
+              <span class="qa-sheet-icon" style="background:${esc(it.bg)};">
+                <i data-lucide="${esc(it.icon)}"></i>
+              </span>
+              <span class="qa-sheet-lbl">${esc(it.label)}</span>
+              <span class="qa-sheet-sub">${esc(it.sub)}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+
+    backdrop.classList.remove('hidden');
+    if (window.lucide) window.lucide.createIcons({ nodes: [backdrop] });
+
+    const btnClose = backdrop.querySelector('#btnCloseQaSheet');
+    if (btnClose) btnClose.addEventListener('click', () => this.closeQuickActionSheet());
+
+    backdrop.querySelectorAll('[data-qa-key]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-qa-key');
+        this.closeQuickActionSheet();
+        this._runQuickAction(key);
+      });
+    });
+  },
+
+  closeQuickActionSheet() {
+    const backdrop = document.getElementById('nexusQuickActionBackdrop');
+    if (backdrop) backdrop.classList.add('hidden');
+  },
+
+  _runQuickAction(key) {
+    if (key === 'new_event') {
+      if (NEXUS.MOD_CALENDAR && typeof NEXUS.MOD_CALENDAR.openEventModal === 'function') {
+        NEXUS.MOD_CALENDAR.openEventModal(null, { date: NEXUS.MOD_CALENDAR.todayYmd() });
+      } else {
+        this.navigate('calendar');
+      }
+      return;
+    }
+    if (key === 'new_task') {
+      this.navigate('home');
+      setTimeout(() => {
+        const inp = document.getElementById('homeClNewInput');
+        if (inp) {
+          inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          inp.focus();
+        }
+      }, 90);
+      return;
+    }
+    if (key === 'new_note') {
+      this.navigate('notes');
+      setTimeout(() => {
+        if (NEXUS.MOD_NOTES && typeof NEXUS.MOD_NOTES.openEditorModal === 'function') {
+          NEXUS.MOD_NOTES.openEditorModal(null);
+        }
+      }, 90);
+      return;
+    }
+    if (key === 'new_vault') {
+      this.navigate('vault');
+      setTimeout(() => {
+        if (NEXUS.MOD_VAULT && typeof NEXUS.MOD_VAULT.openFormModal === 'function') {
+          NEXUS.MOD_VAULT.openFormModal(null);
+        }
+      }, 90);
+      return;
+    }
+    if (key === 'open_qr') {
+      if (NEXUS.MOD_QR_BRIDGE) NEXUS.MOD_QR_BRIDGE.open({ url: '', autoCamera: false });
+      return;
+    }
+    if (key === 'open_pin') {
+      this.navigate('personal_pin');
+    }
+  },
+
+  /* ==================== 5. Spotlight Hook สำหรับปฏิทิน ==================== */
+
+  _hookSpotlightForCalendar() {
+    if (this._spotlightCalHooked || !NEXUS.MOD_SPOTLIGHT || typeof NEXUS.MOD_SPOTLIGHT._buildCommandCatalog !== 'function') return;
+    this._spotlightCalHooked = true;
+
+    const origBuild = NEXUS.MOD_SPOTLIGHT._buildCommandCatalog.bind(NEXUS.MOD_SPOTLIGHT);
+    NEXUS.MOD_SPOTLIGHT._buildCommandCatalog = () => {
+      const cmds = origBuild();
+      if (NEXUS.RBAC && NEXUS.RBAC.canAccessApp('calendar')) {
+        cmds.unshift(
+          {
+            group: 'คำสั่งด่วนปฏิทิน (Calendar)',
+            cmd: '/cal',
+            title: 'เปิดหน้าปฏิทิน Google Calendar',
+            subtitle: 'ดูตารางงาน วัน / สัปดาห์ / เดือน / ปี และกราฟสรุปชั่วโมง',
+            keywords: '/cal /calendar ปฏิทิน นัดหมาย ตารางงาน google calendar',
+            icon: 'calendar-days',
+            color: '#2563eb',
+            badge: '/cal',
+            run: () => this.navigate('calendar')
+          },
+          {
+            group: 'คำสั่งด่วนปฏิทิน (Calendar)',
+            cmd: '/event',
+            title: 'เพิ่มนัดหมายใหม่ลง Google Calendar',
+            subtitle: 'สร้างกิจกรรมและซิงก์แจ้งเตือนเข้ามือถือทันที',
+            keywords: '/event /addcal เพิ่มนัดหมาย สร้างนัด ประชุม',
+            icon: 'calendar-plus',
+            color: '#1d4ed8',
+            badge: '/event',
+            run: () => {
+              if (NEXUS.MOD_CALENDAR) NEXUS.MOD_CALENDAR.openEventModal(null, { date: NEXUS.MOD_CALENDAR.todayYmd() });
+              else this.navigate('calendar');
+            }
+          }
+        );
+      }
+      return cmds;
+    };
+  },
+
+  /* ==================== 6. Data Preloader & Sync ==================== */
 
   _withTimeout(promise, ms = 15000) {
     return Promise.race([
@@ -668,9 +961,22 @@ NEXUS.APP = {
     let anySuccess = false;
 
     try {
-      if (!silent) NEXUS.UI.showLoading('กำลังซิงก์ข้อมูลล่าสุดจาก Google Sheets...');
+      if (!silent) NEXUS.UI.showLoading('กำลังซิงก์ข้อมูลล่าสุดจาก Google Sheets & Calendar...');
 
       const tasks = [];
+
+      if (NEXUS.RBAC.canAccessApp('calendar')) {
+        tasks.push(
+          this._withTimeout(NEXUS.API.call('cal_today_summary'))
+            .then(res => {
+              if (res && res.ok) {
+                NEXUS.STATE.calendarToday = res;
+                anySuccess = true;
+              }
+            })
+            .catch(err => { console.warn('cal_today_summary:', err.message); })
+        );
+      }
 
       if (NEXUS.RBAC.canAccessApp('vault')) {
         tasks.push(
@@ -769,10 +1075,13 @@ NEXUS.APP = {
 
   async syncAllData(silent = false) {
     await this.preloadData(silent);
+    if (NEXUS.STATE.activeTab === 'calendar' && NEXUS.MOD_CALENDAR) {
+      NEXUS.MOD_CALENDAR._loadedRangeKey = '';
+    }
     this.renderActiveModule();
   },
 
-  /* ==================== 5. SPA Router & Auto Container Resolver ==================== */
+  /* ==================== 7. SPA Router & Auto Container Resolver ==================== */
 
   _getMainContainer() {
     const exact = document.getElementById('mainContent');
@@ -819,7 +1128,11 @@ NEXUS.APP = {
 
     NEXUS.STATE.activeTab = target;
 
+    // ระบุคลาสเพื่อซ่อน Topbar ซ้ำซ้อนบนมือถือในหน้าที่มี Native Curved Header (หน้าแรก & ปฏิทิน)
+    document.body.classList.toggle('nexus-native-hero-active', target === 'home' || target === 'calendar');
+
     this._closeMobileSidebar();
+    this.closeQuickActionSheet();
     NEXUS.UI.closePreview();
 
     if (!options.skipHashUpdate) {
@@ -851,6 +1164,7 @@ NEXUS.APP = {
     const tab = NEXUS.STATE.activeTab || 'home';
     const moduleMap = {
       home: { obj: NEXUS.MOD_HOME, file: 'js/03_mod_home.js' },
+      calendar: { obj: NEXUS.MOD_CALENDAR, file: 'js/22_mod_calendar.js' },
       vault: { obj: NEXUS.MOD_VAULT, file: 'js/04_mod_vault.js' },
       multidrive: { obj: NEXUS.MOD_MULTIDRIVE, file: 'js/10_mod_multidrive.js' },
       portal: { obj: NEXUS.MOD_PORTAL, file: 'js/11_mod_portal.js' },
@@ -913,7 +1227,7 @@ NEXUS.APP = {
 
   _getTabFromHash() {
     const raw = String(window.location.hash || '').replace(/^#/, '').split('?')[0].trim().toLowerCase();
-    const valid = ['home', 'vault', 'multidrive', 'portal', 'notes', 'portfolio', 'tools', 'personal_pin', 'admin_console'];
+    const valid = ['home', 'calendar', 'vault', 'multidrive', 'portal', 'notes', 'portfolio', 'tools', 'personal_pin', 'admin_console'];
     return valid.includes(raw) ? raw : 'home';
   },
 
@@ -923,7 +1237,7 @@ NEXUS.APP = {
     if (titleEl && meta) titleEl.textContent = meta.label;
   },
 
-  /* ==================== 6. Theme Switcher ==================== */
+  /* ==================== 8. Theme Switcher ==================== */
 
   _initTheme() {
     const saved = localStorage.getItem('nexus_theme') || 'light';
@@ -956,7 +1270,7 @@ NEXUS.APP = {
     }
   },
 
-  /* ==================== 7. Global Controls, Search & Modal Dismiss ==================== */
+  /* ==================== 9. Global Controls, Search & Modal Dismiss ==================== */
 
   _bindGlobalControls() {
     document.querySelectorAll('#btnThemeToggle, #btnSidebarTheme, #btnThemeToggleSidebar').forEach(btn => {
@@ -992,7 +1306,6 @@ NEXUS.APP = {
       });
     }
 
-    // บันทึกแคชล่าสุดลงเครื่องก่อนปิดแท็บหรือสลับแอปบนมือถือ
     window.addEventListener('pagehide', () => {
       if (NEXUS.AUTH && NEXUS.AUTH.getActiveUser()) this.saveLocalCache();
     });
@@ -1081,6 +1394,11 @@ NEXUS.APP = {
   },
 
   _handleEscapeKey() {
+    const qa = document.getElementById('nexusQuickActionBackdrop');
+    if (qa && !qa.classList.contains('hidden')) {
+      this.closeQuickActionSheet();
+      return;
+    }
     const lb = document.getElementById('lightboxBackdrop') || document.getElementById('lightboxOverlay');
     if (lb && !lb.classList.contains('hidden')) {
       NEXUS.UI.closeLightbox();
@@ -1129,7 +1447,7 @@ NEXUS.APP = {
     );
   },
 
-  /* ==================== 8. Boot Diagnostic Banner ==================== */
+  /* ==================== 10. Boot Diagnostic Banner ==================== */
 
   _checkBootDiagnostics() {
     const banner = document.getElementById('bootDiagnosticBanner') || document.getElementById('bootDiagnostic');
@@ -1147,7 +1465,9 @@ NEXUS.APP = {
       { key: 'MOD_PORTAL', file: 'js/11_mod_portal.js' },
       { key: 'MOD_QR_BRIDGE', file: 'js/12_mod_qr_bridge.js' },
       { key: 'MOD_NOTES', file: 'js/13_mod_notes.js' },
-      { key: 'MOD_SPOTLIGHT', file: 'js/19_mod_spotlight.js' }
+      { key: 'MOD_SPOTLIGHT', file: 'js/19_mod_spotlight.js' },
+      { key: 'MOD_BIOMETRIC', file: 'js/21_mod_biometric.js' },
+      { key: 'MOD_CALENDAR', file: 'js/22_mod_calendar.js' }
     ];
 
     checks.forEach(c => {
