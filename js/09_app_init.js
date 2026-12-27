@@ -1,8 +1,8 @@
 /**
  * js/09_app_init.js
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * ฉบับสมบูรณ์: รวม NEXUS.UI, Multi-Drive Hub, Web Portal (ศูนย์รวมระบบ), syncAllData(),
- * ปุ่มกากบาทปิดทุกหน้าต่าง และเชื่อมต่อ Global Search ครบทุกโมดูล
+ * ฉบับสมบูรณ์: รวม NEXUS.UI, Multi-Drive Hub, Web Portal, Smart Notes, QR Bridge,
+ * syncAllData(), ปุ่มกากบาทปิดทุกหน้าต่าง และค้นหาข้ามทุกโมดูลใน Global Search
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -15,6 +15,7 @@ NEXUS.STATE = Object.assign(
     vaultItems: [],
     portfolioItems: [],
     portalItems: [],
+    notesItems: [],
     usersList: [],
     settings: {}
   },
@@ -233,6 +234,7 @@ NEXUS.UI = Object.assign(
 
       if (dialog) {
         dialog.classList.toggle('modal-lg', Boolean(options && options.large));
+        dialog.classList.toggle('modal-xl', Boolean(options && options.xl));
       }
       if (titleEl) titleEl.textContent = title || '';
       if (bodyEl) bodyEl.innerHTML = bodyHtml || '';
@@ -251,6 +253,8 @@ NEXUS.UI = Object.assign(
         backdrop.classList.add('hidden');
         backdrop.classList.remove('open', 'show', 'active');
       }
+      const dialog = document.getElementById('globalModalDialog');
+      if (dialog) dialog.classList.remove('modal-xl');
     },
 
     openPreview(title, subtitle, bodyHtml, toolbarHtml = '') {
@@ -400,7 +404,7 @@ NEXUS.APP = {
     // ซิงก์ข้อมูลหลักจาก Google Sheets แบบเบื้องหลัง แล้วรีเฟรชหน้าปัจจุบันเมื่อข้อมูลมาครบ
     await this.preloadData(true);
     const currentTab = NEXUS.STATE.activeTab || 'home';
-    if (['home', 'vault', 'portfolio', 'portal'].includes(currentTab)) {
+    if (['home', 'vault', 'portfolio', 'portal', 'notes'].includes(currentTab)) {
       this.renderActiveModule();
     }
   },
@@ -467,6 +471,29 @@ NEXUS.APP = {
         );
       } else {
         NEXUS.STATE.portalItems = [];
+      }
+
+      if (NEXUS.RBAC.canAccessApp('notes')) {
+        tasks.push(
+          this._withTimeout(NEXUS.API.call('notes_list'))
+            .then(res => {
+              const items = Array.isArray(res.items) ? res.items : [];
+              NEXUS.STATE.notesItems = items;
+              if (NEXUS.MOD_NOTES) {
+                NEXUS.MOD_NOTES._items = items;
+                if (typeof NEXUS.MOD_NOTES._sortItems === 'function') {
+                  NEXUS.MOD_NOTES._sortItems();
+                }
+                NEXUS.MOD_NOTES._loaded = true;
+                NEXUS.MOD_NOTES._errorMsg = '';
+                const activeU = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
+                NEXUS.MOD_NOTES._loadedForUserId = activeU ? activeU.userId : '';
+              }
+            })
+            .catch(err => { console.warn('notes_list:', err.message); })
+        );
+      } else {
+        NEXUS.STATE.notesItems = [];
       }
 
       tasks.push(
@@ -586,6 +613,7 @@ NEXUS.APP = {
       vault: { obj: NEXUS.MOD_VAULT, file: 'js/04_mod_vault.js' },
       multidrive: { obj: NEXUS.MOD_MULTIDRIVE, file: 'js/10_mod_multidrive.js' },
       portal: { obj: NEXUS.MOD_PORTAL, file: 'js/11_mod_portal.js' },
+      notes: { obj: NEXUS.MOD_NOTES, file: 'js/13_mod_notes.js' },
       portfolio: { obj: NEXUS.MOD_PORTFOLIO, file: 'js/05_mod_portfolio.js' },
       tools: { obj: NEXUS.MOD_TOOLS, file: 'js/06_mod_tools.js' },
       personal_pin: { obj: NEXUS.MOD_PIN, file: 'js/07_mod_pin.js' },
@@ -644,7 +672,7 @@ NEXUS.APP = {
 
   _getTabFromHash() {
     const raw = String(window.location.hash || '').replace(/^#/, '').split('?')[0].trim().toLowerCase();
-    const valid = ['home', 'vault', 'multidrive', 'portal', 'portfolio', 'tools', 'personal_pin', 'admin_console'];
+    const valid = ['home', 'vault', 'multidrive', 'portal', 'notes', 'portfolio', 'tools', 'personal_pin', 'admin_console'];
     return valid.includes(raw) ? raw : 'home';
   },
 
@@ -859,11 +887,31 @@ NEXUS.APP = {
         }).slice(0, 8)
       : [];
 
+    const notesMatches = NEXUS.RBAC.canAccessApp('notes')
+      ? (NEXUS.STATE.notesItems || []).filter(it => {
+          if (!ql) return false;
+          const hay = [
+            it.title,
+            it.content,
+            it.category,
+            (Array.isArray(it.tags) ? it.tags.join(' ') : it.tags),
+            it.ownerName
+          ].join(' ').toLowerCase();
+          return hay.includes(ql);
+        }).slice(0, 8)
+      : [];
+
     const vaultMatches = NEXUS.RBAC.canAccessApp('vault')
       ? (NEXUS.STATE.vaultItems || []).filter(it => {
           if (!NEXUS.RBAC.canAccessScope(it.scope)) return false;
           if (!ql) return false;
-          const hay = [it.title, it.category, it.summary, (it.tags || []).join(' '), it.url].join(' ').toLowerCase();
+          const hay = [
+            it.title,
+            it.category,
+            it.summary,
+            (Array.isArray(it.tags) ? it.tags.join(' ') : it.tags),
+            it.url
+          ].join(' ').toLowerCase();
           return hay.includes(ql);
         }).slice(0, 10)
       : [];
@@ -876,73 +924,110 @@ NEXUS.APP = {
         }).slice(0, 8)
       : [];
 
+    const noteColorMeta = (NEXUS.MOD_NOTES && NEXUS.MOD_NOTES.COLOR_META) ? NEXUS.MOD_NOTES.COLOR_META : {};
+
     const bodyHtml = `
       <div class="input-group-inline" style="margin-bottom:14px;">
-        <input type="search" id="gsModalInput" class="form-control" value="${esc(q)}" placeholder="พิมพ์คำค้นหาเว็บไซต์/ระบบ, เอกสาร หรือแฟ้มประวัติ..." autofocus />
+        <input type="search" id="gsModalInput" class="form-control" value="${esc(q)}" placeholder="พิมพ์คำค้นหาเว็บไซต์/ระบบ, สมุดโน้ต, เอกสาร หรือแฟ้มประวัติ..." autofocus />
         <button type="button" id="btnGsRun" class="btn btn-primary btn-sm">ค้นหา</button>
       </div>
 
       ${!q ? `
-        <p class="text-sm text-muted" style="text-align:center;padding:18px 0;">พิมพ์คำค้นหาแล้วกด Enter เพื่อค้นหาข้ามศูนย์รวมระบบ คลังเอกสาร และแฟ้มประวัติ</p>
+        <p class="text-sm text-muted" style="text-align:center;padding:18px 0;">พิมพ์คำค้นหาแล้วกด Enter เพื่อค้นหาข้ามศูนย์รวมระบบ สมุดโน้ต คลังเอกสาร และแฟ้มประวัติ</p>
       ` : `
-        <div style="display:flex;flex-direction:column;gap:14px;max-height:56vh;overflow-y:auto;">
-          <div>
-            <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">ศูนย์รวมระบบงาน (${portalMatches.length} รายการ)</div>
-            ${portalMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบเว็บไซต์/ระบบที่ตรงกัน</p>` : `
-              <div class="checklist-list" style="margin-top:0;">
-                ${portalMatches.map(pt => `
-                  <div class="checklist-item card-interactive" data-gs-portal="${esc(pt.id)}">
-                    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                      <span style="width:28px;height:28px;border-radius:8px;background:${esc(pt.color || '#0f2544')};color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
-                        <i data-lucide="${esc(pt.icon || 'globe')}" style="width:15px;height:15px;"></i>
-                      </span>
-                      <div style="min-width:0;">
-                        <div style="font-weight:600;font-size:0.9rem;">${esc(pt.title)}</div>
-                        <div class="text-xs text-muted">${esc(pt.category || 'Web Portal')}</div>
+        <div style="display:flex;flex-direction:column;gap:14px;max-height:58vh;overflow-y:auto;">
+          ${NEXUS.RBAC.canAccessApp('portal') ? `
+            <div>
+              <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">ศูนย์รวมระบบงาน (${portalMatches.length} รายการ)</div>
+              ${portalMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบเว็บไซต์/ระบบที่ตรงกัน</p>` : `
+                <div class="checklist-list" style="margin-top:0;">
+                  ${portalMatches.map(pt => `
+                    <div class="checklist-item card-interactive" data-gs-portal="${esc(pt.id)}">
+                      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                        <span style="width:28px;height:28px;border-radius:8px;background:${esc(pt.color || '#0f2544')};color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+                          <i data-lucide="${esc(pt.icon || 'globe')}" style="width:15px;height:15px;"></i>
+                        </span>
+                        <div style="min-width:0;">
+                          <div style="font-weight:600;font-size:0.9rem;">${esc(pt.title)}</div>
+                          <div class="text-xs text-muted">${esc(pt.category || 'Web Portal')}</div>
+                        </div>
                       </div>
+                      <span class="badge badge-info">${pt.openMode === 'iframe' ? 'เปิดในแอป' : 'แท็บใหม่'}</span>
                     </div>
-                    <span class="badge badge-info">${pt.openMode === 'iframe' ? 'เปิดในแอป' : 'แท็บใหม่'}</span>
-                  </div>
-                `).join('')}
-              </div>
-            `}
-          </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          ` : ''}
 
-          <div>
-            <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">คลังเอกสาร (${vaultMatches.length} รายการ)</div>
-            ${vaultMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบรายการในคลังเอกสาร</p>` : `
-              <div class="checklist-list" style="margin-top:0;">
-                ${vaultMatches.map(v => `
-                  <div class="checklist-item card-interactive" data-gs-vault="${esc(v.id)}">
-                    <div style="min-width:0;">
-                      <div style="font-weight:600;font-size:0.9rem;">${esc(v.title)}</div>
-                      <div class="text-xs text-muted">${esc(v.category || 'ทั่วไป')}</div>
+          ${NEXUS.RBAC.canAccessApp('notes') ? `
+            <div>
+              <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">สมุดโน้ต (${notesMatches.length} รายการ)</div>
+              ${notesMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบบันทึกในสมุดโน้ต</p>` : `
+                <div class="checklist-list" style="margin-top:0;">
+                  ${notesMatches.map(n => {
+                    const dotColor = (noteColorMeta[n.color] && noteColorMeta[n.color].dot) ? noteColorMeta[n.color].dot : '#0f766e';
+                    const isShared = n.visibility === 'shared';
+                    const snippet = String(n.content || '').replace(/\s+/g, ' ').trim().slice(0, 72);
+                    return `
+                      <div class="checklist-item card-interactive" data-gs-note="${esc(n.id)}">
+                        <div style="display:flex;align-items:flex-start;gap:10px;min-width:0;">
+                          <span style="width:10px;height:10px;border-radius:99px;background:${dotColor};margin-top:6px;flex-shrink:0;"></span>
+                          <div style="min-width:0;">
+                            <div style="font-weight:600;font-size:0.9rem;">${n.pinned ? '📌 ' : ''}${esc(n.title || 'บันทึกไม่มีชื่อ')}</div>
+                            <div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:440px;">
+                              ${esc(n.category || 'ทั่วไป')}${snippet ? ' • ' + esc(snippet) : ''}
+                            </div>
+                          </div>
+                        </div>
+                        <span class="badge ${isShared ? 'badge-info' : 'badge-muted'}">${isShared ? 'แชร์ทีม' : 'ส่วนตัว'}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `}
+            </div>
+          ` : ''}
+
+          ${NEXUS.RBAC.canAccessApp('vault') ? `
+            <div>
+              <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">คลังเอกสาร (${vaultMatches.length} รายการ)</div>
+              ${vaultMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบรายการในคลังเอกสาร</p>` : `
+                <div class="checklist-list" style="margin-top:0;">
+                  ${vaultMatches.map(v => `
+                    <div class="checklist-item card-interactive" data-gs-vault="${esc(v.id)}">
+                      <div style="min-width:0;">
+                        <div style="font-weight:600;font-size:0.9rem;">${esc(v.title)}</div>
+                        <div class="text-xs text-muted">${esc(v.category || 'ทั่วไป')}</div>
+                      </div>
+                      <span class="badge badge-navy">${esc(v.type || 'file')}</span>
                     </div>
-                    <span class="badge badge-navy">${esc(v.type || 'file')}</span>
-                  </div>
-                `).join('')}
-              </div>
-            `}
-          </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          ` : ''}
 
-          <div>
-            <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">แฟ้มประวัติผลงาน (${portMatches.length} รายการ)</div>
-            ${portMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบรายการในแฟ้มประวัติ</p>` : `
-              <div class="checklist-list" style="margin-top:0;">
-                ${portMatches.map(p => `
-                  <div class="checklist-item card-interactive" data-gs-port="${esc(p.id)}">
-                    <div style="min-width:0;">
-                      <div style="font-weight:600;font-size:0.9rem;">${esc(p.title)}</div>
-                      <div class="text-xs text-muted">${esc(p.eventDateTH || '-')} • ${esc(p.location || p.category || '')}</div>
+          ${NEXUS.RBAC.canAccessApp('portfolio') ? `
+            <div>
+              <div class="text-xs text-muted" style="font-weight:700;margin-bottom:6px;">แฟ้มประวัติผลงาน (${portMatches.length} รายการ)</div>
+              ${portMatches.length === 0 ? `<p class="text-xs text-muted">ไม่พบรายการในแฟ้มประวัติ</p>` : `
+                <div class="checklist-list" style="margin-top:0;">
+                  ${portMatches.map(p => `
+                    <div class="checklist-item card-interactive" data-gs-port="${esc(p.id)}">
+                      <div style="min-width:0;">
+                        <div style="font-weight:600;font-size:0.9rem;">${esc(p.title)}</div>
+                        <div class="text-xs text-muted">${esc(p.eventDateTH || '-')} • ${esc(p.location || p.category || '')}</div>
+                      </div>
+                      <span class="badge badge-gold">Portfolio</span>
                     </div>
-                    <span class="badge badge-gold">Portfolio</span>
-                  </div>
-                `).join('')}
-              </div>
-            `}
-          </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          ` : ''}
 
-          ${NEXUS.MOD_MULTIDRIVE ? `
+          ${NEXUS.MOD_MULTIDRIVE && NEXUS.RBAC.canAccessApp('multidrive') ? `
             <div style="padding-top:10px;border-top:1px dashed var(--border-color);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
               <span class="text-xs text-muted">ต้องการค้นหาคำว่า <strong>"${esc(q)}"</strong> ใน Google Drive ทุกอีเมลด้วยไหม?</span>
               <button type="button" id="btnGsJumpMultiDrive" class="btn btn-gold btn-sm">
@@ -978,6 +1063,20 @@ NEXUS.APP = {
             NEXUS.MOD_PORTAL.openPortalItem(item);
           } else if (item.url) {
             window.open(item.url, '_blank', 'noopener,noreferrer');
+          }
+        }
+      });
+    });
+
+    document.querySelectorAll('#globalModalBody [data-gs-note]').forEach(row => {
+      row.addEventListener('click', () => {
+        const id = row.getAttribute('data-gs-note');
+        const item = (NEXUS.STATE.notesItems || []).find(x => x.id === id);
+        NEXUS.UI.closeModal();
+        if (item) {
+          this.navigate('notes');
+          if (NEXUS.MOD_NOTES && typeof NEXUS.MOD_NOTES.openNoteReader === 'function') {
+            setTimeout(() => NEXUS.MOD_NOTES.openNoteReader(item), 60);
           }
         }
       });
@@ -1034,7 +1133,9 @@ NEXUS.APP = {
       { key: 'MOD_PIN', file: 'js/07_mod_pin.js' },
       { key: 'MOD_ADMIN', file: 'js/08_mod_admin.js' },
       { key: 'MOD_MULTIDRIVE', file: 'js/10_mod_multidrive.js' },
-      { key: 'MOD_PORTAL', file: 'js/11_mod_portal.js' }
+      { key: 'MOD_PORTAL', file: 'js/11_mod_portal.js' },
+      { key: 'MOD_QR_BRIDGE', file: 'js/12_mod_qr_bridge.js' },
+      { key: 'MOD_NOTES', file: 'js/13_mod_notes.js' }
     ];
 
     checks.forEach(c => {
