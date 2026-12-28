@@ -1,8 +1,11 @@
 /**
- * js/11_mod_portal.js
+ * js/11_mod_portal.js (v7.4 — Visual Web Snapshot Cards & Real Favicons)
  * โมดูลศูนย์รวมเว็บไซต์และระบบงาน (Web Portal / App Hub)
  * เชื่อมต่อ API หลังบ้าน 09_Service_Portal.gs:
  * portal_list, portal_save, portal_toggle_pin, portal_delete
+ * - แสดงภาพหน้าจอตัวอย่างของเว็บไซต์/ระบบบนการ์ดทันที + โลโก้เว็บจริง (Favicon)
+ * - ระบบภายใน/เว็บที่แคปภาพไม่ได้ สลับเป็นการ์ดแบรนด์ไล่เฉดสีประจำระบบ + โลโก้เว็บอัตโนมัติ
+ * - กดเข้าไปเปิดใช้งาน (แท็บใหม่ / ซ้อนในแอป Embed / QR Code) เหมือนเดิมทุกประการ
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -180,7 +183,8 @@ NEXUS.MOD_PORTAL = {
 
     this._bindEvents(el);
     this._bindCollectionEvents(el);
-    if (window.lucide) window.lucide.createIcons();
+    this._hydratePortalCovers(el);
+    if (window.lucide) window.lucide.createIcons({ nodes: [el] });
   },
 
   /* ==================== 2. Cloud Sync (Google Sheets: Web_Portals) ==================== */
@@ -199,6 +203,7 @@ NEXUS.MOD_PORTAL = {
       this._items = Array.isArray(res.items) ? res.items : [];
       this._sortItems();
       NEXUS.STATE.portalItems = this._items;
+      if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
       this._loaded = true;
       this._loadedForUserId = uid;
       if (!silent) NEXUS.UI.toast(`ซิงก์ศูนย์รวมระบบแล้ว (${this._items.length} ระบบ)`, 'success');
@@ -214,7 +219,7 @@ NEXUS.MOD_PORTAL = {
     }
   },
 
-  /* ==================== 3. Collection Rendering (Grid / List) ==================== */
+  /* ==================== 3. Collection Rendering (Visual Snapshot Grid / Table) ==================== */
 
   _renderCollectionHtml() {
     const esc = NEXUS.UI.escapeHtml;
@@ -234,7 +239,7 @@ NEXUS.MOD_PORTAL = {
           </h3>
           <p class="text-sm text-muted" style="margin-bottom:16px;">
             ${this._items.length === 0
-              ? 'รวมเว็บที่พัฒนาเอง แดชบอร์ด หรือเครื่องมือออนไลน์ไว้ที่เดียว พร้อมเปิดซ้อนในแอปและสร้าง QR Code ในคลิกเดียว'
+              ? 'รวมเว็บที่พัฒนาเอง แดชบอร์ด หรือเครื่องมือออนไลน์ไว้ที่เดียว พร้อมแสดงภาพหน้าจอตัวอย่าง เปิดซ้อนในแอป และสร้าง QR Code ในคลิกเดียว'
               : 'ลองล้างตัวกรองหรือเปลี่ยนคำค้นหาใหม่อีกครั้ง'}
           </p>
           <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
@@ -266,11 +271,14 @@ NEXUS.MOD_PORTAL = {
           const host = this._extractHost(it.url);
 
           return `
-            <article class="vault-card card-interactive ${it.pinned ? 'is-pinned' : ''}" data-pt-launch="${esc(it.id)}">
+            <article class="vault-card card-interactive ${it.pinned ? 'is-pinned' : ''}" data-pt-launch="${esc(it.id)}" style="border-top:4px solid ${esc(it.color || '#0f2544')};">
+              <!-- ภาพตัวอย่างหน้าเว็บ / ระบบงานทันทีบนการ์ด + การ์ดแบรนด์สำรอง -->
+              ${this._renderPortalCoverHtml(it, esc)}
+
               <div class="vault-card-head">
                 <div
                   class="vault-type-icon"
-                  style="width:46px;height:46px;border-radius:14px;background:${esc(it.color)};color:#ffffff;box-shadow:0 6px 14px ${esc(it.color)}33;"
+                  style="width:42px;height:42px;border-radius:12px;background:${esc(it.color || '#0f2544')};color:#ffffff;box-shadow:0 6px 14px ${esc(it.color || '#0f2544')}33;"
                 >
                   <i data-lucide="${esc(it.icon || 'globe')}"></i>
                 </div>
@@ -340,6 +348,50 @@ NEXUS.MOD_PORTAL = {
     `;
   },
 
+  _renderPortalCoverHtml(it, esc) {
+    const media = this._resolvePortalMedia(it);
+    const hasImg = Boolean(media.snapshotUrl);
+
+    return `
+      <div class="nx-card-cover is-compact ${hasImg ? 'is-loading' : ''}">
+        <div class="nx-cover-fallback" style="--cover-accent:${esc(it.color || '#0f2544')};">
+          <span class="nx-cover-brand-box">
+            ${media.faviconUrl ? `
+              <img src="${esc(media.faviconUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-pt-fav="1" />
+            ` : ''}
+            <i data-lucide="${esc(it.icon || 'globe')}" ${media.faviconUrl ? 'data-pt-fav-fallback="1" style="display:none;"' : ''}></i>
+          </span>
+          <span class="nx-cover-host-chip">${esc(media.hostname || it.category || 'ระบบงาน')}</span>
+        </div>
+
+        ${hasImg ? `
+          <img
+            class="nx-cover-img"
+            src="${esc(media.snapshotUrl)}"
+            alt="${esc(it.title || '')}"
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            data-pt-cover-img="1"
+          />
+        ` : ''}
+
+        <div class="nx-cover-badge-left">
+          <span class="nx-cover-pill pill-web">
+            <i data-lucide="${it.openMode === 'iframe' ? 'panel-right-open' : 'external-link'}"></i>
+            ${it.openMode === 'iframe' ? 'เปิดในแอป' : 'แท็บใหม่'}
+          </span>
+        </div>
+
+        ${media.hostname ? `
+          <div class="nx-cover-fav-overlay">
+            ${media.faviconUrl ? `<img src="${esc(media.faviconUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
+            <span>${esc(media.hostname)}</span>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  },
+
   _renderTableViewHtml(items, esc, isImp) {
     return `
       <div class="table-wrap">
@@ -357,12 +409,23 @@ NEXUS.MOD_PORTAL = {
             ${items.map(it => {
               const st = this.STATUS_META[it.status] || this.STATUS_META.ready;
               const canManage = this._canManageItem(it) && !isImp;
+              const media = this._resolvePortalMedia(it);
               return `
                 <tr class="card-interactive" data-pt-launch="${esc(it.id)}">
                   <td>
                     <div style="display:flex;align-items:center;gap:10px;min-width:180px;">
-                      <span style="width:32px;height:32px;border-radius:9px;background:${esc(it.color)};color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+                      <span class="nx-portal-ico ${media.faviconUrl ? 'has-favicon' : ''}" style="width:34px;height:34px;border-radius:10px;background:${esc(it.color || '#0f2544')};color:#fff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
                         <i data-lucide="${esc(it.icon || 'globe')}" style="width:16px;height:16px;"></i>
+                        ${media.faviconUrl ? `
+                          <img
+                            class="nx-portal-fav-img"
+                            src="${esc(media.faviconUrl)}"
+                            alt=""
+                            loading="lazy"
+                            referrerpolicy="no-referrer"
+                            data-pt-mini-fav="1"
+                          />
+                        ` : ''}
                       </span>
                       <div style="min-width:0;">
                         <div style="font-weight:600;">${it.pinned ? '📌 ' : ''}${esc(it.title)}</div>
@@ -398,14 +461,102 @@ NEXUS.MOD_PORTAL = {
     if (!wrap) return;
     wrap.innerHTML = this._renderCollectionHtml();
     this._bindCollectionEvents(wrap);
+    this._hydratePortalCovers(wrap);
     if (window.lucide) window.lucide.createIcons({ nodes: [wrap] });
+  },
+
+  _hydratePortalCovers(scope) {
+    if (!scope) return;
+
+    scope.querySelectorAll('img[data-pt-cover-img]').forEach(img => {
+      const cover = img.closest('.nx-card-cover');
+      const finishFail = () => {
+        img.remove();
+        if (cover) cover.classList.remove('is-loading');
+      };
+      const finishOk = () => {
+        if (img.naturalWidth > 24 && img.naturalHeight > 24) {
+          img.classList.add('is-loaded');
+          if (cover) cover.classList.remove('is-loading');
+        } else {
+          finishFail();
+        }
+      };
+      if (img.complete) {
+        if (img.naturalWidth > 0) finishOk();
+        else finishFail();
+      } else {
+        img.addEventListener('load', finishOk, { once: true });
+        img.addEventListener('error', finishFail, { once: true });
+      }
+    });
+
+    scope.querySelectorAll('img[data-pt-fav]').forEach(img => {
+      const swapToIcon = () => {
+        const box = img.closest('.nx-cover-brand-box');
+        img.remove();
+        if (box) {
+          const ico = box.querySelector('[data-pt-fav-fallback]');
+          if (ico) ico.style.display = '';
+        }
+      };
+      if (img.complete) {
+        if (img.naturalWidth <= 1) swapToIcon();
+      } else {
+        img.addEventListener('error', swapToIcon, { once: true });
+      }
+    });
+
+    scope.querySelectorAll('img[data-pt-mini-fav]').forEach(img => {
+      const markOk = () => {
+        if (img.naturalWidth > 1 && img.naturalHeight > 1) img.classList.add('is-loaded');
+        else img.remove();
+      };
+      if (img.complete) markOk();
+      else {
+        img.addEventListener('load', markOk, { once: true });
+        img.addEventListener('error', () => img.remove(), { once: true });
+      }
+    });
+  },
+
+  _resolvePortalMedia(it) {
+    const rawUrl = String((it && it.url) || '').trim();
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      return { hostname: '', faviconUrl: '', snapshotUrl: '' };
+    }
+
+    // หากเป็นลิงก์ Google Drive / Docs / Sheets / Slides ดึงภาพปกหน้าแรกจาก Drive Thumbnail โดยตรง
+    const driveMatch =
+      rawUrl.match(/\/(?:file|document|spreadsheets|presentation)\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{15,})/i) ||
+      (/drive\.google\.com/i.test(rawUrl) ? rawUrl.match(/[?&]id=([A-Za-z0-9_-]{15,})/) : null);
+
+    try {
+      const u = new URL(rawUrl);
+      const hostname = String(u.hostname || '').toLowerCase();
+      const isPrivate =
+        !hostname ||
+        hostname === 'localhost' ||
+        hostname.endsWith('.local') ||
+        /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname);
+
+      if (isPrivate) {
+        return { hostname, faviconUrl: '', snapshotUrl: '' };
+      }
+
+      const faviconUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=128`;
+      const snapshotUrl = driveMatch
+        ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveMatch[1])}&sz=w800`
+        : (it.status === 'internal' ? '' : `https://image.thum.io/get/width/640/crop/400/noanimate/${rawUrl}`);
+
+      return { hostname, faviconUrl, snapshotUrl };
+    } catch (e) {
+      return { hostname: '', faviconUrl: '', snapshotUrl: '' };
+    }
   },
 
   /* ==================== 4. เปิดใช้งานระบบ (New Tab / In-App Embed) & QR Modal ==================== */
 
-  /**
-   * เปิดใช้งานเว็บไซต์ตามโหมดที่ตั้งไว้ (เรียกใช้ได้จากทั้งหน้าศูนย์รวมระบบและหน้าแรก)
-   */
   openPortalItem(item, forceMode = '') {
     if (!item || !item.url) return;
     const mode = forceMode || item.openMode || 'new_tab';
@@ -560,7 +711,6 @@ NEXUS.MOD_PORTAL = {
 
     const bodyHtml = `
       <form id="ptForm" class="auth-form">
-        <!-- แถบตัวอย่างไอคอนและการ์ดแบบ Real-time -->
         <div style="display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:var(--radius-md);background:var(--bg-subtle);border:1px solid var(--border-color);">
           <div id="ptPreviewIconBox" style="width:48px;height:48px;border-radius:14px;background:${esc(curColor)};color:#ffffff;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 6px 14px rgba(15,37,68,0.2);">
             <i data-lucide="${esc(curIcon)}" style="width:22px;height:22px;"></i>
@@ -600,7 +750,6 @@ NEXUS.MOD_PORTAL = {
           <input type="text" id="ptDesc" value="${esc(curDesc)}" placeholder="เช่น ระบบสร้าง QR Code มาตรฐานงานสารบรรณและพิมพ์ A4" />
         </div>
 
-        <!-- เลือกสีและไอคอน -->
         <div class="form-row">
           <div class="form-group">
             <label>สีประจำระบบ</label>
@@ -797,6 +946,7 @@ NEXUS.MOD_PORTAL = {
         else this._items.push(res.item);
         this._sortItems();
         NEXUS.STATE.portalItems = this._items;
+        if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
       }
 
       NEXUS.UI.closeModal();
@@ -819,6 +969,7 @@ NEXUS.MOD_PORTAL = {
       item.pinned = nextPinned;
       this._sortItems();
       NEXUS.STATE.portalItems = this._items;
+      if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
       this.render();
       NEXUS.UI.toast(nextPinned ? 'ปักหมุดขึ้นหน้าแรกเรียบร้อย' : 'ยกเลิกการปักหมุดแล้ว', 'success');
     } catch (err) {
@@ -851,6 +1002,7 @@ NEXUS.MOD_PORTAL = {
           await NEXUS.API.call('portal_delete', { id: item.id });
           this._items = this._items.filter(x => x.id !== item.id);
           NEXUS.STATE.portalItems = this._items;
+          if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
           NEXUS.UI.closeModal();
           this.render();
           NEXUS.UI.toast('ลบเว็บไซต์ออกจากศูนย์รวมแล้ว', 'success');
