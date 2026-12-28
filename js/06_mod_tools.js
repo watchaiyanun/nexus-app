@@ -1,8 +1,9 @@
 /**
- * js/06_mod_tools.js
+ * js/06_mod_tools.js (v7.5 — Modular Quick Tools Hub + Agile Checklist Suite)
  * ศูนย์เครื่องมือด่วนแบบแยกหน้า (Modular Quick Tools Hub)
  * - แสดงการ์ดเฉพาะเครื่องมือที่ได้รับสิทธิ์จาก NEXUS.RBAC.getVisibleTools()
  * - กดเข้าใช้งานแต่ละเครื่องมือแบบเต็มหน้า พร้อมแถบสลับเครื่องมือด่วนด้านบน
+ * - อัปเกรด Quick Checklist เต็มจอด้วยชุดคล่องตัว 6 ฟีเจอร์ (แก้ด่วนในบรรทัด, ระดับความสำคัญ, วันส่ง/เตือนเลยกำหนด, โยนเข้า Calendar, คัดลอกสรุป LINE, Undo ลบงาน)
  * - มีเครื่องมือพร้อมใช้ในตัว: QR Bridge (เชื่อม 12_mod_qr_bridge.js), Quick Checklist และ มินิทูล 3-in-1 (วันที่ พ.ศ. / คลิปบอร์ดข้ามเครื่อง / แก้พิมพ์ลืมเปลี่ยนภาษา)
  * - รองรับไฟล์เครื่องมือแยกทั้ง 5 ตัวใน NEXUS.TOOLS: pdf_studio, batch_image, drive_links, line_builder, batch_renamer
  */
@@ -10,13 +11,29 @@ window.NEXUS = window.NEXUS || {};
 window.NEXUS.TOOLS = window.NEXUS.TOOLS || {};
 
 NEXUS.MOD_TOOLS = {
-  _activeTool: null,        // null = หน้าศูนย์รวมเครื่องมือ | หรือ key ของเครื่องมือที่กำลังเปิด
-  _checklistFilter: 'all',  // 'all' | 'pending' | 'done'
+  _activeTool: null,          // null = หน้าศูนย์รวมเครื่องมือ | หรือ key ของเครื่องมือที่กำลังเปิด
+  _checklistFilter: 'all',    // 'all' | 'pending' | 'urgent' | 'due' | 'done'
+  _checklistSearch: '',
   _isSavingChecklist: false,
-  _miniTab: 'date',         // 'date' | 'scratchpad' | 'keyboard'
+  _newTaskPriority: 'normal', // ค่าเริ่มต้นตอนเพิ่มงานใหม่
+  _newTaskDueDate: '',
+  _editingTaskId: '',
+  _editDraftPriority: 'normal',
+  _editDraftDueDate: '',
+  _undoTimer: null,
+  _undoPrevList: null,
+  _miniTab: 'date',           // 'date' | 'scratchpad' | 'keyboard'
   _isSavingScratchpad: false,
   _kbInput: '',
   _kbOutput: '',
+
+  TH_MONTHS_SHORT: ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'],
+
+  PRIORITY_META: {
+    urgent: { key: 'urgent', label: 'ด่วนมาก', rank: 0 },
+    high:   { key: 'high',   label: 'สำคัญ',   rank: 1 },
+    normal: { key: 'normal', label: 'ทั่วไป',   rank: 2 }
+  },
 
   // วันหยุดราชการประจำปีคงที่ (เดือน-วัน) สำหรับตัวเลือกข้ามวันหยุดในตัวคำนวณวันทำการ
   FIXED_TH_HOLIDAYS: [
@@ -70,6 +87,7 @@ NEXUS.MOD_TOOLS = {
   openTool(toolKey) {
     if (!toolKey) {
       this._activeTool = null;
+      this._editingTaskId = '';
       this.render();
       return;
     }
@@ -85,6 +103,7 @@ NEXUS.MOD_TOOLS = {
     }
 
     this._activeTool = toolKey;
+    this._editingTaskId = '';
     this.render();
   },
 
@@ -92,7 +111,9 @@ NEXUS.MOD_TOOLS = {
 
   _renderHub(el, visibleTools) {
     const esc = NEXUS.UI.escapeHtml;
-    const pendingTasks = this._getChecklist().filter(x => !x.done).length;
+    const allTasks = this._getChecklist();
+    const pendingTasks = allTasks.filter(x => !x.done).length;
+    const urgentTasks = allTasks.filter(x => !x.done && x.priority === 'urgent').length;
     const todayTH = this._formatFullThaiDate(new Date());
 
     el.innerHTML = `
@@ -120,7 +141,7 @@ NEXUS.MOD_TOOLS = {
         <div class="vault-grid">
           ${visibleTools.map(tool => {
             const isInstalled = this._isToolReady(tool.key);
-            const badgeHtml = this._getToolStatusBadge(tool.key, isInstalled, pendingTasks);
+            const badgeHtml = this._getToolStatusBadge(tool.key, isInstalled, pendingTasks, urgentTasks);
 
             return `
               <article class="vault-card card-interactive" data-hub-open="${esc(tool.key)}" style="border-top:4px solid ${esc(tool.color || '#0f2544')};">
@@ -162,6 +183,15 @@ NEXUS.MOD_TOOLS = {
     el.querySelectorAll('[data-hub-open]').forEach(card => {
       card.addEventListener('click', () => {
         this.openTool(card.getAttribute('data-hub-open'));
+      });
+    });
+
+    el.querySelectorAll('[data-open-qr-bridge]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const autoCam = btn.getAttribute('data-qr-autocam') === '1';
+        if (NEXUS.MOD_QR_BRIDGE && typeof NEXUS.MOD_QR_BRIDGE.open === 'function') {
+          NEXUS.MOD_QR_BRIDGE.open({ url: '', autoCamera: autoCam });
+        }
       });
     });
   },
@@ -264,67 +294,127 @@ NEXUS.MOD_TOOLS = {
     if (btnPhBack) btnPhBack.addEventListener('click', () => this.openTool(null));
   },
 
-  /* ==================== 4. หน้า Quick Checklist ประจำวัน ==================== */
+  /* ==================== 4. หน้า Quick Checklist ประจำวัน (ชุดคล่องตัว 6 ฟีเจอร์) ==================== */
 
   _renderChecklistCard() {
+    const esc = NEXUS.UI.escapeHtml;
+    const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
     const items = this._getChecklist();
     const total = items.length;
     const doneCount = items.filter(x => x.done).length;
     const pendingCount = total - doneCount;
+    const urgentCount = items.filter(x => !x.done && x.priority === 'urgent').length;
+    const dueCount = items.filter(x => !x.done && this._isDueTodayOrOverdue(x.dueDate)).length;
     const percent = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+    const todayYmd = this._todayYmd();
+    const tomorrowYmd = this._offsetYmd(1);
 
     return `
       <section class="card" id="toolCardChecklist" style="display:flex;flex-direction:column;gap:14px;">
         <div class="section-header" style="margin-bottom:0;">
-          <div class="section-title" style="font-size:1.02rem;">
+          <div class="section-title" style="font-size:1.04rem;">
             <i data-lucide="check-square"></i>
             <span>รายการงานประจำวัน (Quick Checklist)</span>
+            <span class="badge ${pendingCount === 0 && total > 0 ? 'badge-success' : 'badge-gold'}" id="clStatusBadge">
+              ค้าง ${pendingCount} / ${total}
+            </span>
           </div>
-          <span class="badge ${pendingCount === 0 && total > 0 ? 'badge-success' : 'badge-gold'}" id="clStatusBadge">
-            ค้าง ${pendingCount} / ${total}
-          </span>
+
+          <div class="section-actions">
+            <button type="button" id="btnClCopyLine" class="nx-soft-btn" title="คัดลอกสรุปสถานะงานพร้อมส่ง LINE">
+              <i data-lucide="clipboard-list"></i> สรุปส่ง LINE
+            </button>
+          </div>
         </div>
 
+        <!-- แถบความคืบหน้าและสถานะซิงก์ -->
         <div>
           <div style="display:flex;justify-content:space-between;font-size:0.78rem;color:var(--text-muted);margin-bottom:5px;">
-            <span id="clSyncLabel">${this._isSavingChecklist ? 'กำลังบันทึกลง Google Sheets...' : 'ซิงก์ข้อมูลกับ Google Sheets อัตโนมัติ'}</span>
-            <span id="clPercentLabel">${percent}%</span>
+            <span id="clSyncLabel">${this._isSavingChecklist ? 'กำลังบันทึกลง Google Sheets...' : 'ซิงก์ข้อมูลกับ Google Sheets และหน้าแรกอัตโนมัติ'}</span>
+            <span id="clPercentLabel" style="font-weight:700;">${percent}%</span>
           </div>
           <div style="height:8px;border-radius:var(--radius-pill);background:var(--bg-subtle);overflow:hidden;">
             <div id="clProgressBar" style="height:100%;width:${percent}%;background:linear-gradient(90deg, var(--navy-700), var(--gold-500));transition:width 0.25s ease;"></div>
           </div>
         </div>
 
-        <form id="clAddForm" class="input-group-inline" autocomplete="off">
-          <input
-            type="text"
-            id="clNewInput"
-            class="form-control"
-            placeholder="พิมพ์งานที่ต้องทำวันนี้ แล้วกดปุ่ม เพิ่ม หรือ Enter..."
-          />
-          <button type="submit" id="btnClAdd" class="btn btn-primary btn-sm">
-            <i data-lucide="plus"></i> เพิ่ม
-          </button>
+        <!-- ฟอร์มเพิ่มงานใหม่ + ตัวเลือกความสำคัญและวันส่งด่วน -->
+        <form id="clAddForm" style="display:flex;flex-direction:column;gap:8px;" autocomplete="off">
+          <div class="input-group-inline">
+            <input
+              type="text"
+              id="clNewInput"
+              class="form-control"
+              placeholder="พิมพ์งานที่ต้องทำ (ใส่ !ด่วน หรือ @วันนี้ ได้) แล้วกด Enter..."
+              ${isImp ? 'disabled' : ''}
+            />
+            <button type="submit" id="btnClAdd" class="btn btn-primary btn-sm" ${isImp ? 'disabled' : ''}>
+              <i data-lucide="plus"></i> เพิ่มงาน
+            </button>
+          </div>
+
+          ${!isImp ? `
+            <div class="nx-cl-edit-bar" id="clNewOptionsBar" style="padding:2px 2px 0;">
+              <div class="nx-cl-edit-group" aria-label="ตั้งระดับความสำคัญสำหรับงานใหม่">
+                <span class="text-xs text-muted" style="margin-right:2px;">ระดับ:</span>
+                <button type="button" class="nx-cl-chip ${this._newTaskPriority === 'normal' ? 'active' : ''}" data-cl-new-prio="normal">ทั่วไป</button>
+                <button type="button" class="nx-cl-chip chip-high ${this._newTaskPriority === 'high' ? 'active' : ''}" data-cl-new-prio="high">สำคัญ</button>
+                <button type="button" class="nx-cl-chip chip-urgent ${this._newTaskPriority === 'urgent' ? 'active' : ''}" data-cl-new-prio="urgent">ด่วนมาก</button>
+              </div>
+
+              <div class="nx-cl-edit-group" aria-label="ตั้งวันครบกำหนดสำหรับงานใหม่">
+                <span class="text-xs text-muted" style="margin-right:2px;">กำหนดส่ง:</span>
+                <button type="button" class="nx-cl-chip ${this._newTaskDueDate === '' ? 'active' : ''}" data-cl-new-due="">ไม่ระบุ</button>
+                <button type="button" class="nx-cl-chip ${this._newTaskDueDate === todayYmd ? 'active' : ''}" data-cl-new-due="${todayYmd}">วันนี้</button>
+                <button type="button" class="nx-cl-chip ${this._newTaskDueDate === tomorrowYmd ? 'active' : ''}" data-cl-new-due="${tomorrowYmd}">พรุ่งนี้</button>
+                <input type="date" id="clNewDueDate" class="nx-cl-date-input" value="${esc(this._newTaskDueDate)}" title="เลือกวันครบกำหนด" />
+              </div>
+            </div>
+          ` : ''}
         </form>
 
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-          <div class="tabs-bar" id="clFilterTabs">
-            <button type="button" class="tab-btn ${this._checklistFilter === 'all' ? 'active' : ''}" data-cl-filter="all">ทั้งหมด</button>
-            <button type="button" class="tab-btn ${this._checklistFilter === 'pending' ? 'active' : ''}" data-cl-filter="pending">ค้างทำ</button>
-            <button type="button" class="tab-btn ${this._checklistFilter === 'done' ? 'active' : ''}" data-cl-filter="done">เสร็จแล้ว</button>
+        <!-- แถบค้นหา + ตัวกรอง + ปุ่มล้างที่เสร็จ -->
+        <div style="display:flex;flex-direction:column;gap:10px;padding-top:4px;border-top:1px solid var(--border-color);">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div class="input-with-icon" style="flex:1;min-width:200px;">
+              <i data-lucide="search"></i>
+              <input
+                type="search"
+                id="clSearchInput"
+                class="form-control"
+                value="${esc(this._checklistSearch)}"
+                placeholder="ค้นหาชื่องานในรายการ..."
+              />
+            </div>
+
+            <button
+              type="button"
+              id="btnClClearDone"
+              class="btn btn-ghost btn-sm ${doneCount > 0 && !isImp ? '' : 'hidden'}"
+              style="color:var(--danger);"
+            >
+              ล้างที่เสร็จ (<span id="clDoneCountNum">${doneCount}</span>)
+            </button>
           </div>
-          <button
-            type="button"
-            id="btnClClearDone"
-            class="btn btn-ghost btn-sm ${doneCount > 0 ? '' : 'hidden'}"
-            style="color:var(--danger);"
-          >
-            ล้างรายการที่เสร็จ (<span id="clDoneCountNum">${doneCount}</span>)
-          </button>
+
+          <div class="tabs-bar" id="clFilterTabs" style="flex-wrap:wrap;">
+            <button type="button" class="tab-btn ${this._checklistFilter === 'all' ? 'active' : ''}" data-cl-filter="all">ทั้งหมด (${total})</button>
+            <button type="button" class="tab-btn ${this._checklistFilter === 'pending' ? 'active' : ''}" data-cl-filter="pending">ค้างทำ (${pendingCount})</button>
+            <button type="button" class="tab-btn ${this._checklistFilter === 'urgent' ? 'active' : ''}" data-cl-filter="urgent">ด่วนมาก (${urgentCount})</button>
+            <button type="button" class="tab-btn ${this._checklistFilter === 'due' ? 'active' : ''}" data-cl-filter="due">วันนี้/เลยกำหนด (${dueCount})</button>
+            <button type="button" class="tab-btn ${this._checklistFilter === 'done' ? 'active' : ''}" data-cl-filter="done">เสร็จแล้ว (${doneCount})</button>
+          </div>
         </div>
 
-        <div id="clListWrap" class="checklist-list" style="margin-top:0;max-height:520px;overflow-y:auto;">
+        <!-- รายการงานทั้งหมด -->
+        <div id="clListWrap" class="nx-hairline-list" style="max-height:560px;overflow-y:auto;">
           ${this._renderChecklistItemsHtml()}
+        </div>
+
+        <div class="text-xs text-muted" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+          <span>ทิป: แตะจุดสีหน้าชื่องานเพื่อสลับระดับความสำคัญ หรือดับเบิลคลิกข้อความเพื่อแก้ด่วน</span>
+          <span>คีย์ลัดเพิ่มงาน: <code>!ด่วน</code> <code>!สำคัญ</code> <code>@วันนี้</code> <code>@พรุ่งนี้</code></span>
         </div>
       </section>
     `;
@@ -332,46 +422,187 @@ NEXUS.MOD_TOOLS = {
 
   _renderChecklistItemsHtml() {
     const esc = NEXUS.UI.escapeHtml;
+    const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
+    const canCalendar = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('calendar');
     const all = this._getChecklist();
-    const list = all.filter(it => {
-      if (this._checklistFilter === 'pending') return !it.done;
-      if (this._checklistFilter === 'done') return it.done;
-      return true;
-    });
+    const q = String(this._checklistSearch || '').trim().toLowerCase();
 
-    if (list.length === 0) {
+    const filtered = this._sortChecklistItems(
+      all.filter(it => {
+        if (this._checklistFilter === 'pending' && it.done) return false;
+        if (this._checklistFilter === 'done' && !it.done) return false;
+        if (this._checklistFilter === 'urgent' && (it.done || it.priority !== 'urgent')) return false;
+        if (this._checklistFilter === 'due' && (it.done || !this._isDueTodayOrOverdue(it.dueDate))) return false;
+        if (q && !String(it.text || '').toLowerCase().includes(q)) return false;
+        return true;
+      })
+    );
+
+    if (filtered.length === 0) {
       return `
-        <div class="empty-state" style="padding:26px 12px;">
+        <div class="empty-state" style="padding:28px 12px;">
           <p class="text-sm text-muted">
-            ${all.length === 0 ? 'ยังไม่มีรายการงานประจำวัน ลองพิมพ์งานด้านบนแล้วกดปุ่ม "เพิ่ม"' : 'ไม่มีรายการในหมวดนี้'}
+            ${all.length === 0
+              ? 'ยังไม่มีรายการงานประจำวัน ลองพิมพ์งานด้านบนแล้วกดปุ่ม "เพิ่มงาน"'
+              : 'ไม่มีรายการงานที่ตรงกับตัวกรองหรือคำค้นหานี้'}
           </p>
         </div>
       `;
     }
 
-    return list.map(it => `
-      <div class="checklist-item ${it.done ? 'done' : ''}">
-        <label class="checklist-left" style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer;">
-          <input type="checkbox" data-cl-toggle="${esc(it.id)}" ${it.done ? 'checked' : ''} />
-          <span class="checklist-text text-sm" style="word-break:break-word;">${esc(it.text)}</span>
-        </label>
-        <button type="button" class="btn-icon-sm" data-cl-del="${esc(it.id)}" title="ลบรายการนี้" style="color:var(--danger);">
-          <i data-lucide="trash-2"></i>
-        </button>
-      </div>
-    `).join('');
+    const todayYmd = this._todayYmd();
+    const tomorrowYmd = this._offsetYmd(1);
+
+    return filtered.map(it => {
+      // โหมดแก้ไขด่วนในบรรทัด (Inline Edit)
+      if (!isImp && this._editingTaskId && this._editingTaskId === it.id) {
+        const curPrio = this._editDraftPriority || it.priority || 'normal';
+        const curDue = this._editDraftDueDate != null ? this._editDraftDueDate : (it.dueDate || '');
+
+        return `
+          <div class="nx-cl-inline-editor" data-cl-editor="${esc(it.id)}">
+            <input
+              type="text"
+              id="clEditInput"
+              class="nx-clean-input"
+              value="${esc(it.text)}"
+              placeholder="แก้ไขชื่องาน..."
+              autocomplete="off"
+            />
+            <div class="nx-cl-edit-bar">
+              <div class="nx-cl-edit-group" aria-label="ระดับความสำคัญ">
+                <button type="button" class="nx-cl-chip ${curPrio === 'normal' ? 'active' : ''}" data-cl-edit-prio="normal">ทั่วไป</button>
+                <button type="button" class="nx-cl-chip chip-high ${curPrio === 'high' ? 'active' : ''}" data-cl-edit-prio="high">สำคัญ</button>
+                <button type="button" class="nx-cl-chip chip-urgent ${curPrio === 'urgent' ? 'active' : ''}" data-cl-edit-prio="urgent">ด่วนมาก</button>
+              </div>
+              <div class="nx-cl-edit-group" aria-label="วันครบกำหนด">
+                <button type="button" class="nx-cl-chip ${curDue === todayYmd ? 'active' : ''}" data-cl-edit-due="${todayYmd}">วันนี้</button>
+                <button type="button" class="nx-cl-chip ${curDue === tomorrowYmd ? 'active' : ''}" data-cl-edit-due="${tomorrowYmd}">พรุ่งนี้</button>
+                <input type="date" id="clEditDate" class="nx-cl-date-input" value="${esc(curDue)}" title="เลือกวันส่ง" />
+                ${curDue ? `<button type="button" class="nx-cl-chip" data-cl-edit-due="" title="ล้างวันส่ง">ไม่ระบุ</button>` : ''}
+              </div>
+            </div>
+            <div class="nx-cl-edit-actions">
+              <button type="button" id="btnClEditCancel" class="btn btn-ghost btn-sm">ยกเลิก</button>
+              <button type="button" id="btnClEditSave" class="btn btn-primary btn-sm">
+                <i data-lucide="check"></i> บันทึก
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      const prio = it.priority || 'normal';
+      const prioLabel = (this.PRIORITY_META[prio] && this.PRIORITY_META[prio].label) || 'ทั่วไป';
+      const dueBadge = this._getTaskDueBadge(it.dueDate, it.done);
+
+      return `
+        <div class="nx-cl-row ${it.done ? 'is-done' : ''} prio-${prio}">
+          <label class="nx-cl-chk-wrap" title="${it.done ? 'ติ๊กกลับเป็นค้างทำ' : 'ติ๊กเสร็จงาน'}">
+            <input type="checkbox" class="nx-cl-native-chk" data-cl-toggle="${esc(it.id)}" ${it.done ? 'checked' : ''} ${isImp ? 'disabled' : ''} />
+            <span class="nx-cl-check" aria-hidden="true">
+              <i data-lucide="check"></i>
+            </span>
+          </label>
+
+          <button
+            type="button"
+            class="nx-cl-prio-btn prio-${prio}"
+            data-cl-prio="${esc(it.id)}"
+            title="ความสำคัญ: ${esc(prioLabel)} (แตะเพื่อสลับระดับ)"
+            aria-label="สลับระดับความสำคัญ"
+            ${isImp ? 'disabled' : ''}
+          ></button>
+
+          <div class="nx-cl-main" ${!isImp ? `data-cl-dbl-edit="${esc(it.id)}" title="ดับเบิลคลิกเพื่อแก้ไขด่วน"` : ''}>
+            <div class="nx-cl-text">${esc(it.text)}</div>
+            ${(prio !== 'normal' || dueBadge) ? `
+              <div class="nx-cl-meta-row">
+                ${prio === 'urgent' ? `<span class="nx-cl-pill pill-urgent">ด่วนมาก</span>` : ''}
+                ${prio === 'high' ? `<span class="nx-cl-pill pill-high">สำคัญ</span>` : ''}
+                ${dueBadge ? `<span class="nx-cl-pill ${dueBadge.cls}"><i data-lucide="calendar"></i> ${esc(dueBadge.label)}</span>` : ''}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="nx-cl-actions">
+            ${!isImp ? `
+              <button type="button" class="nx-row-act-btn" data-cl-edit="${esc(it.id)}" title="แก้ไขงาน / ตั้งวันส่ง" aria-label="แก้ไขงาน">
+                <i data-lucide="pencil"></i>
+              </button>
+            ` : ''}
+            ${canCalendar && !isImp ? `
+              <button type="button" class="nx-row-act-btn act-cal" data-cl-cal="${esc(it.id)}" title="โยนงานเข้า Google Calendar" aria-label="เพิ่มเข้าปฏิทิน">
+                <i data-lucide="calendar-plus"></i>
+              </button>
+            ` : ''}
+            ${!isImp ? `
+              <button type="button" class="nx-row-del-btn" data-cl-del="${esc(it.id)}" title="ลบรายการนี้" aria-label="ลบรายการนี้">
+                <i data-lucide="trash-2"></i>
+              </button>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
   },
 
   _bindChecklistEvents(container) {
     const form = container.querySelector('#clAddForm');
     const inputEl = container.querySelector('#clNewInput');
+    const newDueInput = container.querySelector('#clNewDueDate');
+    const searchInput = container.querySelector('#clSearchInput');
     const btnClearDone = container.querySelector('#btnClClearDone');
+    const btnCopyLine = container.querySelector('#btnClCopyLine');
     const listWrap = container.querySelector('#clListWrap');
+
+    if (btnCopyLine) {
+      btnCopyLine.addEventListener('click', () => this._copyChecklistLineSummary());
+    }
 
     if (form) {
       form.addEventListener('submit', (e) => {
         e.preventDefault();
         this._handleAddChecklistItem();
+      });
+    }
+
+    // ชิปเลือกระดับความสำคัญสำหรับงานใหม่
+    container.querySelectorAll('[data-cl-new-prio]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this._newTaskPriority = btn.getAttribute('data-cl-new-prio') || 'normal';
+        container.querySelectorAll('[data-cl-new-prio]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-cl-new-prio') === this._newTaskPriority);
+        });
+      });
+    });
+
+    // ชิปเลือกวันครบกำหนดสำหรับงานใหม่
+    const syncNewDuePills = () => {
+      if (newDueInput) newDueInput.value = this._newTaskDueDate || '';
+      container.querySelectorAll('[data-cl-new-due]').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-cl-new-due') === (this._newTaskDueDate || ''));
+      });
+    };
+
+    container.querySelectorAll('[data-cl-new-due]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this._newTaskDueDate = btn.getAttribute('data-cl-new-due') || '';
+        syncNewDuePills();
+      });
+    });
+
+    if (newDueInput) {
+      newDueInput.addEventListener('change', () => {
+        this._newTaskDueDate = newDueInput.value || '';
+        syncNewDuePills();
+      });
+    }
+
+    if (searchInput) {
+      searchInput.addEventListener('input', (e) => {
+        this._checklistSearch = String(e.target.value || '');
+        this._updateChecklistDom();
       });
     }
 
@@ -387,26 +618,128 @@ NEXUS.MOD_TOOLS = {
 
     if (btnClearDone) {
       btnClearDone.addEventListener('click', () => {
-        const remaining = this._getChecklist().filter(x => !x.done);
-        this._saveChecklist(remaining);
+        const prev = [...this._getChecklist()];
+        const doneCnt = prev.filter(x => x.done).length;
+        if (doneCnt === 0) return;
+        this._editingTaskId = '';
+        this._saveChecklist(prev.filter(x => !x.done));
+        this._showUndoToast(`ล้างงานที่เสร็จแล้ว ${doneCnt} รายการ`, prev);
       });
     }
 
     if (listWrap) {
       listWrap.addEventListener('change', (e) => {
         const chk = e.target.closest('[data-cl-toggle]');
-        if (!chk) return;
-        const id = chk.getAttribute('data-cl-toggle');
-        const list = this._getChecklist().map(it => it.id === id ? { ...it, done: chk.checked } : it);
-        this._saveChecklist(list);
+        if (chk) {
+          const id = chk.getAttribute('data-cl-toggle');
+          const list = this._getChecklist().map(it => it.id === id ? { ...it, done: chk.checked, updatedAt: new Date().toISOString() } : it);
+          this._haptic();
+          this._saveChecklist(list);
+          return;
+        }
+
+        const dateInp = e.target.closest('#clEditDate');
+        if (dateInp) {
+          this._editDraftDueDate = dateInp.value || '';
+          listWrap.querySelectorAll('[data-cl-edit-due]').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-cl-edit-due') === this._editDraftDueDate);
+          });
+        }
+      });
+
+      listWrap.addEventListener('dblclick', (e) => {
+        const dbl = e.target.closest('[data-cl-dbl-edit]');
+        if (!dbl) return;
+        this._startInlineEditTask(dbl.getAttribute('data-cl-dbl-edit'));
+      });
+
+      listWrap.addEventListener('keydown', (e) => {
+        if (e.target && e.target.id === 'clEditInput') {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            this._commitInlineEditTask();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            this._cancelInlineEditTask();
+          }
+        }
       });
 
       listWrap.addEventListener('click', (e) => {
+        // 1. สลับระดับความสำคัญใน 1 คลิก
+        const prioBtn = e.target.closest('[data-cl-prio]');
+        if (prioBtn) {
+          const id = prioBtn.getAttribute('data-cl-prio');
+          const order = ['normal', 'high', 'urgent'];
+          const list = this._getChecklist().map(it => {
+            if (it.id !== id) return it;
+            const cur = order.indexOf(it.priority || 'normal');
+            return { ...it, priority: order[(cur + 1) % order.length], updatedAt: new Date().toISOString() };
+          });
+          this._haptic();
+          this._saveChecklist(list);
+          return;
+        }
+
+        // 2. เปิดแก้ด่วนในบรรทัด
+        const editBtn = e.target.closest('[data-cl-edit]');
+        if (editBtn) {
+          this._startInlineEditTask(editBtn.getAttribute('data-cl-edit'));
+          return;
+        }
+
+        // 3. เลือกความสำคัญในโหมดแก้ไข
+        const editPrioBtn = e.target.closest('[data-cl-edit-prio]');
+        if (editPrioBtn) {
+          this._editDraftPriority = editPrioBtn.getAttribute('data-cl-edit-prio') || 'normal';
+          listWrap.querySelectorAll('[data-cl-edit-prio]').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-cl-edit-prio') === this._editDraftPriority);
+          });
+          return;
+        }
+
+        // 4. เลือกวันครบกำหนดในโหมดแก้ไข
+        const editDueBtn = e.target.closest('[data-cl-edit-due]');
+        if (editDueBtn) {
+          this._editDraftDueDate = editDueBtn.getAttribute('data-cl-edit-due') || '';
+          const dateInp = document.getElementById('clEditDate');
+          if (dateInp) dateInp.value = this._editDraftDueDate;
+          listWrap.querySelectorAll('[data-cl-edit-due]').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-cl-edit-due') === this._editDraftDueDate);
+          });
+          return;
+        }
+
+        // 5. บันทึก / ยกเลิกการแก้ไข
+        if (e.target.closest('#btnClEditSave')) {
+          this._commitInlineEditTask();
+          return;
+        }
+        if (e.target.closest('#btnClEditCancel')) {
+          this._cancelInlineEditTask();
+          return;
+        }
+
+        // 6. โยนงานเข้า Google Calendar
+        const calBtn = e.target.closest('[data-cl-cal]');
+        if (calBtn) {
+          const id = calBtn.getAttribute('data-cl-cal');
+          const task = this._getChecklist().find(x => x.id === id);
+          if (task) this._pushTaskToCalendar(task);
+          return;
+        }
+
+        // 7. ลบรายการพร้อม Undo Toast
         const delBtn = e.target.closest('[data-cl-del]');
-        if (!delBtn) return;
-        const id = delBtn.getAttribute('data-cl-del');
-        const list = this._getChecklist().filter(it => it.id !== id);
-        this._saveChecklist(list);
+        if (delBtn) {
+          const id = delBtn.getAttribute('data-cl-del');
+          const prev = [...this._getChecklist()];
+          const target = prev.find(x => x.id === id);
+          if (!target) return;
+          if (this._editingTaskId === id) this._editingTaskId = '';
+          this._saveChecklist(prev.filter(x => x.id !== id));
+          this._showUndoToast(`ลบ "${target.text.slice(0, 28)}${target.text.length > 28 ? '…' : ''}" แล้ว`, prev);
+        }
       });
     }
 
@@ -421,20 +754,16 @@ NEXUS.MOD_TOOLS = {
     const inputEl = document.getElementById('clNewInput');
     if (!inputEl) return;
 
-    const text = String(inputEl.value || '').trim();
-    if (!text) {
+    const raw = String(inputEl.value || '').trim();
+    if (!raw) {
       NEXUS.UI.toast('กรุณาพิมพ์รายการงานที่ต้องทำก่อนกดเพิ่ม', 'warning');
       inputEl.focus();
       return;
     }
 
+    const task = this._createTaskFromInput(raw, this._newTaskPriority, this._newTaskDueDate);
     const list = [...this._getChecklist()];
-    list.unshift({
-      id: 'cl_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-      text: text,
-      done: false,
-      createdAt: new Date().toISOString()
-    });
+    list.unshift(task);
 
     inputEl.value = '';
     inputEl.focus();
@@ -446,7 +775,209 @@ NEXUS.MOD_TOOLS = {
       });
     }
 
+    this._haptic();
     this._saveChecklist(list);
+  },
+
+  _createTaskFromInput(rawInput, defaultPriority = 'normal', defaultDueDate = '') {
+    let text = String(rawInput || '').trim();
+    let priority = defaultPriority || 'normal';
+    let dueDate = defaultDueDate || '';
+
+    if (/(?:^|\s)(?:!ด่วนมาก|!ด่วน|!urgent|!1)(?=\s|$)/i.test(text)) {
+      priority = 'urgent';
+      text = text.replace(/(?:^|\s)(?:!ด่วนมาก|!ด่วน|!urgent|!1)(?=\s|$)/gi, ' ');
+    } else if (/(?:^|\s)(?:!สำคัญ|!high|!2)(?=\s|$)/i.test(text)) {
+      priority = 'high';
+      text = text.replace(/(?:^|\s)(?:!สำคัญ|!high|!2)(?=\s|$)/gi, ' ');
+    }
+
+    if (/(?:^|\s)(?:@วันนี้|@today)(?=\s|$)/i.test(text)) {
+      dueDate = this._todayYmd();
+      text = text.replace(/(?:^|\s)(?:@วันนี้|@today)(?=\s|$)/gi, ' ');
+    } else if (/(?:^|\s)(?:@พรุ่งนี้|@tomorrow)(?=\s|$)/i.test(text)) {
+      dueDate = this._offsetYmd(1);
+      text = text.replace(/(?:^|\s)(?:@พรุ่งนี้|@tomorrow)(?=\s|$)/gi, ' ');
+    } else {
+      const mDate = text.match(/(?:^|\s)@(\d{4}-\d{2}-\d{2})(?=\s|$)/);
+      if (mDate) {
+        dueDate = mDate[1];
+        text = text.replace(mDate[0], ' ');
+      }
+    }
+
+    text = text.replace(/\s+/g, ' ').trim() || String(rawInput || '').trim();
+
+    return {
+      id: 'cl_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      text,
+      done: false,
+      priority,
+      dueDate,
+      createdAt: new Date().toISOString()
+    };
+  },
+
+  _startInlineEditTask(taskId) {
+    if (!taskId || (NEXUS.AUTH && NEXUS.AUTH.isImpersonating())) return;
+    const item = this._getChecklist().find(x => x.id === taskId);
+    if (!item) return;
+    this._editingTaskId = taskId;
+    this._editDraftPriority = item.priority || 'normal';
+    this._editDraftDueDate = item.dueDate || '';
+    this._updateChecklistDom();
+
+    setTimeout(() => {
+      const inp = document.getElementById('clEditInput');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    }, 20);
+  },
+
+  _cancelInlineEditTask() {
+    this._editingTaskId = '';
+    this._updateChecklistDom();
+  },
+
+  _commitInlineEditTask() {
+    const id = this._editingTaskId;
+    const inp = document.getElementById('clEditInput');
+    const dateInp = document.getElementById('clEditDate');
+    if (!id || !inp) return;
+
+    const nextText = String(inp.value || '').trim();
+    if (!nextText) {
+      NEXUS.UI.toast('ชื่องานต้องไม่ว่างเปล่า', 'warning');
+      inp.focus();
+      return;
+    }
+
+    const nextDue = dateInp ? String(dateInp.value || '').trim() : (this._editDraftDueDate || '');
+    const nextPrio = this._editDraftPriority || 'normal';
+
+    const list = this._getChecklist().map(it => {
+      if (it.id !== id) return it;
+      return {
+        ...it,
+        text: nextText,
+        priority: nextPrio,
+        dueDate: nextDue,
+        updatedAt: new Date().toISOString()
+      };
+    });
+
+    this._editingTaskId = '';
+    this._haptic();
+    this._saveChecklist(list);
+    NEXUS.UI.toast('อัปเดตรายการงานแล้ว', 'success');
+  },
+
+  _pushTaskToCalendar(item) {
+    if (!item) return;
+    if (!NEXUS.RBAC || !NEXUS.RBAC.canAccessApp('calendar')) {
+      return NEXUS.UI.toast('บัญชีนี้ไม่ได้เปิดสิทธิ์ใช้งานปฏิทิน', 'warning');
+    }
+    const targetDate = item.dueDate || this._todayYmd();
+    if (NEXUS.MOD_CALENDAR && typeof NEXUS.MOD_CALENDAR.openEventModal === 'function') {
+      NEXUS.MOD_CALENDAR.openEventModal(null, { date: targetDate, title: item.text });
+      setTimeout(() => {
+        const titleInput =
+          document.getElementById('calEvTitle') ||
+          document.getElementById('calEventTitle') ||
+          document.querySelector('#globalModalBody input[type="text"]');
+        if (titleInput && !String(titleInput.value || '').trim()) {
+          titleInput.value = item.text;
+          titleInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }, 60);
+    } else {
+      NEXUS.APP.navigate('calendar');
+    }
+  },
+
+  _copyChecklistLineSummary() {
+    const items = this._sortChecklistItems(this._getChecklist());
+    if (items.length === 0) {
+      return NEXUS.UI.toast('ยังไม่มีรายการงานสำหรับสรุป', 'warning');
+    }
+
+    const now = new Date();
+    const dateStr = `${now.getDate()} ${this.TH_MONTHS_SHORT[now.getMonth()]} ${now.getFullYear() + 543}`;
+    const done = items.filter(x => x.done);
+    const pending = items.filter(x => !x.done);
+    const pct = Math.round((done.length / items.length) * 100);
+
+    const lines = [
+      `📋 สรุปงานประจำวัน (${dateStr})`,
+      `ความคืบหน้า: ${done.length}/${items.length} รายการ (${pct}%)`
+    ];
+
+    if (pending.length > 0) {
+      lines.push('', `⏳ ค้างดำเนินการ (${pending.length}):`);
+      pending.forEach((it, idx) => {
+        const pTag = it.priority === 'urgent' ? '[ด่วนมาก] ' : (it.priority === 'high' ? '[สำคัญ] ' : '');
+        const due = this._getTaskDueBadge(it.dueDate, false);
+        const dTag = due ? ` (${due.label})` : '';
+        lines.push(`${idx + 1}. ${pTag}${it.text}${dTag}`);
+      });
+    }
+
+    if (done.length > 0) {
+      lines.push('', `✅ เสร็จแล้ว (${done.length}):`);
+      done.forEach(it => lines.push(`• ${it.text}`));
+    }
+
+    NEXUS.UI.copyText(lines.join('\n'), 'คัดลอกสรุปงานพร้อมส่ง LINE แล้ว');
+  },
+
+  _showUndoToast(message, prevList) {
+    if (this._undoTimer) {
+      clearTimeout(this._undoTimer);
+      this._undoTimer = null;
+    }
+    this._undoPrevList = Array.isArray(prevList) ? prevList : null;
+
+    let bar = document.getElementById('nexusUndoToast');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'nexusUndoToast';
+      bar.className = 'nx-undo-toast';
+      document.body.appendChild(bar);
+    }
+
+    const esc = NEXUS.UI.escapeHtml;
+    bar.innerHTML = `
+      <span class="nx-undo-msg">${esc(message)}</span>
+      <button type="button" id="btnNexusUndoAction" class="nx-undo-btn">
+        <i data-lucide="rotate-ccw"></i> เลิกทำ (Undo)
+      </button>
+    `;
+    bar.classList.add('is-visible');
+    if (window.lucide) window.lucide.createIcons({ nodes: [bar] });
+
+    const btnUndo = bar.querySelector('#btnNexusUndoAction');
+    if (btnUndo) {
+      btnUndo.addEventListener('click', () => {
+        if (this._undoTimer) clearTimeout(this._undoTimer);
+        this._undoTimer = null;
+        bar.classList.remove('is-visible');
+        if (this._undoPrevList) {
+          const restore = this._undoPrevList;
+          this._undoPrevList = null;
+          this._haptic();
+          this._saveChecklist(restore);
+          NEXUS.UI.toast('กู้คืนรายการงานกลับคืนแล้ว', 'success');
+        }
+      });
+    }
+
+    this._undoTimer = setTimeout(() => {
+      bar.classList.remove('is-visible');
+      this._undoPrevList = null;
+      this._undoTimer = null;
+    }, 5500);
   },
 
   async _saveChecklist(nextList) {
@@ -456,15 +987,18 @@ NEXUS.MOD_TOOLS = {
       return;
     }
 
+    const normalized = (Array.isArray(nextList) ? nextList : []).map(x => this._normalizeTask(x));
     if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
-    NEXUS.STATE.settings.checklist = nextList;
-    this._saveLocalCache('checklist', nextList);
+    NEXUS.STATE.settings.checklist = normalized;
+    this._saveLocalCache('checklist', normalized);
+    if (NEXUS.APP && typeof NEXUS.APP.saveLocalCache === 'function') NEXUS.APP.saveLocalCache();
+    if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') NEXUS.APP.updateGlobalNotifBadge();
 
     this._isSavingChecklist = true;
     this._updateChecklistDom();
 
     try {
-      await NEXUS.API.call('personal_settings_save', { key: 'checklist', value: nextList });
+      await NEXUS.API.call('personal_settings_save', { key: 'checklist', value: normalized });
       this._isSavingChecklist = false;
       const syncLbl = document.getElementById('clSyncLabel');
       if (syncLbl) syncLbl.textContent = 'บันทึกขึ้น Google Sheets แล้ว';
@@ -481,7 +1015,10 @@ NEXUS.MOD_TOOLS = {
     const total = items.length;
     const doneCount = items.filter(x => x.done).length;
     const pendingCount = total - doneCount;
+    const urgentCount = items.filter(x => !x.done && x.priority === 'urgent').length;
+    const dueCount = items.filter(x => !x.done && this._isDueTodayOrOverdue(x.dueDate)).length;
     const percent = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+    const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
 
     const badge = document.getElementById('clStatusBadge');
     if (badge) {
@@ -498,9 +1035,21 @@ NEXUS.MOD_TOOLS = {
     const bar = document.getElementById('clProgressBar');
     if (bar) bar.style.width = `${percent}%`;
 
+    const tabLabels = {
+      all: `ทั้งหมด (${total})`,
+      pending: `ค้างทำ (${pendingCount})`,
+      urgent: `ด่วนมาก (${urgentCount})`,
+      due: `วันนี้/เลยกำหนด (${dueCount})`,
+      done: `เสร็จแล้ว (${doneCount})`
+    };
+    document.querySelectorAll('#clFilterTabs [data-cl-filter]').forEach(btn => {
+      const k = btn.getAttribute('data-cl-filter');
+      if (tabLabels[k]) btn.textContent = tabLabels[k];
+    });
+
     const btnClearDone = document.getElementById('btnClClearDone');
     const doneNum = document.getElementById('clDoneCountNum');
-    if (btnClearDone) btnClearDone.classList.toggle('hidden', doneCount === 0);
+    if (btnClearDone) btnClearDone.classList.toggle('hidden', doneCount === 0 || isImp);
     if (doneNum) doneNum.textContent = String(doneCount);
 
     const listWrap = document.getElementById('clListWrap');
@@ -508,6 +1057,56 @@ NEXUS.MOD_TOOLS = {
       listWrap.innerHTML = this._renderChecklistItemsHtml();
       if (window.lucide) window.lucide.createIcons({ nodes: [listWrap] });
     }
+  },
+
+  _normalizeTask(raw) {
+    if (!raw || typeof raw !== 'object') {
+      return { id: 'cl_' + Date.now(), text: String(raw || ''), done: false, priority: 'normal', dueDate: '', createdAt: '' };
+    }
+    const p = raw.priority === 'urgent' || raw.priority === 'high' ? raw.priority : 'normal';
+    const d = /^\d{4}-\d{2}-\d{2}/.test(String(raw.dueDate || '')) ? String(raw.dueDate).slice(0, 10) : '';
+    return Object.assign({}, raw, {
+      id: String(raw.id || ('cl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6))),
+      text: String(raw.text || ''),
+      done: Boolean(raw.done),
+      priority: p,
+      dueDate: d
+    });
+  },
+
+  _sortChecklistItems(items) {
+    const rankOf = (p) => (this.PRIORITY_META[p] ? this.PRIORITY_META[p].rank : 2);
+    return [...items].sort((a, b) => {
+      if (Boolean(a.done) !== Boolean(b.done)) return a.done ? 1 : -1;
+      const ra = rankOf(a.priority);
+      const rb = rankOf(b.priority);
+      if (ra !== rb) return ra - rb;
+      if (a.dueDate && b.dueDate && a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+      if (Boolean(a.dueDate) !== Boolean(b.dueDate)) return a.dueDate ? -1 : 1;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+  },
+
+  _isDueTodayOrOverdue(dueYmd) {
+    const m = String(dueYmd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return false;
+    return dueYmd <= this._todayYmd();
+  },
+
+  _getTaskDueBadge(dueYmd, isDone) {
+    const m = String(dueYmd || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const target = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diff = Math.round((target.getTime() - today.getTime()) / 86400000);
+    const shortLabel = `${target.getDate()} ${this.TH_MONTHS_SHORT[target.getMonth()]}`;
+
+    if (isDone) return { label: shortLabel, cls: 'pill-due-muted' };
+    if (diff < 0) return { label: `เลยกำหนด ${Math.abs(diff)} วัน`, cls: 'pill-overdue' };
+    if (diff === 0) return { label: 'วันนี้', cls: 'pill-today' };
+    if (diff === 1) return { label: 'พรุ่งนี้', cls: 'pill-soon' };
+    return { label: shortLabel, cls: 'pill-due-muted' };
   },
 
   /* ==================== 5. หน้ามินิทูล 3-in-1 (วันที่ พ.ศ. • คลิปบอร์ดข้ามเครื่อง • แก้แป้นพิมพ์) ==================== */
@@ -575,7 +1174,6 @@ NEXUS.MOD_TOOLS = {
 
     body.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:16px;">
-        <!-- การ์ดวันที่วันนี้พร้อมคัดลอก 1 คลิก -->
         <section class="card" style="border-left:4px solid var(--gold-500);">
           <div class="section-header" style="margin-bottom:10px;">
             <div class="section-title" style="font-size:1rem;">
@@ -609,7 +1207,6 @@ NEXUS.MOD_TOOLS = {
         </section>
 
         <div class="tools-grid">
-          <!-- ตัวคำนวณที่ 1: บวก/ลบจำนวนวันหาวันครบกำหนด -->
           <section class="card" style="display:flex;flex-direction:column;gap:12px;">
             <div class="section-title" style="font-size:1rem;">
               <i data-lucide="calendar-plus"></i>
@@ -649,7 +1246,6 @@ NEXUS.MOD_TOOLS = {
             <div id="muDeadlineResult" style="padding:14px;border-radius:var(--radius-md);background:var(--navy-50);border:1px solid var(--border-strong);margin-top:auto;"></div>
           </section>
 
-          <!-- ตัวคำนวณที่ 2: นับระยะห่างระหว่าง 2 วันที่ -->
           <section class="card" style="display:flex;flex-direction:column;gap:12px;">
             <div class="section-title" style="font-size:1rem;">
               <i data-lucide="hourglass"></i>
@@ -673,7 +1269,6 @@ NEXUS.MOD_TOOLS = {
       </div>
     `;
 
-    // ปุ่มคัดลอกวันที่วันนี้
     body.querySelectorAll('[data-mu-copy]').forEach(btn => {
       btn.addEventListener('click', () => {
         NEXUS.UI.copyText(btn.getAttribute('data-mu-copy'), 'คัดลอกวันที่แล้ว');
@@ -712,7 +1307,7 @@ NEXUS.MOD_TOOLS = {
           รวมระยะห่างตามปฏิทิน <strong>${Math.abs(calDiff)} วัน</strong> ${calDiff >= 0 ? 'ถัดไป' : 'ย้อนหลัง'}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-outline btn-sm" id="btnMuCopyTarget">${'คัดลอกวันที่'}</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnMuCopyTarget">คัดลอกวันที่</button>
           <button type="button" class="btn btn-outline btn-sm" id="btnMuCopyTargetThai">คัดลอก (เลขไทย)</button>
         </div>
       `;
@@ -737,7 +1332,6 @@ NEXUS.MOD_TOOLS = {
       });
     });
 
-    // ตัวคำนวณระยะห่างระหว่าง 2 วันที่
     const diffStartEl = body.querySelector('#muDiffStart');
     const diffEndEl = body.querySelector('#muDiffEnd');
     const diffBox = body.querySelector('#muDiffResult');
@@ -860,6 +1454,7 @@ NEXUS.MOD_TOOLS = {
         this._isSavingScratchpad = true;
         if (statusEl) statusEl.textContent = 'กำลังบันทึกขึ้นคลาวด์...';
         await NEXUS.API.call('personal_settings_save', { key: 'scratchpad', value: val });
+        if (NEXUS.APP && typeof NEXUS.APP.saveLocalCache === 'function') NEXUS.APP.saveLocalCache();
         if (statusEl) statusEl.textContent = 'ซิงก์ล่าสุดแล้ว (' + new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.)';
         NEXUS.UI.toast('บันทึกคลิปบอร์ดข้ามเครื่องเรียบร้อย', 'success');
       } catch (err) {
@@ -1053,21 +1648,13 @@ NEXUS.MOD_TOOLS = {
     if (this._kbMaps) return this._kbMaps;
 
     const pairs = [
-      // แถวที่ 1 (ปกติ)
       ['`', '_'], ['1', 'ๅ'], ['2', '/'], ['3', '-'], ['4', 'ภ'], ['5', 'ถ'], ['6', 'ุ'], ['7', 'ึ'], ['8', 'ค'], ['9', 'ต'], ['0', 'จ'], ['-', 'ข'], ['=', 'ช'],
-      // แถวที่ 1 (Shift)
       ['~', '%'], ['!', '+'], ['@', '๑'], ['#', '๒'], ['$', '๓'], ['%', '๔'], ['^', 'ู'], ['&', '฿'], ['*', '๕'], ['(', '๖'], [')', '๗'], ['_', '๘'], ['+', '๙'],
-      // แถวที่ 2 (ปกติ)
       ['q', 'ๆ'], ['w', 'ไ'], ['e', 'ำ'], ['r', 'พ'], ['t', 'ะ'], ['y', 'ั'], ['u', 'ี'], ['i', 'ร'], ['o', 'น'], ['p', 'ย'], ['[', 'บ'], [']', 'ล'], ['\\', 'ฃ'],
-      // แถวที่ 2 (Shift)
       ['Q', '๐'], ['W', '"'], ['E', 'ฎ'], ['R', 'ฑ'], ['T', 'ธ'], ['Y', 'ํ'], ['U', '๊'], ['I', 'ณ'], ['O', 'ฯ'], ['P', 'ญ'], ['{', 'ฐ'], ['}', ','], ['|', 'ฅ'],
-      // แถวที่ 3 (ปกติ)
       ['a', 'ฟ'], ['s', 'ห'], ['d', 'ก'], ['f', 'ด'], ['g', 'เ'], ['h', '้'], ['j', '่'], ['k', 'า'], ['l', 'ส'], [';', 'ว'], ["'", 'ง'],
-      // แถวที่ 3 (Shift)
       ['A', 'ฤ'], ['S', 'ฆ'], ['D', 'ฏ'], ['F', 'โ'], ['G', 'ฌ'], ['H', '็'], ['J', '๋'], ['K', 'ษ'], ['L', 'ศ'], [':', 'ซ'], ['"', '.'],
-      // แถวที่ 4 (ปกติ)
       ['z', 'ผ'], ['x', 'ป'], ['c', 'แ'], ['v', 'อ'], ['b', 'ิ'], ['n', 'ื'], ['m', 'ท'], [',', 'ม'], ['.', 'ใ'], ['/', 'ฝ'],
-      // แถวที่ 4 (Shift)
       ['Z', '('], ['X', ')'], ['C', 'ฉ'], ['V', 'ฮ'], ['B', 'ฺ'], ['N', '์'], ['M', '?'], ['<', 'ฒ'], ['>', 'ฬ'], ['?', 'ฦ']
     ];
 
@@ -1115,6 +1702,16 @@ NEXUS.MOD_TOOLS = {
       month: 'short',
       year: 'numeric'
     });
+  },
+
+  _todayYmd() {
+    return this._toLocalIsoDate(new Date());
+  },
+
+  _offsetYmd(days) {
+    const d = new Date();
+    d.setDate(d.getDate() + Number(days || 0));
+    return this._toLocalIsoDate(d);
   },
 
   _toLocalIsoDate(d) {
@@ -1170,6 +1767,10 @@ NEXUS.MOD_TOOLS = {
     return count;
   },
 
+  _haptic() {
+    try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
+  },
+
   _getVisibleTools() {
     if (NEXUS.RBAC && typeof NEXUS.RBAC.getVisibleTools === 'function') {
       return NEXUS.RBAC.getVisibleTools();
@@ -1183,9 +1784,11 @@ NEXUS.MOD_TOOLS = {
     return Boolean(NEXUS.TOOLS && NEXUS.TOOLS[toolKey] && typeof NEXUS.TOOLS[toolKey].render === 'function');
   },
 
-  _getToolStatusBadge(toolKey, isInstalled, pendingTasks) {
+  _getToolStatusBadge(toolKey, isInstalled, pendingTasks, urgentTasks = 0) {
     if (toolKey === 'checklist') {
-      return `<span class="badge ${pendingTasks > 0 ? 'badge-gold' : 'badge-success'}">${pendingTasks > 0 ? 'ค้าง ' + pendingTasks + ' งาน' : 'เรียบร้อยครบแล้ว'}</span>`;
+      if (pendingTasks === 0) return `<span class="badge badge-success">เรียบร้อยครบแล้ว</span>`;
+      const urgentText = urgentTasks > 0 ? ` • ด่วน ${urgentTasks}` : '';
+      return `<span class="badge ${urgentTasks > 0 ? 'badge-danger' : 'badge-gold'}">ค้าง ${pendingTasks} งาน${urgentText}</span>`;
     }
     if (toolKey === 'qr_bridge') {
       return `<span class="badge badge-info">กล้อง + ลิงก์ + พรีวิว</span>`;
@@ -1210,32 +1813,33 @@ NEXUS.MOD_TOOLS = {
   },
 
   _getChecklist() {
+    let arr = [];
     const raw = NEXUS.STATE && NEXUS.STATE.settings ? NEXUS.STATE.settings.checklist : null;
-    if (Array.isArray(raw)) return raw;
-
-    if (typeof raw === 'string' && raw.trim()) {
+    if (Array.isArray(raw)) {
+      arr = raw;
+    } else if (typeof raw === 'string' && raw.trim()) {
       try {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) {
           NEXUS.STATE.settings.checklist = parsed;
-          return parsed;
+          arr = parsed;
+        }
+      } catch (e) {}
+    } else {
+      try {
+        const cached = localStorage.getItem(this._getCacheKey('checklist'));
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
+            NEXUS.STATE.settings.checklist = parsed;
+            arr = parsed;
+          }
         }
       } catch (e) {}
     }
 
-    try {
-      const cached = localStorage.getItem(this._getCacheKey('checklist'));
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) {
-          if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
-          NEXUS.STATE.settings.checklist = parsed;
-          return parsed;
-        }
-      }
-    } catch (e) {}
-
-    return [];
+    return arr.map(x => this._normalizeTask(x));
   },
 
   _getScratchpad() {
