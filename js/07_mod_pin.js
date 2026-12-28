@@ -1,12 +1,12 @@
 /**
- * js/07_mod_pin.js (v7.3 — Dynamic Schema-Driven Personal Document Wallet)
+ * js/07_mod_pin.js (v7.4 — Visual Preview Cards + Lazy Load + PDPA Blur + Dynamic Schema)
  * โมดูลคลังลับส่วนตัว: กระเป๋าเอกสารส่วนตัว (Personal Document Wallet)
  * เชื่อมต่อ API หลังบ้าน 11_Service_PersonalWallet.gs:
  * wallet_pin_status, wallet_pin_set, wallet_pin_verify, wallet_list, wallet_save,
  * wallet_delete, wallet_get_image, wallet_ocr, wallet_share_list, wallet_share_revoke
- * - ฟอร์มกรอกข้อมูลเปลี่ยนช่องอัตโนมัติตามประเภทเอกสาร (10 ประเภท)
- * - ซ่อนข้อมูลอ่อนไหวเป็นรายช่อง (Laser ID / รหัสผ่าน) + คัดลอก 1 คลิก + ตัดขีดเลขบัญชีอัตโนมัติ
- * - แจ้งเตือนวันหมดอายุแยกเกณฑ์ (Passport < 6 เดือน, รถยนต์แยกภาษี/พ.ร.บ. กับประกันภัย)
+ * - แสดงภาพเอกสารจริงบนหน้าการ์ดทันทีแบบ Lazy Load (จำกัดคิวโหลดทีละ 2 ใบ + แคชชั่วคราว)
+ * - ปุ่มเบลอ/เปิดดูภาพ (PDPA) ทั้งแบบรวมทั้งหน้าและแยกเฉพาะใบ โดยไม่รีเฟรชทั้งหน้า
+ * - ฟอร์มกรอกข้อมูลเปลี่ยนช่องอัตโนมัติตามประเภทเอกสาร (10 ประเภท) + ซ่อนข้อมูลลับรายช่อง
  * - คงการเชื่อมต่อ Biometric (js/21_mod_biometric.js) และ Cert Copy Studio (js/20_tool_cert_copy.js) ครบ 100%
  */
 window.NEXUS = window.NEXUS || {};
@@ -29,22 +29,31 @@ NEXUS.MOD_PIN = {
   _loadedForUserId: '',
   _keyBound: false,
   _draftFormValues: {},     // เก็บค่าระหว่างสลับประเภทเอกสารในฟอร์ม
-  _cardCopyMap: {},         // เก็บข้อมูลคัดลอกบนการ์ดในหน่วยความจำ (ป้องกันข้อมูลลับค้างใน DOM attribute)
+  _cardCopyMap: {},         // เก็บข้อมูลคัดลอกบนการ์ดในหน่วยความจำ
+
+  // ระบบ Lazy Load ภาพหน้าการ์ด & สถานะเบลอภาพ (PDPA)
+  _globalBlurImages: false,
+  _cardBlurOverrides: {},   // { [docId]: true | false }
+  _coverObserver: null,
+  _coverLoadQueue: [],
+  _coverQueuedSet: new Set(),
+  _coverActiveLoads: 0,
+  _coverMaxConcurrent: 2,
 
   META_MARKER: '__NX_META__:',
   STANDARD_KEYS: ['idNumber', 'holderName', 'bankName', 'accountNo', 'issueDate', 'expiryDate', 'address'],
 
   DOC_TYPES: [
-    { key: 'id_card',     label: 'บัตรประชาชน',               icon: 'credit-card',    color: '#1d4ed8', bg: 'var(--navy-100)' },
-    { key: 'gov_card',    label: 'บัตรข้าราชการ',             icon: 'shield',         color: '#0f2544', bg: 'var(--navy-100)' },
-    { key: 'license',     label: 'ใบอนุญาตขับขี่',            icon: 'car',            color: '#b45309', bg: 'var(--gold-100)' },
-    { key: 'passport',    label: 'หนังสือเดินทาง (Passport)', icon: 'globe-2',        color: '#0369a1', bg: 'var(--info-bg)' },
-    { key: 'bookbank',    label: 'บัญชีธนาคาร / พร้อมเพย์',   icon: 'landmark',       color: '#15803d', bg: 'var(--success-bg)' },
-    { key: 'vehicle',     label: 'ทะเบียนรถ / พ.ร.บ. / ประกัน', icon: 'file-badge',   color: '#c2410c', bg: 'var(--gold-100)' },
-    { key: 'house_reg',   label: 'ทะเบียนบ้าน',               icon: 'home',           color: '#0f766e', bg: 'var(--success-bg)' },
-    { key: 'name_change', label: 'ใบเปลี่ยนชื่อ-สกุล',        icon: 'file-signature', color: '#7c3aed', bg: 'var(--info-bg)' },
-    { key: 'credential',  label: 'รหัสผ่าน / บัญชีระบบ / PIN', icon: 'key-round',      color: '#991b1b', bg: 'var(--maroon-50, #fef2f2)' },
-    { key: 'other',       label: 'เอกสารทั่วไป / อื่นๆ',      icon: 'file-lock-2',    color: '#475569', bg: 'var(--bg-hover)' }
+    { key: 'id_card',     label: 'บัตรประชาชน',                 icon: 'credit-card',    color: '#1d4ed8', bg: 'var(--navy-100)' },
+    { key: 'gov_card',    label: 'บัตรข้าราชการ',               icon: 'shield',         color: '#0f2544', bg: 'var(--navy-100)' },
+    { key: 'license',     label: 'ใบอนุญาตขับขี่',              icon: 'car',            color: '#b45309', bg: 'var(--gold-100)' },
+    { key: 'passport',    label: 'หนังสือเดินทาง (Passport)',   icon: 'globe-2',        color: '#0369a1', bg: 'var(--info-bg)' },
+    { key: 'bookbank',    label: 'บัญชีธนาคาร / พร้อมเพย์',     icon: 'landmark',       color: '#15803d', bg: 'var(--success-bg)' },
+    { key: 'vehicle',     label: 'ทะเบียนรถ / พ.ร.บ. / ประกัน', icon: 'file-badge',     color: '#c2410c', bg: 'var(--gold-100)' },
+    { key: 'house_reg',   label: 'ทะเบียนบ้าน',                 icon: 'home',           color: '#0f766e', bg: 'var(--success-bg)' },
+    { key: 'name_change', label: 'ใบเปลี่ยนชื่อ-สกุล',          icon: 'file-signature', color: '#7c3aed', bg: 'var(--info-bg)' },
+    { key: 'credential',  label: 'รหัสผ่าน / บัญชีระบบ / PIN',  icon: 'key-round',      color: '#991b1b', bg: 'var(--maroon-50, #fef2f2)' },
+    { key: 'other',       label: 'เอกสารทั่วไป / อื่นๆ',        icon: 'file-lock-2',    color: '#475569', bg: 'var(--bg-hover)' }
   ],
 
   /**
@@ -119,12 +128,12 @@ NEXUS.MOD_PIN = {
       { key: 'promptPay',   label: 'เลขพร้อมเพย์ (PromptPay)',           type: 'text',   standard: false, placeholder: 'เบอร์มือถือ หรือ เลข 13 หลัก', copyCleanDigits: true }
     ],
     vehicle: [
-      { key: 'idNumber',        label: 'เลขทะเบียนรถ และจังหวัด',             type: 'text', standard: true,  placeholder: 'เช่น กข 1234 กรุงเทพมหานคร' },
-      { key: 'vehicleModel',    label: 'ยี่ห้อ / รุ่น / สีรถ',                 type: 'text', standard: false, placeholder: 'เช่น Honda City 1.0 Turbo (สีขาว)' },
-      { key: 'vinNumber',       label: 'เลขตัวถัง / เลขเครื่องยนต์',          type: 'text', standard: false, placeholder: 'ระบุเลขตัวถัง (VIN)' },
-      { key: 'insuranceInfo',   label: 'บริษัทประกันภัย / เลขกรมธรรม์',       type: 'text', standard: false, placeholder: 'เช่น วิริยะประกันภัย ชั้น 1 เลขที่ ...' },
+      { key: 'idNumber',        label: 'เลขทะเบียนรถ และจังหวัด',               type: 'text', standard: true,  placeholder: 'เช่น กข 1234 กรุงเทพมหานคร' },
+      { key: 'vehicleModel',    label: 'ยี่ห้อ / รุ่น / สีรถ',                   type: 'text', standard: false, placeholder: 'เช่น Honda City 1.0 Turbo (สีขาว)' },
+      { key: 'vinNumber',       label: 'เลขตัวถัง / เลขเครื่องยนต์',            type: 'text', standard: false, placeholder: 'ระบุเลขตัวถัง (VIN)' },
+      { key: 'insuranceInfo',   label: 'บริษัทประกันภัย / เลขกรมธรรม์',         type: 'text', standard: false, placeholder: 'เช่น วิริยะประกันภัย ชั้น 1 เลขที่ ...' },
       { key: 'expiryDate',      label: 'วันหมดอายุภาษี / พ.ร.บ. (เตือน 60 วัน)', type: 'date', standard: true },
-      { key: 'insuranceExpiry', label: 'วันหมดอายุประกันภัย (เตือน 60 วัน)',   type: 'date', standard: false }
+      { key: 'insuranceExpiry', label: 'วันหมดอายุประกันภัย (เตือน 60 วัน)',     type: 'date', standard: false }
     ],
     house_reg: [
       { key: 'idNumber',        label: 'เลขรหัสประจำบ้าน 11 หลัก', type: 'text',     standard: true,  placeholder: 'เช่น 1004-000000-0', copyCleanDigits: true },
@@ -140,10 +149,10 @@ NEXUS.MOD_PIN = {
       { key: 'registrarOffice', label: 'สำนักทะเบียนที่ออกให้',           type: 'text', standard: false, fullWidth: true, placeholder: 'เช่น สำนักงานเขต / ที่ว่าการอำเภอ' }
     ],
     credential: [
-      { key: 'systemName',   label: 'ชื่อระบบ / เว็บไซต์ / URL',      type: 'text',   standard: false, placeholder: 'เช่น POLIS / PRS / อีเมลราชการ / https://...' },
+      { key: 'systemName',   label: 'ชื่อระบบ / เว็บไซต์ / URL',        type: 'text',   standard: false, placeholder: 'เช่น POLIS / PRS / อีเมลราชการ / https://...' },
       { key: 'username',     label: 'ชื่อผู้ใช้งาน (Username / Email)', type: 'text',   standard: false, placeholder: 'ระบุ Username หรือ อีเมล' },
       { key: 'secretValue',  label: 'รหัสผ่าน / PIN / รหัสลับ',         type: 'secret', standard: false, placeholder: 'กรอกรหัสผ่านหรือ PIN', masked: true },
-      { key: 'recoveryInfo', label: 'อีเมลหรือเบอร์กู้คืน / 2FA',      type: 'text',   standard: false, placeholder: 'เช่น เบอร์มือถือ หรือโค้ดกู้คืน' }
+      { key: 'recoveryInfo', label: 'อีเมลหรือเบอร์กู้คืน / 2FA',       type: 'text',   standard: false, placeholder: 'เช่น เบอร์มือถือ หรือโค้ดกู้คืน' }
     ],
     other: [
       { key: 'idNumber',   label: 'เลขที่เอกสาร / เลขอ้างอิง',        type: 'text',     standard: true,  placeholder: 'เช่น เลขที่ใบรับรอง / เลขที่สัญญา' },
@@ -157,6 +166,7 @@ NEXUS.MOD_PIN = {
   /* ==================== 1. Public API & Security Lock ==================== */
 
   lock(silent = true) {
+    this._disconnectCoverObserver();
     this._pinToken = '';
     this._pinExpiresAt = 0;
     this._pinBuffer = '';
@@ -165,6 +175,11 @@ NEXUS.MOD_PIN = {
     this._imageCache = {};
     this._cardCopyMap = {};
     this._draftFormValues = {};
+    this._globalBlurImages = false;
+    this._cardBlurOverrides = {};
+    this._coverLoadQueue = [];
+    this._coverQueuedSet.clear();
+    this._coverActiveLoads = 0;
     this._selectedUploadFile = null;
     this._loaded = false;
     this._loading = false;
@@ -634,6 +649,7 @@ NEXUS.MOD_PIN = {
     const esc = NEXUS.UI.escapeHtml;
     const expiryAlerts = this._getExpiryAlerts();
     const remainMin = Math.max(1, Math.ceil((this._pinExpiresAt - Date.now()) / 60000));
+    const hasImageDocs = this._items.some(d => this._isPreviewableImageDoc(d));
 
     el.innerHTML = `
       <div class="section-header">
@@ -647,6 +663,17 @@ NEXUS.MOD_PIN = {
         </div>
 
         <div class="section-actions">
+          ${hasImageDocs ? `
+            <button
+              type="button"
+              id="btnWalletToggleGlobalBlur"
+              class="btn ${this._globalBlurImages ? 'btn-gold' : 'btn-outline'} btn-sm"
+              title="สลับเบลอหรือแสดงภาพเอกสารทั้งหมดบนหน้านี้ (PDPA)"
+            >
+              <i data-lucide="${this._globalBlurImages ? 'eye' : 'eye-off'}"></i>
+              <span>${this._globalBlurImages ? 'แสดงภาพทั้งหมด' : 'เบลอภาพทั้งหมด'}</span>
+            </button>
+          ` : ''}
           <button type="button" id="btnWalletSync" class="btn btn-outline btn-sm">
             <i data-lucide="refresh-cw"></i> ซิงก์
           </button>
@@ -662,7 +689,7 @@ NEXUS.MOD_PIN = {
         </div>
       </div>
 
-      <!-- แถบแจ้งเตือนเอกสารหมดอายุ / ใกล้หมดอายุ (รองรับ Passport < 6 เดือน และภาษี/ประกันรถ) -->
+      <!-- แถบแจ้งเตือนเอกสารหมดอายุ / ใกล้หมดอายุ -->
       ${expiryAlerts.length > 0 ? `
         <div class="card" style="margin-bottom:14px;padding:12px 14px;border-left:4px solid var(--gold-500);background:var(--gold-50);">
           <div style="font-weight:700;font-size:0.86rem;color:var(--gold-600);margin-bottom:6px;display:flex;align-items:center;gap:6px;">
@@ -733,9 +760,127 @@ NEXUS.MOD_PIN = {
 
     this._bindDashboardEvents(el);
     this._bindBodyEvents(el);
+    if (this._activeTab === 'docs') {
+      this._observeCardCovers(el);
+    }
   },
 
-  /* ==================== 5. การ์ดกระเป๋าเอกสาร + ชิปคัดลอก 1 คลิกตามประเภทเอกสาร ==================== */
+  /* ==================== 5. การ์ดแสดงภาพเอกสารจริง + ชิปคัดลอก 1 คลิก ==================== */
+
+  _isPreviewableImageDoc(doc) {
+    if (!doc || !doc.hasFile) return false;
+    const mime = String(doc.mimeType || '').toLowerCase();
+    if (mime === 'application/pdf') return false;
+    if (mime && !mime.startsWith('image/')) return false;
+    return true;
+  },
+
+  _isDocBlurred(docId) {
+    if (Object.prototype.hasOwnProperty.call(this._cardBlurOverrides, docId)) {
+      return Boolean(this._cardBlurOverrides[docId]);
+    }
+    return Boolean(this._globalBlurImages);
+  },
+
+  _renderDocCoverHtml(doc, meta) {
+    const esc = NEXUS.UI.escapeHtml;
+
+    // 1. เอกสารที่มีรูปภาพ -> แสดงภาพจริงแบบ Lazy Load + ปุ่มเบลอ/เปิดดูภาพรายใบ
+    if (this._isPreviewableImageDoc(doc)) {
+      const cached = this._imageCache[doc.id];
+      const hasCachedImg = Boolean(cached && cached.dataUrl);
+      const isMasked = this._isDocBlurred(doc.id);
+
+      return `
+        <div
+          class="nx-card-cover ${hasCachedImg ? '' : 'is-loading'} ${isMasked ? 'is-masked' : ''}"
+          data-wd-cover-id="${esc(doc.id)}"
+        >
+          <div class="nx-cover-fallback" style="--cover-accent:${meta.color};">
+            <span class="nx-cover-brand-box">
+              <i data-lucide="${meta.icon}"></i>
+            </span>
+            <span class="nx-cover-host-chip">${hasCachedImg ? esc(meta.label) : 'กำลังโหลดภาพต้นฉบับ...'}</span>
+          </div>
+
+          <img
+            class="nx-cover-img is-photo ${hasCachedImg ? 'is-loaded' : ''} ${isMasked ? 'is-blurred' : ''}"
+            ${hasCachedImg ? `src="${cached.dataUrl}"` : ''}
+            alt="${esc(doc.title)}"
+            loading="lazy"
+          />
+
+          <div class="nx-cover-blur-mask">
+            <i data-lucide="eye-off"></i>
+            <span>ซ่อนภาพ (PDPA)</span>
+          </div>
+
+          <div class="nx-cover-badge-left">
+            <span class="nx-cover-pill">
+              <i data-lucide="lock"></i> Private
+            </span>
+          </div>
+
+          <div class="nx-cover-badge-right">
+            <button
+              type="button"
+              class="nx-cover-action-btn"
+              data-wd-toggle-blur="${esc(doc.id)}"
+              title="${isMasked ? 'แสดงภาพหน้าการ์ด' : 'เบลอภาพหน้าการ์ด (PDPA)'}"
+              aria-label="${isMasked ? 'แสดงภาพหน้าการ์ด' : 'เบลอภาพหน้าการ์ด'}"
+            >
+              <i data-lucide="${isMasked ? 'eye' : 'eye-off'}"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // 2. ไฟล์แนบที่เป็น PDF หรือไฟล์เอกสารอื่น
+    if (doc.hasFile) {
+      const isPdf = String(doc.mimeType || '').toLowerCase() === 'application/pdf';
+      return `
+        <div class="nx-card-cover is-compact">
+          <div class="nx-cover-fallback" style="--cover-accent:${isPdf ? '#be123c' : meta.color};">
+            <span class="nx-cover-brand-box">
+              <i data-lucide="${isPdf ? 'file-text' : meta.icon}"></i>
+            </span>
+            <span class="nx-cover-host-chip">${esc(doc.fileName || meta.label)}</span>
+          </div>
+          <div class="nx-cover-badge-left">
+            <span class="nx-cover-pill ${isPdf ? 'pill-pdf' : ''}">
+              <i data-lucide="file-text"></i> ${isPdf ? 'PDF' : 'ไฟล์แนบ'}
+            </span>
+          </div>
+        </div>
+      `;
+    }
+
+    // 3. รายการที่เก็บเฉพาะข้อมูล (ไม่มีรูปแนบ เช่น รหัสผ่าน/PIN หรือข้อมูลบัญชี)
+    const parsed = this._parseDocData(doc);
+    const subTag =
+      (doc.docType === 'credential' && parsed.systemName) ||
+      (doc.docType === 'bookbank' && parsed.bankName) ||
+      (doc.docType === 'vehicle' && parsed.vehicleModel) ||
+      meta.label;
+
+    return `
+      <div class="nx-card-cover is-compact">
+        <div class="nx-cover-fallback" style="--cover-accent:${meta.color};">
+          <span class="nx-cover-brand-box">
+            <i data-lucide="${meta.icon}"></i>
+          </span>
+          <span class="nx-cover-host-chip">${esc(subTag)}</span>
+        </div>
+        <div class="nx-cover-badge-left">
+          <span class="nx-cover-pill">
+            <i data-lucide="${doc.docType === 'credential' ? 'key-round' : 'shield'}"></i>
+            ${doc.docType === 'credential' ? 'รหัสลับ' : 'ข้อมูลดิจิทัล'}
+          </span>
+        </div>
+      </div>
+    `;
+  },
 
   _renderDocsGridHtml() {
     const esc = NEXUS.UI.escapeHtml;
@@ -752,7 +897,7 @@ NEXUS.MOD_PIN = {
           </h3>
           <p class="text-sm text-muted" style="margin-bottom:16px;">
             ${this._items.length === 0
-              ? 'เก็บเอกสารสำคัญพร้อมชุดช่องกรอกอัตโนมัติตามประเภท คัดลอก 1 คลิก ถอดข้อความ OCR และทำสำเนาถูกต้องพร้อมแชร์ QR หมดอายุอัตโนมัติ'
+              ? 'เก็บเอกสารสำคัญพร้อมภาพตัวอย่างหน้าการ์ด ชุดช่องกรอกตามประเภท คัดลอก 1 คลิก ถอดข้อความ OCR และทำสำเนาถูกต้องพร้อมแชร์ QR หมดอายุอัตโนมัติ'
               : 'ลองล้างตัวกรองหรือเปลี่ยนคำค้นหาใหม่'}
           </p>
           <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
@@ -776,6 +921,9 @@ NEXUS.MOD_PIN = {
 
           return `
             <article class="vault-card card-interactive" data-wd-open="${esc(doc.id)}" style="border-top:4px solid ${meta.color};">
+              <!-- ภาพตัวอย่างหน้าการ์ดทันที (Lazy Load + ปุ่มเบลอ PDPA) -->
+              ${this._renderDocCoverHtml(doc, meta)}
+
               <div class="vault-card-head">
                 <div class="vault-type-icon" style="background:${meta.bg};color:${meta.color};">
                   <i data-lucide="${meta.icon}"></i>
@@ -847,6 +995,164 @@ NEXUS.MOD_PIN = {
         }).join('')}
       </div>
     `;
+  },
+
+  /* ==================== 5.1 ระบบ Lazy Load ภาพ Private & คิวจำกัดงานพร้อมกัน ==================== */
+
+  _disconnectCoverObserver() {
+    if (this._coverObserver) {
+      try { this._coverObserver.disconnect(); } catch (e) {}
+      this._coverObserver = null;
+    }
+  },
+
+  _observeCardCovers(scope) {
+    this._disconnectCoverObserver();
+    if (!scope || !this.isUnlocked()) return;
+
+    const covers = scope.querySelectorAll('[data-wd-cover-id]');
+    if (!covers || covers.length === 0) return;
+
+    const pendingCovers = [];
+    covers.forEach(coverEl => {
+      const docId = coverEl.getAttribute('data-wd-cover-id');
+      if (!docId) return;
+      const cached = this._imageCache[docId];
+      if (cached && cached.dataUrl) {
+        this._applyCoverImageToEl(coverEl, cached);
+      } else {
+        pendingCovers.push(coverEl);
+      }
+    });
+
+    if (pendingCovers.length === 0) return;
+
+    if (typeof window.IntersectionObserver === 'function') {
+      this._coverObserver = new IntersectionObserver((entries, obs) => {
+        entries.forEach(entry => {
+          if (!entry.isIntersecting) return;
+          const el = entry.target;
+          obs.unobserve(el);
+          const docId = el.getAttribute('data-wd-cover-id');
+          if (docId) this._enqueueCoverLoad(docId);
+        });
+      }, { rootMargin: '180px 0px', threshold: 0.01 });
+
+      pendingCovers.forEach(el => this._coverObserver.observe(el));
+    } else {
+      pendingCovers.forEach(el => {
+        const docId = el.getAttribute('data-wd-cover-id');
+        if (docId) this._enqueueCoverLoad(docId);
+      });
+    }
+  },
+
+  _enqueueCoverLoad(docId) {
+    if (!docId || !this.isUnlocked()) return;
+    if (this._imageCache[docId] && this._imageCache[docId].dataUrl) {
+      this._applyCoverImageById(docId, this._imageCache[docId]);
+      return;
+    }
+    if (this._coverQueuedSet.has(docId)) return;
+    this._coverQueuedSet.add(docId);
+    this._coverLoadQueue.push(docId);
+    this._drainCoverQueue();
+  },
+
+  _drainCoverQueue() {
+    while (
+      this._coverActiveLoads < this._coverMaxConcurrent &&
+      this._coverLoadQueue.length > 0 &&
+      this.isUnlocked()
+    ) {
+      const docId = this._coverLoadQueue.shift();
+      this._coverActiveLoads++;
+
+      this.loadDocImage(docId)
+        .then(imgObj => {
+          if (this.isUnlocked()) {
+            this._applyCoverImageById(docId, imgObj);
+          }
+        })
+        .catch(() => {
+          const coverEl = this._findCoverElById(docId);
+          if (coverEl) {
+            coverEl.classList.remove('is-loading');
+            const chip = coverEl.querySelector('.nx-cover-host-chip');
+            if (chip) chip.textContent = 'แตะเพื่อเปิดดูภาพ';
+          }
+        })
+        .finally(() => {
+          this._coverActiveLoads = Math.max(0, this._coverActiveLoads - 1);
+          this._coverQueuedSet.delete(docId);
+          this._drainCoverQueue();
+        });
+    }
+  },
+
+  _findCoverElById(docId) {
+    const covers = document.querySelectorAll('#walletTabBody [data-wd-cover-id]');
+    for (let i = 0; i < covers.length; i++) {
+      if (covers[i].getAttribute('data-wd-cover-id') === docId) return covers[i];
+    }
+    return null;
+  },
+
+  _applyCoverImageById(docId, imgObj) {
+    const coverEl = this._findCoverElById(docId);
+    if (coverEl) this._applyCoverImageToEl(coverEl, imgObj);
+  },
+
+  _applyCoverImageToEl(coverEl, imgObj) {
+    if (!coverEl) return;
+    coverEl.classList.remove('is-loading');
+    const img = coverEl.querySelector('img.nx-cover-img');
+    if (img && imgObj && imgObj.dataUrl && String(imgObj.mimeType || '').startsWith('image/')) {
+      if (img.getAttribute('src') !== imgObj.dataUrl) {
+        img.src = imgObj.dataUrl;
+      }
+      img.classList.add('is-loaded');
+    } else {
+      const chip = coverEl.querySelector('.nx-cover-host-chip');
+      if (chip) chip.textContent = (imgObj && imgObj.fileName) ? imgObj.fileName : 'แตะเพื่อเปิดดูไฟล์';
+    }
+  },
+
+  _updateCoverBlurDom(coverEl, isMasked) {
+    if (!coverEl) return;
+    coverEl.classList.toggle('is-masked', isMasked);
+    const img = coverEl.querySelector('img.nx-cover-img');
+    if (img) img.classList.toggle('is-blurred', isMasked);
+
+    const btn = coverEl.querySelector('[data-wd-toggle-blur]');
+    if (btn) {
+      btn.setAttribute('title', isMasked ? 'แสดงภาพหน้าการ์ด' : 'เบลอภาพหน้าการ์ด (PDPA)');
+      btn.setAttribute('aria-label', isMasked ? 'แสดงภาพหน้าการ์ด' : 'เบลอภาพหน้าการ์ด');
+      btn.innerHTML = `<i data-lucide="${isMasked ? 'eye' : 'eye-off'}"></i>`;
+      if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+    }
+  },
+
+  _toggleGlobalBlurInPlace() {
+    this._globalBlurImages = !this._globalBlurImages;
+    this._cardBlurOverrides = {};
+
+    document.querySelectorAll('#walletTabBody [data-wd-cover-id]').forEach(coverEl => {
+      this._updateCoverBlurDom(coverEl, this._globalBlurImages);
+    });
+
+    const btn = document.getElementById('btnWalletToggleGlobalBlur');
+    if (btn) {
+      btn.classList.toggle('btn-gold', this._globalBlurImages);
+      btn.classList.toggle('btn-outline', !this._globalBlurImages);
+      btn.innerHTML = `<i data-lucide="${this._globalBlurImages ? 'eye' : 'eye-off'}"></i><span>${this._globalBlurImages ? 'แสดงภาพทั้งหมด' : 'เบลอภาพทั้งหมด'}</span>`;
+      if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+    }
+
+    NEXUS.UI.toast(
+      this._globalBlurImages ? 'เบลอภาพเอกสารทั้งหมดเพื่อความเป็นส่วนตัวแล้ว' : 'แสดงภาพเอกสารทั้งหมดแล้ว',
+      'info'
+    );
   },
 
   _buildQuickCopyChips(doc) {
@@ -1048,7 +1354,6 @@ NEXUS.MOD_PIN = {
       </button>
     `;
 
-    // สร้างรายการฟิลด์ตามสคีมาของประเภทเอกสารนั้น + รองรับฟิลด์เก่าที่เคยกรอกไว้
     const previewFields = [];
     const usedKeys = new Set();
 
@@ -1087,7 +1392,6 @@ NEXUS.MOD_PIN = {
       });
     });
 
-    // กรณีเอกสารเดิมมีข้อมูลคอลัมน์เก่าที่อยู่นอกสคีมาปัจจุบัน ให้แสดงด้วยเพื่อไม่ให้ข้อมูลตกหล่น
     const legacyFallbacks = [
       { key: 'idNumber',   label: 'เลขประจำตัว' },
       { key: 'holderName', label: 'ชื่อ-สกุลบนเอกสาร' },
@@ -1126,7 +1430,6 @@ NEXUS.MOD_PIN = {
       });
     }
 
-    // ปุ่มคัดลอกชุดข้อมูลรวมอัจฉริยะเฉพาะประเภท
     const comboCopy = this._buildComboCopyAction(doc.docType, parsed);
 
     const bodyHtml = `
@@ -1226,7 +1529,6 @@ NEXUS.MOD_PIN = {
       btnCombo.addEventListener('click', () => NEXUS.UI.copyText(comboCopy.copyText, comboCopy.toastMsg));
     }
 
-    // ผูกปุ่มคัดลอกรายช่อง (อ่านค่าจากตัวแปรในหน่วยความจำโดยตรง)
     document.querySelectorAll('#previewDrawerBody [data-pv-copy-idx]').forEach(btn => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-pv-copy-idx'));
@@ -1236,7 +1538,6 @@ NEXUS.MOD_PIN = {
       });
     });
 
-    // ผูกปุ่มลูกตาเปิด/ปิดดูข้อมูลลับ (Laser ID / รหัสผ่าน)
     document.querySelectorAll('#previewDrawerBody [data-pv-reveal]').forEach(btn => {
       let revealed = false;
       btn.addEventListener('click', () => {
@@ -1302,6 +1603,9 @@ NEXUS.MOD_PIN = {
       const esc = NEXUS.UI.escapeHtml;
       if (!document.getElementById('wdPvImageStage')) return;
 
+      // อัปเดตภาพหน้าการ์ดให้ทันทีด้วยหากโหลดสำเร็จจาก Preview
+      this._applyCoverImageById(doc.id, imgObj);
+
       if (String(imgObj.mimeType || '').startsWith('image/')) {
         stage.innerHTML = `
           <img
@@ -1349,7 +1653,6 @@ NEXUS.MOD_PIN = {
 
     const bodyHtml = `
       <form id="walletDocForm" class="auth-form">
-        <!-- ส่วนคงที่ด้านบน: ประเภทเอกสาร + ชื่อเรียก -->
         <div class="form-row">
           <div class="form-group">
             <label for="wdDocType">ประเภทเอกสาร <span style="color:var(--danger);">*</span></label>
@@ -1363,7 +1666,6 @@ NEXUS.MOD_PIN = {
           </div>
         </div>
 
-        <!-- โซนอัปโหลดรูป + ปุ่มถอดข้อความ OCR ทันที -->
         <div class="dropzone" id="wdDropzone" style="padding:14px;">
           <i data-lucide="image-plus"></i>
           <div style="font-weight:600;font-size:0.88rem;" id="wdFileLabel">
@@ -1387,7 +1689,6 @@ NEXUS.MOD_PIN = {
           </button>
         </div>
 
-        <!-- ส่วน Dynamic Fields: เปลี่ยนชุดช่องกรอกอัตโนมัติตามประเภทเอกสาร -->
         <div id="wdDynamicSection" style="padding:12px 14px;border-radius:var(--radius-md);background:var(--bg-subtle);border:1px solid var(--border-color);display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <span id="wdDynamicHeading" style="font-weight:700;font-size:0.86rem;color:var(--navy-800);display:inline-flex;align-items:center;gap:6px;">
@@ -1399,7 +1700,6 @@ NEXUS.MOD_PIN = {
           <div id="wdDynamicFieldsHost" style="display:flex;flex-direction:column;gap:10px;"></div>
         </div>
 
-        <!-- ส่วนคงที่ด้านล่าง: OCR Text + หมายเหตุเพิ่มเติม -->
         <div class="form-group">
           <label for="wdOcrText">ข้อความที่ถอดจากรูป (OCR Text — แก้ไขเพิ่มเติมได้)</label>
           <textarea id="wdOcrText" class="font-doc" rows="3" placeholder="กดปุ่ม 'ถอดข้อความ OCR ทันที' ด้านบน หรือพิมพ์รายละเอียดเพิ่มเติม...">${isEdit ? esc(editDoc.ocrText) : ''}</textarea>
@@ -1500,7 +1800,6 @@ NEXUS.MOD_PIN = {
       `;
     };
 
-    // จัดกลุ่ม 2 ช่องต่อแถว ยกเว้นฟิลด์ที่กำหนด fullWidth: true
     let html = '';
     let pairBuf = [];
 
@@ -1527,7 +1826,6 @@ NEXUS.MOD_PIN = {
 
     host.innerHTML = html;
 
-    // ผูกปุ่มลูกตาเปิด/ปิดช่อง secret
     host.querySelectorAll('[data-wd-toggle-secret]').forEach(btn => {
       btn.addEventListener('click', () => {
         const targetId = btn.getAttribute('data-wd-toggle-secret');
@@ -1540,7 +1838,6 @@ NEXUS.MOD_PIN = {
       });
     });
 
-    // อัปเดตเงื่อนไข hideWhen แบบเรียลไทม์ (เช่น เลือกใบขับขี่ "ตลอดชีพ" -> ซ่อนวันหมดอายุ)
     const syncConditions = () => {
       this._captureCurrentDynamicValues();
       schema.forEach(f => {
@@ -1582,7 +1879,6 @@ NEXUS.MOD_PIN = {
     const defaultTitleSet = new Set(this.DOC_TYPES.map(t => t.label));
     if (typeSel) {
       typeSel.addEventListener('change', () => {
-        // เก็บค่าที่กรอกค้างไว้ก่อนสลับประเภทเอกสาร
         this._captureCurrentDynamicValues();
         const nextType = typeSel.value || 'other';
         this._renderDynamicFields(nextType);
@@ -1675,7 +1971,6 @@ NEXUS.MOD_PIN = {
     const schema = this._getSchema(docType);
     const vals = this._draftFormValues || {};
 
-    // แยกค่าลงคอลัมน์มาตรฐานของ Google Sheets และก้อนเมทาดาทาสำหรับฟิลด์เสริม
     const standardData = {
       idNumber: '',
       holderName: '',
@@ -1716,9 +2011,17 @@ NEXUS.MOD_PIN = {
     };
 
     try {
+      let localPreviewObj = null;
       if (this._selectedUploadFile) {
         NEXUS.UI.showLoading('กำลังอัปโหลดรูปเข้าโฟลเดอร์ส่วนตัว (Private)...');
         payload.file = await this._prepareFilePayload(this._selectedUploadFile);
+        if (String(payload.file.mimeType || '').startsWith('image/')) {
+          localPreviewObj = {
+            dataUrl: `data:${payload.file.mimeType};base64,${payload.file.base64}`,
+            mimeType: payload.file.mimeType,
+            fileName: payload.file.fileName
+          };
+        }
       } else {
         NEXUS.UI.showLoading(isEdit ? 'กำลังบันทึกการแก้ไข...' : 'กำลังบันทึกเอกสารส่วนตัว...');
       }
@@ -1729,7 +2032,10 @@ NEXUS.MOD_PIN = {
         if (idx >= 0) this._items[idx] = res.item;
         else this._items.unshift(res.item);
 
-        if (this._selectedUploadFile && this._imageCache[res.item.id]) {
+        // อัปเดตแคชภาพใหม่ทันทีเพื่อไม่ต้องรอโหลดซ้ำจาก Drive
+        if (localPreviewObj) {
+          this._imageCache[res.item.id] = Object.assign({ id: res.item.id }, localPreviewObj);
+        } else if (this._selectedUploadFile && this._imageCache[res.item.id]) {
           delete this._imageCache[res.item.id];
         }
       }
@@ -1764,7 +2070,6 @@ NEXUS.MOD_PIN = {
         return;
       }
 
-      // บันทึกข้อความ OCR โดยคงค่า notes (รวมเมทาดาทา __NX_META__) เดิมไว้ครบถ้วน
       const saveRes = await this.callApi('wallet_save', {
         id: doc.id,
         docType: doc.docType,
@@ -1818,6 +2123,7 @@ NEXUS.MOD_PIN = {
           await this.callApi('wallet_delete', { id: doc.id });
           this._items = this._items.filter(x => x.id !== doc.id);
           delete this._imageCache[doc.id];
+          delete this._cardBlurOverrides[doc.id];
           NEXUS.UI.closeModal();
           NEXUS.UI.closePreview();
           this.render();
@@ -1900,11 +2206,13 @@ NEXUS.MOD_PIN = {
   /* ==================== 10. Event Binding & Helpers ==================== */
 
   _bindDashboardEvents(el) {
+    const btnGlobalBlur = el.querySelector('#btnWalletToggleGlobalBlur');
     const btnSync = el.querySelector('#btnWalletSync');
     const btnChangePin = el.querySelector('#btnWalletChangePin');
     const btnLock = el.querySelector('#btnWalletLockNow');
     const btnAdd = el.querySelector('#btnWalletAddDoc');
 
+    if (btnGlobalBlur) btnGlobalBlur.addEventListener('click', () => this._toggleGlobalBlurInPlace());
     if (btnSync) btnSync.addEventListener('click', () => this.loadWalletData(false));
     if (btnChangePin) btnChangePin.addEventListener('click', () => this.openChangePinModal());
     if (btnLock) {
@@ -1949,6 +2257,9 @@ NEXUS.MOD_PIN = {
     wrap.innerHTML = this._activeTab === 'docs' ? this._renderDocsGridHtml() : this._renderSharesTabHtml();
     this._bindBodyEvents(wrap);
     if (window.lucide) window.lucide.createIcons({ nodes: [wrap] });
+    if (this._activeTab === 'docs') {
+      this._observeCardCovers(wrap);
+    }
   },
 
   _bindBodyEvents(scope) {
@@ -1964,7 +2275,20 @@ NEXUS.MOD_PIN = {
     const btnEmptyAdd = scope.querySelector('#btnWalletEmptyAdd');
     if (btnEmptyAdd) btnEmptyAdd.addEventListener('click', () => this.openFormModal(null));
 
-    // คัดลอกชิป 1 คลิก (ดึงค่าจากหน่วยความจำ _cardCopyMap)
+    // สลับเบลอ/เปิดดูภาพรายใบ (PDPA)
+    scope.querySelectorAll('[data-wd-toggle-blur]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const docId = btn.getAttribute('data-wd-toggle-blur');
+        if (!docId) return;
+        const nextMasked = !this._isDocBlurred(docId);
+        this._cardBlurOverrides[docId] = nextMasked;
+        const coverEl = btn.closest('.nx-card-cover');
+        this._updateCoverBlurDom(coverEl, nextMasked);
+      });
+    });
+
+    // คัดลอกชิป 1 คลิก
     scope.querySelectorAll('[data-wd-copy-id]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
