@@ -1,9 +1,10 @@
 /**
- * js/04_mod_vault.js
+ * js/04_mod_vault.js (v7.4 — Visual Preview Cards for Images, Files & Web Links)
  * โมดูลคลังเอกสารและลิงก์ (Smart Vault)
+ * - แสดงภาพตัวอย่างทันทีบนการ์ด: รูปภาพจริง, หน้าแรกไฟล์เอกสาร (PDF/Docs/Sheets), ภาพหน้าจอเว็บ + โลโก้เว็บจริง
+ * - คงการทำงานเมื่อกดเปิดดูเหมือนเดิมทุกประการ (Preview Drawer, Lightbox, Copy, QR Bridge, Pin, Edit, Delete)
  * - โฟกัสเฉพาะ 3 ประเภท: ไฟล์เอกสาร (file), รูปภาพ (image) และลิงก์เว็บ/Drive (link)
- * - ตัดโหมดบันทึกข้อความ (note) ออกเพื่อไม่ให้ซ้ำซ้อนกับสมุดโน้ต (13_mod_notes.js)
- * - ไม่มีขอบเขตการมองเห็น (Data Scopes) + เพิ่ม/จัดการหมวดหมู่เองได้ + อัปเดต Local Cache อัตโนมัติ
+ * - เพิ่ม/จัดการหมวดหมู่เองได้ + อัปเดต Local Cache อัตโนมัติ
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -110,10 +111,11 @@ NEXUS.MOD_VAULT = {
 
     this._bindEvents(el);
     this._bindCollectionEvents(el);
+    this._hydratePreviewMedia(el);
     if (window.lucide) window.lucide.createIcons({ nodes: [el] });
   },
 
-  /* ==================== 2. Collection Rendering (Grid / List) ==================== */
+  /* ==================== 2. Collection Rendering (Visual Preview Grid / List) ==================== */
 
   _renderCollectionHtml() {
     const esc = NEXUS.UI.escapeHtml;
@@ -160,10 +162,13 @@ NEXUS.MOD_VAULT = {
     return `
       <div class="vault-grid">
         ${filtered.map(it => {
-          const tm = this._getTypeMeta(it.type);
+          const tm = this._getDetailedTypeMeta(it);
           const tags = this._normalizeTags(it.tags);
           return `
             <article class="vault-card card-interactive ${it.pinned ? 'is-pinned' : ''}" data-vt-open="${esc(it.id)}" style="border-top:4px solid ${tm.color};">
+              <!-- ภาพตัวอย่างทันทีบนการ์ด (รูปภาพ / หน้าแรกไฟล์เอกสาร / หน้าเว็บ) -->
+              ${this._renderCardCoverHtml(it, tm, esc)}
+
               <div class="vault-card-head">
                 <div class="vault-type-icon" style="background:${tm.bg};color:${tm.color};">
                   <i data-lucide="${tm.icon}"></i>
@@ -229,6 +234,50 @@ NEXUS.MOD_VAULT = {
     `;
   },
 
+  _renderCardCoverHtml(it, tm, esc) {
+    const pv = this._resolveCoverMedia(it);
+    const hasImg = Boolean(pv.imgUrl);
+
+    return `
+      <div class="nx-card-cover ${hasImg ? 'is-loading' : 'is-compact'}">
+        <div class="nx-cover-fallback ${pv.lightFallback ? 'is-light' : ''}" style="--cover-accent:${tm.color};">
+          <span class="nx-cover-brand-box">
+            ${pv.faviconUrl ? `
+              <img src="${esc(pv.faviconUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-nx-fav="1" />
+            ` : ''}
+            <i data-lucide="${tm.icon}" ${pv.faviconUrl ? 'data-nx-fav-fallback="1" style="display:none;"' : ''}></i>
+          </span>
+          <span class="nx-cover-host-chip">${esc(pv.fallbackText || it.category || tm.label)}</span>
+        </div>
+
+        ${hasImg ? `
+          <img
+            class="nx-cover-img ${pv.isPhoto ? 'is-photo' : ''}"
+            src="${esc(pv.imgUrl)}"
+            ${pv.altImgUrl ? `data-nx-alt-src="${esc(pv.altImgUrl)}"` : ''}
+            alt="${esc(it.title || '')}"
+            loading="lazy"
+            referrerpolicy="no-referrer"
+            data-nx-cover-img="1"
+          />
+        ` : ''}
+
+        <div class="nx-cover-badge-left">
+          <span class="nx-cover-pill ${tm.pillClass || ''}">
+            <i data-lucide="${tm.icon}"></i> ${esc(tm.shortBadge || tm.label)}
+          </span>
+        </div>
+
+        ${pv.overlayHost ? `
+          <div class="nx-cover-fav-overlay">
+            ${pv.faviconUrl ? `<img src="${esc(pv.faviconUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
+            <span>${esc(pv.overlayHost)}</span>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  },
+
   _renderTableViewHtml(items, esc, isImp) {
     return `
       <div class="table-wrap">
@@ -244,14 +293,36 @@ NEXUS.MOD_VAULT = {
           </thead>
           <tbody>
             ${items.map(it => {
-              const tm = this._getTypeMeta(it.type);
+              const tm = this._getDetailedTypeMeta(it);
+              const pv = this._resolveCoverMedia(it, true);
+              const thumbSrc = pv.imgUrl || pv.faviconUrl || '';
+              const isFavOnly = !pv.imgUrl && Boolean(pv.faviconUrl);
+
               return `
                 <tr class="card-interactive" data-vt-open="${esc(it.id)}">
                   <td>
-                    <div style="font-weight:600;">${it.pinned ? '📌 ' : ''}${esc(it.title || 'ไม่มีชื่อ')}</div>
-                    ${it.summary ? `<div class="text-xs text-muted" style="max-width:360px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(it.summary)}</div>` : ''}
+                    <div style="display:flex;align-items:center;gap:10px;min-width:200px;">
+                      <span class="nx-row-thumb" style="background:${tm.bg};color:${tm.color};">
+                        <i data-lucide="${tm.icon}"></i>
+                        ${thumbSrc ? `
+                          <img
+                            src="${esc(thumbSrc)}"
+                            ${pv.altImgUrl ? `data-nx-alt-src="${esc(pv.altImgUrl)}"` : ''}
+                            alt=""
+                            loading="lazy"
+                            referrerpolicy="no-referrer"
+                            data-nx-mini-img="1"
+                            style="${isFavOnly ? 'object-fit:contain;padding:8px;background:#ffffff;' : (pv.isPhoto ? 'object-position:center center;' : 'object-position:center top;')}"
+                          />
+                        ` : ''}
+                      </span>
+                      <div style="min-width:0;">
+                        <div style="font-weight:600;">${it.pinned ? '📌 ' : ''}${esc(it.title || 'ไม่มีชื่อ')}</div>
+                        ${it.summary ? `<div class="text-xs text-muted" style="max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(it.summary)}</div>` : ''}
+                      </div>
+                    </div>
                   </td>
-                  <td><span class="badge badge-muted">${esc(tm.label)}</span></td>
+                  <td><span class="badge badge-muted">${esc(tm.shortBadge || tm.label)}</span></td>
                   <td><span class="text-xs">${esc(it.category || 'ทั่วไป')}</span></td>
                   <td class="text-xs text-muted" style="white-space:nowrap;">${esc(NEXUS.UI.formatDateTH(it.updatedAt))}</td>
                   <td style="text-align:right;white-space:nowrap;">
@@ -278,7 +349,85 @@ NEXUS.MOD_VAULT = {
     if (!wrap) return;
     wrap.innerHTML = this._renderCollectionHtml();
     this._bindCollectionEvents(wrap);
+    this._hydratePreviewMedia(wrap);
     if (window.lucide) window.lucide.createIcons({ nodes: [wrap] });
+  },
+
+  /**
+   * ตรวจสถานะภาพปก/ภาพตัวอย่างจิ๋ว + ลอง URL สำรองหากตัวหลักโหลดไม่ได้ + ปิด Skeleton อัตโนมัติ
+   */
+  _hydratePreviewMedia(scope) {
+    if (!scope) return;
+
+    scope.querySelectorAll('img[data-nx-cover-img]').forEach(img => {
+      const cover = img.closest('.nx-card-cover');
+      const finishFail = () => {
+        const alt = img.getAttribute('data-nx-alt-src');
+        if (alt) {
+          img.removeAttribute('data-nx-alt-src');
+          img.src = alt;
+          return;
+        }
+        img.remove();
+        if (cover) cover.classList.remove('is-loading');
+      };
+
+      const finishOk = () => {
+        if (img.naturalWidth > 20 && img.naturalHeight > 20) {
+          img.classList.add('is-loaded');
+          if (cover) cover.classList.remove('is-loading');
+        } else {
+          finishFail();
+        }
+      };
+
+      if (img.complete) {
+        if (img.naturalWidth > 0) finishOk();
+        else finishFail();
+      } else {
+        img.addEventListener('load', finishOk);
+        img.addEventListener('error', finishFail);
+      }
+    });
+
+    scope.querySelectorAll('img[data-nx-mini-img]').forEach(img => {
+      const finishFail = () => {
+        const alt = img.getAttribute('data-nx-alt-src');
+        if (alt) {
+          img.removeAttribute('data-nx-alt-src');
+          img.src = alt;
+          return;
+        }
+        img.remove();
+      };
+      const finishOk = () => {
+        if (img.naturalWidth > 1 && img.naturalHeight > 1) img.classList.add('is-loaded');
+        else finishFail();
+      };
+      if (img.complete) {
+        if (img.naturalWidth > 0) finishOk();
+        else finishFail();
+      } else {
+        img.addEventListener('load', finishOk);
+        img.addEventListener('error', finishFail);
+      }
+    });
+
+    scope.querySelectorAll('img[data-nx-fav]').forEach(img => {
+      const swapToIcon = () => {
+        const box = img.closest('.nx-cover-brand-box');
+        img.remove();
+        if (box) {
+          const ico = box.querySelector('[data-nx-fav-fallback]');
+          if (ico) ico.style.display = '';
+        }
+      };
+      if (img.complete) {
+        if (img.naturalWidth <= 1) swapToIcon();
+      } else {
+        img.addEventListener('error', swapToIcon, { once: true });
+      }
+    });
   },
 
   /* ==================== 3. Preview Drawer ==================== */
@@ -287,7 +436,7 @@ NEXUS.MOD_VAULT = {
     if (!item) return;
     const esc = NEXUS.UI.escapeHtml;
     const isImp = NEXUS.AUTH.isImpersonating();
-    const tm = this._getTypeMeta(item.type);
+    const tm = this._getDetailedTypeMeta(item);
     const tags = this._normalizeTags(item.tags);
     const previewUrl = this._buildEmbedPreviewUrl(item);
     const directImgUrl = this._buildDirectImageUrl(item);
@@ -431,14 +580,12 @@ NEXUS.MOD_VAULT = {
     const categories = this._getAllCategories();
     this._selectedFile = null;
 
-    // โหมดฟอร์ม: 'upload' (ไฟล์/รูปภาพ) หรือ 'link' (ลิงก์เว็บ/Drive)
     const initialMode = isEdit && editItem.type === 'link' ? 'link' : (isEdit && editItem.url && !editItem.driveFileId ? 'link' : 'upload');
     const curCat = isEdit ? (editItem.category || categories[0] || 'เอกสารงานทั่วไป') : (categories[0] || 'เอกสารงานทั่วไป');
     const curTags = isEdit ? this._normalizeTags(editItem.tags).join(', ') : '';
 
     const bodyHtml = `
       <form id="vtForm" class="auth-form">
-        <!-- แท็บเลือกประเภท: อัปโหลดไฟล์/รูปภาพ หรือ เก็บลิงก์เว็บ/Drive -->
         <div class="tabs-bar" id="vtFormModeTabs" style="width:100%;">
           <button type="button" class="tab-btn ${initialMode === 'upload' ? 'active' : ''}" data-vfm="upload" style="flex:1;justify-content:center;">
             <i data-lucide="file-up"></i> อัปโหลดไฟล์ / รูปภาพ
@@ -449,7 +596,6 @@ NEXUS.MOD_VAULT = {
         </div>
         <input type="hidden" id="vtFormMode" value="${initialMode}" />
 
-        <!-- โซนอัปโหลดไฟล์/รูปภาพ -->
         <div id="vtUploadZoneWrap" class="${initialMode === 'upload' ? '' : 'hidden'}">
           <div class="dropzone" id="vtDropzone" style="padding:16px;">
             <i data-lucide="upload-cloud"></i>
@@ -463,7 +609,6 @@ NEXUS.MOD_VAULT = {
           </div>
         </div>
 
-        <!-- โซนกรอกลิงก์เว็บ / Drive -->
         <div id="vtLinkZoneWrap" class="${initialMode === 'link' ? '' : 'hidden'}">
           <div class="form-group">
             <label for="vtUrl">ลิงก์ URL (เว็บไซต์ / Google Drive / Docs / Sheets)</label>
@@ -833,7 +978,7 @@ NEXUS.MOD_VAULT = {
     refresh();
   },
 
-  /* ==================== 6. Event Binding & Helpers ==================== */
+  /* ==================== 6. Event Binding & Preview Media Helpers ==================== */
 
   _bindEvents(el) {
     const btnSync = el.querySelector('#btnVtSync');
@@ -946,6 +1091,139 @@ NEXUS.MOD_VAULT = {
         if (item) this._confirmDelete(item);
       });
     });
+  },
+
+  _getDetailedTypeMeta(it) {
+    const type = it ? it.type : 'file';
+    const titleLower = String((it && (it.fileName || it.title)) || '').toLowerCase();
+    const mimeLower = String((it && it.mimeType) || '').toLowerCase();
+    const urlLower = String((it && it.url) || '').toLowerCase();
+
+    if (type === 'image' || mimeLower.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(titleLower)) {
+      return { label: 'รูปภาพ', shortBadge: 'รูปภาพ', icon: 'image', color: '#b45309', bg: 'var(--gold-100)', pillClass: 'pill-gold' };
+    }
+    if (mimeLower === 'application/pdf' || titleLower.endsWith('.pdf')) {
+      return { label: 'เอกสาร PDF', shortBadge: 'PDF', icon: 'file-text', color: '#be123c', bg: 'var(--maroon-50, #fef2f2)', pillClass: 'pill-pdf' };
+    }
+    if (/\.(xlsx?|csv)$/i.test(titleLower) || mimeLower.includes('sheet') || mimeLower.includes('excel') || urlLower.includes('docs.google.com/spreadsheets')) {
+      return { label: 'สเปรดชีต', shortBadge: 'ชีต / XLSX', icon: 'file-spreadsheet', color: '#15803d', bg: 'var(--success-bg)', pillClass: 'pill-sheet' };
+    }
+    if (/\.(docx?)$/i.test(titleLower) || mimeLower.includes('word') || urlLower.includes('docs.google.com/document')) {
+      return { label: 'เอกสาร Word/Docs', shortBadge: 'DOC', icon: 'file-text', color: '#1d4ed8', bg: 'var(--navy-100)', pillClass: 'pill-doc' };
+    }
+    if (/\.(pptx?)$/i.test(titleLower) || mimeLower.includes('presentation') || urlLower.includes('docs.google.com/presentation')) {
+      return { label: 'งานนำเสนอ', shortBadge: 'SLIDE', icon: 'presentation', color: '#c2410c', bg: 'var(--gold-100)', pillClass: 'pill-gold' };
+    }
+    if (/\.(zip|rar|7z)$/i.test(titleLower) || mimeLower.includes('zip')) {
+      return { label: 'ไฟล์บีบอัด', shortBadge: 'ZIP', icon: 'file-archive', color: '#475569', bg: 'var(--bg-hover)', pillClass: '' };
+    }
+    if (type === 'link') {
+      return { label: 'ลิงก์เว็บ', shortBadge: 'WEB', icon: 'link-2', color: '#0369a1', bg: 'var(--info-bg)', pillClass: 'pill-web' };
+    }
+    if (type === 'note') {
+      return { label: 'บันทึกเก่า', shortBadge: 'บันทึก', icon: 'file-text', color: '#475569', bg: 'var(--bg-hover)', pillClass: '' };
+    }
+    return { label: 'ไฟล์เอกสาร', shortBadge: 'ไฟล์', icon: 'file-text', color: '#1d4ed8', bg: 'var(--navy-100)', pillClass: 'pill-doc' };
+  },
+
+  _extractDriveId(it) {
+    if (!it) return '';
+    const direct = String(it.driveFileId || it.fileId || '').trim();
+    if (/^[A-Za-z0-9_-]{15,}$/.test(direct)) return direct;
+
+    const url = String(it.url || '').trim();
+    if (!url || !/drive\.google\.com|docs\.google\.com|googleusercontent\.com/i.test(url)) return '';
+    const m1 = url.match(/\/(?:file|document|spreadsheets|presentation)\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{15,})/i);
+    if (m1) return m1[1];
+    const m2 = url.match(/[?&]id=([A-Za-z0-9_-]{15,})/);
+    if (m2) return m2[1];
+    return '';
+  },
+
+  _resolveCoverMedia(it, mini = false) {
+    if (!it) return { imgUrl: '', altImgUrl: '', faviconUrl: '', overlayHost: '', fallbackText: '', isPhoto: false, lightFallback: true };
+
+    const driveId = this._extractDriveId(it);
+    const url = String(it.url || '').trim();
+    const isPhoto = it.type === 'image' || String(it.mimeType || '').toLowerCase().startsWith('image/');
+    const sz = mini ? 'w240' : 'w800';
+
+    // 1. กรณีมีไฟล์บน Google Drive (รวมทั้งรูปภาพ, PDF, Docs, Sheets, Slides และลิงก์ Drive)
+    if (driveId) {
+      return {
+        imgUrl: `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=${sz}`,
+        altImgUrl: isPhoto ? `https://lh3.googleusercontent.com/d/${encodeURIComponent(driveId)}=${sz}` : '',
+        faviconUrl: '',
+        overlayHost: '',
+        fallbackText: it.category || (isPhoto ? 'รูปภาพ' : 'เอกสาร Google Drive'),
+        isPhoto,
+        lightFallback: !isPhoto
+      };
+    }
+
+    // 2. รูปภาพจาก URL ตรงภายนอก
+    if (isPhoto && /^https?:\/\//i.test(url)) {
+      return {
+        imgUrl: url,
+        altImgUrl: '',
+        faviconUrl: '',
+        overlayHost: '',
+        fallbackText: it.category || 'รูปภาพ',
+        isPhoto: true,
+        lightFallback: false
+      };
+    }
+
+    // 3. ลิงก์เว็บไซต์ทั่วไป -> แสดงภาพแคปหน้าจอตัวอย่างเว็บคู่กับโลโก้เว็บจริง (ข้าม IP ภายใน)
+    if (it.type === 'link' && /^https?:\/\//i.test(url)) {
+      const hostInfo = this._parsePublicUrl(url);
+      if (hostInfo.isPublic) {
+        return {
+          imgUrl: mini ? '' : `https://image.thum.io/get/width/640/crop/400/noanimate/${url}`,
+          altImgUrl: '',
+          faviconUrl: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostInfo.hostname)}&sz=128`,
+          overlayHost: hostInfo.hostname,
+          fallbackText: hostInfo.hostname,
+          isPhoto: false,
+          lightFallback: false
+        };
+      }
+      return {
+        imgUrl: '',
+        altImgUrl: '',
+        faviconUrl: '',
+        overlayHost: '',
+        fallbackText: hostInfo.hostname || this._shortUrl(url),
+        isPhoto: false,
+        lightFallback: false
+      };
+    }
+
+    // 4. กรณีไฟล์ทั่วไปหรือบันทึกที่ไม่มี URL/Drive ID
+    return {
+      imgUrl: '',
+      altImgUrl: '',
+      faviconUrl: '',
+      overlayHost: '',
+      fallbackText: it.category || 'เอกสารในคลัง',
+      isPhoto: false,
+      lightFallback: true
+    };
+  },
+
+  _parsePublicUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      const hostname = String(u.hostname || '').toLowerCase();
+      const isPrivate =
+        !hostname ||
+        hostname === 'localhost' ||
+        hostname.endsWith('.local') ||
+        /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname);
+      return { hostname, isPublic: !isPrivate };
+    } catch (e) {
+      return { hostname: '', isPublic: false };
+    }
   },
 
   _getItems() {
