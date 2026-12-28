@@ -1,9 +1,10 @@
 /**
- * js/07_mod_pin.js (v7.4 — Visual Preview Cards + Lazy Load + PDPA Blur + Dynamic Schema)
+ * js/07_mod_pin.js (v7.6 — Full OCR Auto-Fill + Visual Preview Cards + Lazy Load + PDPA Blur + Dynamic Schema)
  * โมดูลคลังลับส่วนตัว: กระเป๋าเอกสารส่วนตัว (Personal Document Wallet)
  * เชื่อมต่อ API หลังบ้าน 11_Service_PersonalWallet.gs:
- * wallet_pin_status, wallet_pin_set, wallet_pin_verify, wallet_list, wallet_save,
- * wallet_delete, wallet_get_image, wallet_ocr, wallet_share_list, wallet_share_revoke
+ *   wallet_pin_status, wallet_pin_set, wallet_pin_verify, wallet_list, wallet_save,
+ *   wallet_delete, wallet_get_image, wallet_ocr, wallet_share_list, wallet_share_revoke
+ * - อัปเกรดระบบ OCR Auto-Fill เต็มรูปแบบ: เติมข้อมูลลงทุกช่องตามประเภทเอกสาร (ชื่อไทย/อังกฤษ, เลขบัตร, วันเกิด, วันออกบัตร, วันหมดอายุ, ที่อยู่, ตำแหน่ง/สังกัด, ธนาคาร/สาขา/เลขบัญชี) + สลับประเภทเอกสารอัตโนมัติเมื่อเพิ่มใหม่
  * - แสดงภาพเอกสารจริงบนหน้าการ์ดทันทีแบบ Lazy Load (จำกัดคิวโหลดทีละ 2 ใบ + แคชชั่วคราว)
  * - ปุ่มเบลอ/เปิดดูภาพ (PDPA) ทั้งแบบรวมทั้งหน้าและแยกเฉพาะใบ โดยไม่รีเฟรชทั้งหน้า
  * - ฟอร์มกรอกข้อมูลเปลี่ยนช่องอัตโนมัติตามประเภทเอกสาร (10 ประเภท) + ซ่อนข้อมูลลับรายช่อง
@@ -201,9 +202,6 @@ NEXUS.MOD_PIN = {
     return this.isUnlocked() ? this._pinToken : '';
   },
 
-  /**
-   * เรียก API กลุ่ม wallet_* พร้อมแนบ pinToken และล็อกอัตโนมัติหากเซสชัน PIN หมดอายุ
-   */
   async callApi(action, payload = {}) {
     const token = this.getPinToken();
     if (!token) {
@@ -227,9 +225,6 @@ NEXUS.MOD_PIN = {
     }
   },
 
-  /**
-   * โหลดภาพต้นฉบับจาก Private Drive ผ่าน Proxy Base64 (พร้อมแคชในหน่วยความจำชั่วคราว)
-   */
   async loadDocImage(docId, forceRefresh = false) {
     if (!docId) throw new Error('ไม่พบรหัสเอกสาร');
     if (!forceRefresh && this._imageCache[docId]) {
@@ -246,9 +241,6 @@ NEXUS.MOD_PIN = {
     return imgObj;
   },
 
-  /**
-   * เรียกเปิดสตูดิโอทำสำเนาถูกต้อง (เชื่อมต่อกับ js/20_tool_cert_copy.js)
-   */
   openCertCopyStudio(doc) {
     if (!doc) return;
     if (!doc.hasFile) {
@@ -285,7 +277,6 @@ NEXUS.MOD_PIN = {
 
     this._bindKeyboardOnce();
 
-    // ป้องกันการเข้าถึงเอกสารส่วนตัวในโหมดจำลองมุมมองผู้ใช้ (PDPA)
     if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) {
       el.innerHTML = `
         <div class="empty-state" style="max-width:520px;margin:24px auto;">
@@ -311,7 +302,6 @@ NEXUS.MOD_PIN = {
     }
     this._loadedForUserId = uid;
 
-    // 1. ยังไม่ได้ตรวจว่าบัญชีนี้ตั้ง PIN แล้วหรือยัง
     if (this._hasPin === null) {
       el.innerHTML = `
         <div class="empty-state">
@@ -323,21 +313,18 @@ NEXUS.MOD_PIN = {
       return;
     }
 
-    // 2. ยังไม่ได้ตั้ง PIN -> แสดงหน้าตั้งรหัส PIN ครั้งแรก
     if (this._hasPin === false) {
       this._renderPinSetupScreen(el);
       if (window.lucide) window.lucide.createIcons({ nodes: [el] });
       return;
     }
 
-    // 3. ตั้ง PIN แล้ว แต่ยังไม่ได้ปลดล็อก -> แสดงหน้า Keypad กรอก PIN
     if (!this.isUnlocked()) {
       this._renderPinUnlockScreen(el);
       if (window.lucide) window.lucide.createIcons({ nodes: [el] });
       return;
     }
 
-    // 4. ปลดล็อกแล้ว แต่ยังไม่ได้โหลดรายการเอกสาร
     if (!this._loaded && !this._loading) {
       el.innerHTML = `
         <div class="empty-state">
@@ -349,7 +336,6 @@ NEXUS.MOD_PIN = {
       return;
     }
 
-    // 5. แสดงหน้ากระเป๋าเอกสารส่วนตัวเต็มรูปแบบ
     this._renderWalletDashboard(el);
     if (window.lucide) window.lucide.createIcons({ nodes: [el] });
   },
@@ -689,7 +675,6 @@ NEXUS.MOD_PIN = {
         </div>
       </div>
 
-      <!-- แถบแจ้งเตือนเอกสารหมดอายุ / ใกล้หมดอายุ -->
       ${expiryAlerts.length > 0 ? `
         <div class="card" style="margin-bottom:14px;padding:12px 14px;border-left:4px solid var(--gold-500);background:var(--gold-50);">
           <div style="font-weight:700;font-size:0.86rem;color:var(--gold-600);margin-bottom:6px;display:flex;align-items:center;gap:6px;">
@@ -706,7 +691,6 @@ NEXUS.MOD_PIN = {
         </div>
       ` : ''}
 
-      <!-- แท็บสลับ เอกสารส่วนตัว / ลิงก์แชร์ชั่วคราว -->
       <div class="card" style="padding:12px 14px;margin-bottom:16px;">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
           <div class="tabs-bar" id="walletSubTabs">
@@ -785,7 +769,6 @@ NEXUS.MOD_PIN = {
   _renderDocCoverHtml(doc, meta) {
     const esc = NEXUS.UI.escapeHtml;
 
-    // 1. เอกสารที่มีรูปภาพ -> แสดงภาพจริงแบบ Lazy Load + ปุ่มเบลอ/เปิดดูภาพรายใบ
     if (this._isPreviewableImageDoc(doc)) {
       const cached = this._imageCache[doc.id];
       const hasCachedImg = Boolean(cached && cached.dataUrl);
@@ -836,7 +819,6 @@ NEXUS.MOD_PIN = {
       `;
     }
 
-    // 2. ไฟล์แนบที่เป็น PDF หรือไฟล์เอกสารอื่น
     if (doc.hasFile) {
       const isPdf = String(doc.mimeType || '').toLowerCase() === 'application/pdf';
       return `
@@ -856,7 +838,6 @@ NEXUS.MOD_PIN = {
       `;
     }
 
-    // 3. รายการที่เก็บเฉพาะข้อมูล (ไม่มีรูปแนบ เช่น รหัสผ่าน/PIN หรือข้อมูลบัญชี)
     const parsed = this._parseDocData(doc);
     const subTag =
       (doc.docType === 'credential' && parsed.systemName) ||
@@ -921,7 +902,6 @@ NEXUS.MOD_PIN = {
 
           return `
             <article class="vault-card card-interactive" data-wd-open="${esc(doc.id)}" style="border-top:4px solid ${meta.color};">
-              <!-- ภาพตัวอย่างหน้าการ์ดทันที (Lazy Load + ปุ่มเบลอ PDPA) -->
               ${this._renderDocCoverHtml(doc, meta)}
 
               <div class="vault-card-head">
@@ -938,7 +918,6 @@ NEXUS.MOD_PIN = {
                 ${expInfo ? `<span class="badge ${expInfo.cls}" style="flex-shrink:0;">${esc(expInfo.label)}</span>` : ''}
               </div>
 
-              <!-- ชิปคัดลอกข้อมูลสำคัญ 1 คลิก -->
               ${copyChips.length > 0 ? `
                 <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0;">
                   ${copyChips.map(ch => {
@@ -1603,7 +1582,6 @@ NEXUS.MOD_PIN = {
       const esc = NEXUS.UI.escapeHtml;
       if (!document.getElementById('wdPvImageStage')) return;
 
-      // อัปเดตภาพหน้าการ์ดให้ทันทีด้วยหากโหลดสำเร็จจาก Preview
       this._applyCoverImageById(doc.id, imgObj);
 
       if (String(imgObj.mimeType || '').startsWith('image/')) {
@@ -1638,7 +1616,7 @@ NEXUS.MOD_PIN = {
     }
   },
 
-  /* ==================== 8. เพิ่ม / แก้ไขเอกสารส่วนตัว (Dynamic Schema-Driven Form + OCR) ==================== */
+  /* ==================== 8. เพิ่ม / แก้ไขเอกสารส่วนตัว (Dynamic Schema-Driven Form + Full OCR Auto-Fill) ==================== */
 
   openFormModal(editDoc = null) {
     const isEdit = Boolean(editDoc);
@@ -1678,7 +1656,7 @@ NEXUS.MOD_PIN = {
         </div>
 
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:9px 12px;border-radius:var(--radius-sm);background:var(--navy-50);border:1px solid var(--border-strong);">
-          <span class="text-xs text-muted">ถอดข้อความภาษาไทยและดึงเลข 13 หลัก / เลขบัญชีจากรูปอัตโนมัติ</span>
+          <span class="text-xs text-muted">ถอดข้อความภาษาไทยและเติมข้อมูลลงทุกช่องอัตโนมัติ (ชื่อ, เลขบัตร, วันที่, ที่อยู่, บัญชี)</span>
           <button
             type="button"
             id="btnWdFormOcr"
@@ -1931,22 +1909,21 @@ NEXUS.MOD_PIN = {
           }
 
           const res = await this.callApi('wallet_ocr', payload);
+          const rawText = String(res.text || '').trim();
           const ocrEl = document.getElementById('wdOcrText');
-          if (ocrEl && res.text) ocrEl.value = res.text;
+          if (ocrEl && rawText) ocrEl.value = rawText;
 
-          if (res.extracted) {
-            ['idNumber', 'bankName', 'accountNo'].forEach(k => {
-              if (!res.extracted[k]) return;
-              const fieldEl = document.getElementById(`wdDyn_${k}`);
-              if (fieldEl && !fieldEl.value.trim()) {
-                fieldEl.value = res.extracted[k];
-                this._draftFormValues[k] = res.extracted[k];
-              } else if (!this._draftFormValues[k]) {
-                this._draftFormValues[k] = res.extracted[k];
-              }
-            });
+          // รวมข้อมูลที่หลังบ้านแกะได้ + ตัวสกัดฟิลด์เฉพาะเอกสารฝั่งหน้าเว็บ
+          const merged = this._mergeOcrExtractedData(rawText, res.extracted || {});
+          const filledCount = this._applyOcrToOpenForm(merged, isEdit, defaultTitleSet);
+
+          if (filledCount > 0) {
+            NEXUS.UI.toast(`ถอดข้อความ OCR และเติมข้อมูลอัตโนมัติ ${filledCount} ช่องแล้ว กรุณาตรวจสอบก่อนบันทึก`, 'success');
+          } else if (rawText) {
+            NEXUS.UI.toast('ถอดข้อความ OCR เสร็จแล้ว (กรุณาตรวจสอบข้อความในช่อง OCR Text)', 'info');
+          } else {
+            NEXUS.UI.toast('ไม่พบข้อความที่อ่านได้ในรูปภาพนี้', 'warning');
           }
-          NEXUS.UI.toast('ถอดข้อความ OCR เรียบร้อยแล้ว กรุณาตรวจสอบความถูกต้องก่อนบันทึก', 'success');
         } catch (err) {
           NEXUS.UI.toast(err.message || 'ถอดข้อความ OCR ไม่สำเร็จ', 'error');
         } finally {
@@ -1959,6 +1936,213 @@ NEXUS.MOD_PIN = {
     if (btnSave) {
       btnSave.addEventListener('click', () => this._submitDocForm(editDoc));
     }
+  },
+
+  /**
+   * นำผลลัพธ์จาก OCR เติมลงทุกช่องของฟอร์มที่เปิดอยู่ (ไม่เขียนทับช่องที่ผู้ใช้กรอกไว้แล้ว)
+   */
+  _applyOcrToOpenForm(extracted, isEdit, defaultTitleSet) {
+    if (!extracted || typeof extracted !== 'object') return 0;
+
+    this._captureCurrentDynamicValues();
+    const typeSel = document.getElementById('wdDocType');
+    const titleEl = document.getElementById('wdTitle');
+
+    // หากกำลังเพิ่มเอกสารใหม่และตรวจพบประเภทเอกสารชัดเจน + ยังไม่ได้กรอกช่องข้อมูล -> สลับประเภทให้อัตโนมัติ
+    const hasManualInput = Object.keys(this._draftFormValues || {}).some(k => {
+      if (k === '_plainNotes' || k === '_extra') return false;
+      const f = this._getSchema(typeSel ? typeSel.value : 'other').find(x => x.key === k);
+      if (f && f.type === 'select') return false;
+      return Boolean(String(this._draftFormValues[k] || '').trim());
+    });
+
+    if (!isEdit && typeSel && extracted.docType && extracted.docType !== typeSel.value && !hasManualInput) {
+      typeSel.value = extracted.docType;
+      this._renderDynamicFields(extracted.docType);
+    }
+
+    const activeType = (typeSel && typeSel.value) || 'other';
+    if (!isEdit && titleEl) {
+      const curTitle = titleEl.value.trim();
+      const suggestedTitle = extracted.title || this._getTypeMeta(activeType).label;
+      if (suggestedTitle && (!curTitle || defaultTitleSet.has(curTitle))) {
+        titleEl.value = suggestedTitle;
+      }
+    }
+
+    // เก็บค่าที่แกะได้ทุกคีย์ลง draft เพื่อไม่ให้หายเวลาผู้ใช้สลับประเภทเอกสาร
+    Object.keys(extracted).forEach(k => {
+      if (k === 'docType' || k === 'title') return;
+      const v = String(extracted[k] || '').trim();
+      if (v && !String(this._draftFormValues[k] || '').trim()) {
+        this._draftFormValues[k] = v;
+      }
+    });
+
+    const schema = this._getSchema(activeType);
+    let filledCount = 0;
+
+    schema.forEach(f => {
+      const rawVal = String(extracted[f.key] || '').trim();
+      if (!rawVal) return;
+
+      const el = document.getElementById(`wdDyn_${f.key}`);
+      if (!el) return;
+
+      if (f.type === 'select') {
+        const opts = Array.isArray(f.options) ? f.options : [];
+        if (opts.includes(rawVal)) {
+          el.value = rawVal;
+          this._draftFormValues[f.key] = rawVal;
+          filledCount++;
+        }
+        return;
+      }
+
+      if (!String(el.value || '').trim()) {
+        const formatted = f.type === 'date' ? this._toInputDate(rawVal) : rawVal;
+        if (!formatted) return;
+        el.value = formatted;
+        this._draftFormValues[f.key] = formatted;
+        filledCount++;
+      }
+    });
+
+    // อัปเดตเงื่อนไขซ่อนช่อง (เช่น ใบขับขี่ตลอดชีพซ่อนช่องวันหมดอายุ)
+    const host = document.getElementById('wdDynamicFieldsHost');
+    if (host) {
+      schema.forEach(f => {
+        if (typeof f.hideWhen !== 'function') return;
+        const wrap = host.querySelector(`[data-wd-wrap="${f.key}"]`);
+        if (wrap) wrap.classList.toggle('hidden', Boolean(f.hideWhen(this._draftFormValues)));
+      });
+    }
+
+    return filledCount;
+  },
+
+  /**
+   * สกัดฟิลด์เสริมเฉพาะเอกสารแต่ละประเภทจากข้อความ OCR (ทำงานคู่กับข้อมูลที่หลังบ้านสกัดมา)
+   */
+  _mergeOcrExtractedData(rawText, serverEx) {
+    const out = Object.assign({}, serverEx || {});
+    const thMap = { '๐': '0', '๑': '1', '๒': '2', '๓': '3', '๔': '4', '๕': '5', '๖': '6', '๗': '7', '๘': '8', '๙': '9' };
+    const text = String(rawText || '')
+      .replace(/[๐-๙]/g, ch => thMap[ch] || ch)
+      .replace(/\r\n?/g, '\n');
+
+    if (!text.trim()) return out;
+
+    // 1. ตรวจจับประเภทเอกสารอัตโนมัติ
+    if (!out.docType) {
+      if (/บัตรประจำตัวประชาชน|Thai\s+National\s+ID/i.test(text)) out.docType = 'id_card';
+      else if (/บัตรประจำตัวเจ้าหน้าที่ของรัฐ|บัตรประจำตัวข้าราชการ/i.test(text)) out.docType = 'gov_card';
+      else if (/ใบอนุญาตขับรถ|DRIVING\s+LICEN[CS]E/i.test(text)) out.docType = 'license';
+      else if (/หนังสือเดินทาง|PASSPORT/i.test(text)) out.docType = 'passport';
+      else if (/สมุดคู่ฝาก|เลขที่บัญชี|ออมทรัพย์|SAVINGS\s+ACCOUNT/i.test(text)) out.docType = 'bookbank';
+      else if (/กรมธรรม์|พ\.ร\.บ\.|รายการจดทะเบียน|คู่มือจดทะเบียนรถ/i.test(text)) out.docType = 'vehicle';
+      else if (/ทะเบียนบ้าน|ท\.ร\.\s*14|เลขรหัสประจำบ้าน/i.test(text)) out.docType = 'house_reg';
+      else if (/ใบสำคัญการเปลี่ยนชื่อ|ช\.3|ช\.5|ชื่อสกุลเดิม/i.test(text)) out.docType = 'name_change';
+    }
+
+    // 2. ชื่อ-สกุลภาษาอังกฤษ (สำหรับบัตรประชาชน / พาสปอร์ต)
+    if (!out.holderNameEn) {
+      const enFirst = text.match(/(?:^|\n)\s*Name\s*[:.]?\s*((?:Mr\.|Mrs\.|Miss|Ms\.)?\s*[A-Za-z][A-Za-z\s.-]{1,40})/i);
+      const enLast = text.match(/(?:^|\n)\s*(?:Last\s*name|Surname)\s*[:.]?\s*([A-Za-z][A-Za-z\s-]{1,40})/i);
+      if (enFirst && enLast) {
+        out.holderNameEn = `${enFirst[1].trim()} ${enLast[1].trim()}`.replace(/\s+/g, ' ');
+      } else if (enFirst) {
+        out.holderNameEn = enFirst[1].trim().replace(/\s+/g, ' ');
+      }
+    }
+
+    // สำหรับ Passport ใช้ชื่อภาษาอังกฤษลงช่อง holderName หากยังว่าง
+    if (out.docType === 'passport' && !out.holderName && out.holderNameEn) {
+      out.holderName = out.holderNameEn.toUpperCase();
+    }
+
+    // 3. เลขหลังบัตรประชาชน (Laser ID: เช่น ME0-1234567-89)
+    if (!out.laserCode) {
+      const lm = text.match(/\b([A-Z]{2}\d[-\s]?\d{7}[-\s]?\d{2})\b/i);
+      if (lm) {
+        const clean = lm[1].toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (clean.length === 12) {
+          out.laserCode = `${clean.slice(0, 3)}-${clean.slice(3, 10)}-${clean.slice(10)}`;
+        }
+      }
+    }
+
+    // 4. ตำแหน่ง และ สังกัด (สำหรับบัตรข้าราชการ)
+    if (!out.position) {
+      const pm = text.match(/ตำแหน่ง\s*[:.]?\s*([^\n]{2,60})/);
+      if (pm) out.position = pm[1].replace(/\s*(?:สังกัด|หน่วยงาน|วันออกบัตร).*$/, '').trim();
+    }
+    if (!out.department) {
+      const dm = text.match(/(?:สังกัด|หน่วยงาน)\s*[:.]?\s*([^\n]{2,80})/);
+      if (dm) out.department = dm[1].replace(/\s*(?:วันออกบัตร|วันหมดอายุ).*$/, '').trim();
+      else if (/สำนักงานตำรวจแห่งชาติ/.test(text)) out.department = 'สำนักงานตำรวจแห่งชาติ';
+    }
+
+    // 5. ประเภทใบขับขี่ (สำหรับใบอนุญาตขับขี่)
+    if (out.docType === 'license' && !out.licenseType) {
+      if (/ตลอดชีพ|LIFELONG/i.test(text)) out.licenseType = 'ตลอดชีพ';
+      else if (/จักรยานยนต์/.test(text)) {
+        out.licenseType = /ชั่วคราว/.test(text) ? 'รถจักรยานยนต์ส่วนบุคคลชั่วคราว (2 ปี)' : 'รถจักรยานยนต์ส่วนบุคคล (5 ปี)';
+      } else if (/รถยนต์/.test(text)) {
+        out.licenseType = /ชั่วคราว/.test(text) ? 'รถยนต์ส่วนบุคคลชั่วคราว (2 ปี)' : 'รถยนต์ส่วนบุคคล (5 ปี)';
+      }
+    }
+
+    // 6. สาขา และ ประเภทบัญชี (สำหรับหน้าสมุดบัญชีธนาคาร)
+    if (!out.branchName) {
+      const bm = text.match(/(?:สาขา|Branch)\s*[:.]?\s*([^\n]{2,50})/i);
+      if (bm) out.branchName = bm[1].replace(/\s*(?:เลขที่บัญชี|ประเภท|Account).*$/i, '').trim();
+    }
+    if (out.docType === 'bookbank' && !out.accountType) {
+      if (/กระแสรายวัน|CURRENT/i.test(text)) out.accountType = 'กระแสรายวัน';
+      else if (/ฝากประจำ|FIXED/i.test(text)) out.accountType = 'ฝากประจำ';
+      else if (/E-?Savings|ออนไลน์/i.test(text)) out.accountType = 'บัญชีออนไลน์ / E-Savings';
+      else if (/ออมทรัพย์|SAVINGS/i.test(text)) out.accountType = 'ออมทรัพย์';
+    }
+
+    // 7. สำนักทะเบียน / เลขรหัสประจำบ้าน 11 หลัก (สำหรับทะเบียนบ้าน / ใบเปลี่ยนชื่อ)
+    if (!out.registrarOffice) {
+      const rm = text.match(/(?:สำนักทะเบียน[^\n]{2,60}|สำนักงานเขต[^\n]{2,40}|ที่ว่าการอำเภอ[^\n]{2,40})/);
+      if (rm) out.registrarOffice = rm[0].trim();
+    }
+    if (out.docType === 'house_reg' && !out.idNumber) {
+      const hm = text.match(/(?:^|\D)(\d{4}[-\s]?\d{6}[-\s]?\d)(?:\D|$)/);
+      if (hm) {
+        const d = hm[1].replace(/\D/g, '');
+        if (d.length === 11) out.idNumber = `${d.slice(0, 4)}-${d.slice(4, 10)}-${d.slice(10)}`;
+      }
+    }
+
+    // 8. ชื่อเดิม (สำหรับใบเปลี่ยนชื่อ-สกุล)
+    if (!out.oldName) {
+      const om = text.match(/(?:ชื่อเดิม|ชื่อตัวเดิม|ชื่อสกุลเดิม|เดิมชื่อ)\s*[:.]?\s*([^\n]{2,60})/);
+      if (om) out.oldName = om[1].trim();
+    }
+
+    // 9. ทะเบียนรถ / เลขตัวถัง (สำหรับเอกสารรถยนต์)
+    if (out.docType === 'vehicle') {
+      if (!out.idNumber) {
+        const pl = text.match(/(?:เลขทะเบียน|ทะเบียนรถ|ทะเบียน)\s*[:.]?\s*([0-9]?[ก-ฮ]{2}\s*\d{1,4}(?:\s+[ก-ฮ\u0E30-\u0E4E]+)?)/);
+        if (pl) out.idNumber = pl[1].replace(/\s+/g, ' ').trim();
+      }
+      if (!out.vinNumber) {
+        const vm = text.match(/(?:เลขตัวรถ|เลขตัวถัง|VIN|Chassis)\s*[:.]?\s*([A-Z0-9-]{8,25})/i);
+        if (vm) out.vinNumber = vm[1].toUpperCase();
+      }
+    }
+
+    // 10. สถานที่ออกเล่ม Passport
+    if (out.docType === 'passport' && !out.issuePlace) {
+      const ip = text.match(/(?:Ministry\s+of\s+Foreign\s+Affairs[^\n]*|กรมการกงสุล[^\n]*)/i);
+      if (ip) out.issuePlace = ip[0].trim();
+    }
+
+    return out;
   },
 
   async _submitDocForm(editDoc) {
@@ -2032,7 +2216,6 @@ NEXUS.MOD_PIN = {
         if (idx >= 0) this._items[idx] = res.item;
         else this._items.unshift(res.item);
 
-        // อัปเดตแคชภาพใหม่ทันทีเพื่อไม่ต้องรอโหลดซ้ำจาก Drive
         if (localPreviewObj) {
           this._imageCache[res.item.id] = Object.assign({ id: res.item.id }, localPreviewObj);
         } else if (this._selectedUploadFile && this._imageCache[res.item.id]) {
@@ -2063,26 +2246,51 @@ NEXUS.MOD_PIN = {
       NEXUS.UI.showLoading('กำลังถอดข้อความภาษาไทยด้วย Google Drive OCR...');
       const res = await this.callApi('wallet_ocr', { id: doc.id });
       const text = String(res.text || '').trim();
-      const ex = res.extracted || {};
+      const ex = this._mergeOcrExtractedData(text, res.extracted || {});
 
       if (!text) {
         NEXUS.UI.toast('ไม่พบข้อความที่อ่านได้ในรูปภาพนี้', 'warning');
         return;
       }
 
+      // เติมข้อมูลลงทั้งคอลัมน์หลักและฟิลด์เสริม (ไม่เขียนทับช่องที่เคยบันทึกไว้แล้ว)
+      const parsed = this._parseDocData(doc);
+      const nextExtra = Object.assign({}, parsed._extra || {});
+      const schema = this._getSchema(doc.docType);
+      let addedFields = 0;
+
+      schema.forEach(f => {
+        if (f.standard) return;
+        const val = String(ex[f.key] || '').trim();
+        if (val && !String(nextExtra[f.key] || '').trim()) {
+          nextExtra[f.key] = f.type === 'date' ? this._toInputDate(val) : val;
+          addedFields++;
+        }
+      });
+
+      const pickStd = (key, isDate = false) => {
+        const cur = String(doc[key] || '').trim();
+        if (cur) return cur;
+        const next = String(ex[key] || '').trim();
+        if (!next) return '';
+        const formatted = isDate ? this._toInputDate(next) : next;
+        if (formatted) addedFields++;
+        return formatted;
+      };
+
       const saveRes = await this.callApi('wallet_save', {
         id: doc.id,
         docType: doc.docType,
         title: doc.title,
-        idNumber: doc.idNumber || ex.idNumber || '',
-        holderName: doc.holderName || '',
-        bankName: doc.bankName || ex.bankName || '',
-        accountNo: doc.accountNo || ex.accountNo || '',
-        address: doc.address || '',
-        issueDate: doc.issueDate || '',
-        expiryDate: doc.expiryDate || '',
+        idNumber: pickStd('idNumber'),
+        holderName: pickStd('holderName'),
+        bankName: pickStd('bankName'),
+        accountNo: pickStd('accountNo'),
+        address: pickStd('address'),
+        issueDate: pickStd('issueDate', true),
+        expiryDate: pickStd('expiryDate', true),
         ocrText: text,
-        notes: doc.notes || ''
+        notes: this._packNotes(parsed._plainNotes, nextExtra)
       });
 
       if (saveRes.item) {
@@ -2092,7 +2300,12 @@ NEXUS.MOD_PIN = {
         this.openDocPreview(saveRes.item);
       }
 
-      NEXUS.UI.toast('ถอดข้อความ OCR และบันทึกข้อมูลเรียบร้อยแล้ว', 'success');
+      NEXUS.UI.toast(
+        addedFields > 0
+          ? `ถอดข้อความ OCR และเติมข้อมูลเพิ่ม ${addedFields} ช่องเรียบร้อยแล้ว`
+          : 'ถอดข้อความ OCR และบันทึกข้อมูลเรียบร้อยแล้ว',
+        'success'
+      );
     } catch (err) {
       NEXUS.UI.toast(err.message || 'ถอดข้อความ OCR ไม่สำเร็จ', 'error');
     } finally {
@@ -2275,7 +2488,6 @@ NEXUS.MOD_PIN = {
     const btnEmptyAdd = scope.querySelector('#btnWalletEmptyAdd');
     if (btnEmptyAdd) btnEmptyAdd.addEventListener('click', () => this.openFormModal(null));
 
-    // สลับเบลอ/เปิดดูภาพรายใบ (PDPA)
     scope.querySelectorAll('[data-wd-toggle-blur]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2288,7 +2500,6 @@ NEXUS.MOD_PIN = {
       });
     });
 
-    // คัดลอกชิป 1 คลิก
     scope.querySelectorAll('[data-wd-copy-id]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2547,12 +2758,14 @@ NEXUS.MOD_PIN = {
   },
 
   async _prepareFilePayload(file) {
-    const base64 = await NEXUS.UI.readFileAsBase64(file);
+    const rawBase64 = await NEXUS.UI.readFileAsBase64(file);
+    const cleanBase64 = String(rawBase64 || '').replace(/^data:[^;]+;base64,/, '');
     return {
       name: file.name,
       fileName: file.name,
       mimeType: file.type || 'image/jpeg',
-      base64
+      base64: cleanBase64,
+      base64Data: cleanBase64
     };
   }
 };
