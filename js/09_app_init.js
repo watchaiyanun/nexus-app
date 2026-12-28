@@ -1,6 +1,7 @@
 /**
- * js/09_app_init.js (v7.0 — Executive Navy & Gold + Global Sticky Search & Instant QR)
+ * js/09_app_init.js (v7.6 — Express Deep-Link Router + Telegram Mini App + Executive Navy & Gold)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
+ * - รองรับ Deep Link จาก Telegram Mini App (#personal_pin?certDoc=...&purpose=...) จดจำคำสั่งข้ามหน้าล็อกอินและหน้าปลดล็อก PIN
  * - ควบคุมแถบค้นหากลางล็อกติดด้านบนทุกหน้า + กล่องผลลัพธ์สดแบบลอย (Live Dropdown) + ปุ่มสแกน QR เปิดกล้องทันที
  * - จัดการหัวแอป Executive Navy & Gold (หน้าแรก) และ Subpage Topbar (หน้าย่อย) ไม่ซ้ำซ้อน
  * - ทำงานร่วมกับ Pre-Paint Script ใน index.html (Anti-Flicker Boot Guard + Smart SWR Diff)
@@ -15,6 +16,7 @@ NEXUS.STATE = Object.assign(
     impersonatedUser: null,
     activeTab: 'home',
     globalSearchQuery: '',
+    pendingDeepLink: null,
     vaultItems: [],
     portfolioItems: [],
     portalItems: [],
@@ -386,6 +388,8 @@ NEXUS.APP = {
 
   CACHE_VERSION: 3,
   CACHE_MAX_AGE_HOURS: 72,
+  DEEP_LINK_KEY: 'nexus_pending_deeplink_v1',
+  DEEP_LINK_TTL_MS: 15 * 60 * 1000,
 
   CALENDAR_APP_META: {
     key: 'calendar',
@@ -413,6 +417,8 @@ NEXUS.APP = {
     if (this._initialized) return;
     this._initialized = true;
 
+    this._initTelegramMiniApp();
+    this._captureDeepLinkFromUrl();
     this._initTheme();
     this._patchRbacForCalendar();
     this._patchMobileBottomNav();
@@ -438,6 +444,79 @@ NEXUS.APP = {
     if (window.lucide) window.lucide.createIcons();
   },
 
+  _initTelegramMiniApp() {
+    try {
+      const tgWebApp = window.Telegram && window.Telegram.WebApp;
+      if (tgWebApp) {
+        if (typeof tgWebApp.ready === 'function') tgWebApp.ready();
+        if (typeof tgWebApp.expand === 'function') tgWebApp.expand();
+      }
+    } catch (e) {}
+  },
+
+  /* ==================== 1.1 Express Deep-Link Manager (Telegram -> PIN Wallet -> Cert Copy) ==================== */
+
+  _captureDeepLinkFromUrl() {
+    let params = null;
+
+    const hash = String(window.location.hash || '');
+    const qIdx = hash.indexOf('?');
+    if (qIdx >= 0) {
+      params = new URLSearchParams(hash.slice(qIdx + 1));
+    } else if (window.location.search && window.location.search.length > 1) {
+      params = new URLSearchParams(window.location.search.slice(1));
+    }
+
+    if (!params) return null;
+
+    const certDoc = String(params.get('certDoc') || '').trim();
+    const purpose = String(params.get('purpose') || '').trim();
+    if (!certDoc) return null;
+
+    const dl = {
+      type: 'cert_copy',
+      tab: 'personal_pin',
+      docId: certDoc,
+      purpose: purpose,
+      capturedAt: Date.now()
+    };
+
+    NEXUS.STATE.pendingDeepLink = dl;
+    try {
+      sessionStorage.setItem(this.DEEP_LINK_KEY, JSON.stringify(dl));
+    } catch (e) {}
+    return dl;
+  },
+
+  getPendingDeepLink() {
+    let dl = NEXUS.STATE.pendingDeepLink;
+    if (!dl) {
+      try {
+        const raw = sessionStorage.getItem(this.DEEP_LINK_KEY);
+        if (raw) dl = JSON.parse(raw);
+      } catch (e) {
+        dl = null;
+      }
+    }
+    if (!dl || typeof dl !== 'object') return null;
+
+    const age = Date.now() - Number(dl.capturedAt || 0);
+    if (age > this.DEEP_LINK_TTL_MS) {
+      this.clearPendingDeepLink();
+      return null;
+    }
+
+    NEXUS.STATE.pendingDeepLink = dl;
+    return dl;
+  },
+
+  clearPendingDeepLink() {
+    NEXUS.STATE.pendingDeepLink = null;
+    try {
+      sessionStorage.removeItem(this.DEEP_LINK_KEY);
+    } catch (e) {}
+  },
+
   _releaseBootAuthGuard() {
     if (window.__NEXUS_BOOT_GUARD__) {
       clearTimeout(window.__NEXUS_BOOT_GUARD__);
@@ -448,6 +527,7 @@ NEXUS.APP = {
 
   async onLoginSuccess() {
     this._releaseBootAuthGuard();
+    this._captureDeepLinkFromUrl();
     this._patchRbacForCalendar();
     NEXUS.RBAC.renderUserIdentity();
     NEXUS.RBAC.renderNavigation();
@@ -459,8 +539,9 @@ NEXUS.APP = {
     // 2. เก็บ Snapshot ก่อนซิงก์เบื้องหลัง เพื่อเทียบว่ามีข้อมูลเปลี่ยนจริงหรือไม่
     const beforeSnap = this._computeDataSnapshot();
 
-    // 3. เปิดหน้าจอทันทีโดยไม่ต้องรอค้าง
-    const startTab = this._getTabFromHash();
+    // 3. เปิดหน้าจอทันที (ให้ความสำคัญกับ Deep Link ที่ค้างอยู่ก่อน)
+    const pendingDl = this.getPendingDeepLink();
+    const startTab = (pendingDl && pendingDl.tab) ? pendingDl.tab : this._getTabFromHash();
     const targetTab = NEXUS.RBAC.canAccessApp(startTab) ? startTab : 'home';
     this.navigate(targetTab, { forceRender: true });
 
@@ -607,7 +688,6 @@ NEXUS.APP = {
     }
 
     dropdown.addEventListener('mousedown', (e) => {
-      // ป้องกัน input blur ก่อนคลิกติด
       if (e.target.closest('button')) e.preventDefault();
     });
 
@@ -699,7 +779,6 @@ NEXUS.APP = {
     const canNotes = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('notes');
     const canVault = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('vault');
 
-    // คำสั่งลัดที่พิมพ์ / ได้ทันที
     const slashCommands = [];
     if (canCalendar) {
       slashCommands.push({
@@ -770,7 +849,6 @@ NEXUS.APP = {
       run: () => this.syncAllData(false)
     });
 
-    // กรณีช่องค้นหาว่าง: แสดงระบบงานแนะนำ (Portal) + แอป/เครื่องมือยอดนิยม
     if (!ql) {
       if (canPortal) {
         const portals = (Array.isArray(NEXUS.STATE.portalItems) ? [...NEXUS.STATE.portalItems] : [])
@@ -820,14 +898,12 @@ NEXUS.APP = {
       return items;
     }
 
-    // 1. หากขึ้นต้นด้วย / ให้ดันคำสั่งลัดขึ้นบนสุด
     if (isSlash) {
       slashCommands
         .filter(c => c.keywords.toLowerCase().includes(ql) || c.title.toLowerCase().includes(ql))
         .forEach(c => items.push(c));
     }
 
-    // 2. อันดับ 1: ระบบงานในศูนย์รวมระบบ (Web Portal)
     if (canPortal) {
       const portals = (Array.isArray(NEXUS.STATE.portalItems) ? NEXUS.STATE.portalItems : [])
         .filter(pt => [pt.title, pt.category, pt.desc, pt.url].join(' ').toLowerCase().includes(ql))
@@ -859,7 +935,6 @@ NEXUS.APP = {
       });
     }
 
-    // 3. อันดับ 2: แอปหลักและเครื่องมือด่วน (Apps & Quick Tools)
     if (NEXUS.RBAC && typeof NEXUS.RBAC.getVisibleApps === 'function') {
       NEXUS.RBAC.getVisibleApps()
         .filter(app => [app.label, app.shortLabel, app.key, app.desc].join(' ').toLowerCase().includes(ql))
@@ -911,7 +986,6 @@ NEXUS.APP = {
         .forEach(c => items.push(c));
     }
 
-    // 4. อันดับ 3: นัดหมายวันนี้ / สมุดโน้ต / คลังเอกสาร
     if (canCalendar && NEXUS.STATE.calendarToday && Array.isArray(NEXUS.STATE.calendarToday.events)) {
       NEXUS.STATE.calendarToday.events
         .filter(ev => [ev.title, ev.location, ev.categoryLabel, ev.description].join(' ').toLowerCase().includes(ql))
@@ -1804,7 +1878,6 @@ NEXUS.APP = {
 
     NEXUS.STATE.activeTab = target;
 
-    // ซิงก์คลาสระบุหน้าปัจจุบันทั้ง <html> และ <body> เพื่อควบคุมหัวแอปไม่ให้กระพริบหรือซ้อนกัน
     const isHome = target === 'home';
     const isCal = target === 'calendar';
     const isNativeHero = isHome || isCal;
@@ -2007,9 +2080,12 @@ NEXUS.APP = {
         this._ignoreNextHash = false;
         return;
       }
+      const newDeepLink = this._captureDeepLinkFromUrl();
       if (!NEXUS.AUTH || !NEXUS.AUTH.getActiveUser()) return;
       const hashTab = this._getTabFromHash();
-      if (hashTab !== NEXUS.STATE.activeTab) {
+      if (newDeepLink) {
+        this.navigate(hashTab, { forceRender: true });
+      } else if (hashTab !== NEXUS.STATE.activeTab) {
         this.navigate(hashTab, { skipHashUpdate: true });
       }
     });
