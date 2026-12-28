@@ -1,12 +1,13 @@
 /**
- * js/22_mod_calendar.js
+ * js/22_mod_calendar.js (v8.0 — Meeting Packet Auto-Attach + Conflict & Buffer Guard + 1-Click Free Slots Generator)
  * โมดูลปฏิทินและตารางงานอัจฉริยะ (Smart Calendar — 2-Way Google Calendar Sync)
  * เชื่อมต่อ API หลังบ้าน 13_Service_Calendar.gs:
- * cal_list_calendars, cal_create_calendar, cal_link_calendar, cal_save_prefs,
- * cal_events, cal_today_summary, cal_event_save, cal_event_delete
- * - รองรับ 4 มุมมอง: วัน (Timeline รายชั่วโมง), สัปดาห์, เดือน, ปี
- * - กราฟ Donut Chart (SVG) สรุปชั่วโมงการใช้งาน + คำนวณเวลาว่างวันนี้
- * - สร้างปฏิทิน Google Calendar ใหม่, เชื่อม Calendar ID, เพิ่ม/แก้ไข/ลบนัดหมายซิงก์ 2 ทางทันที
+ *   cal_list_calendars, cal_create_calendar, cal_link_calendar, cal_save_prefs,
+ *   cal_events, cal_today_summary, cal_event_save, cal_event_delete
+ * - [ใหม่] Meeting Packet Auto-Attach: กวาดหาไฟล์ Smart Vault และโน้ตที่เกี่ยวข้องกับนัดหมายอัตโนมัติ + ปุ่มสร้างบันทึกการประชุม 1 คลิก
+ * - [ใหม่] Conflict & Buffer Guard: เตือนสดเมื่อเวลาทับซ้อน (พร้อมปุ่มเลื่อนไปเวลาว่างถัดไป) และเตือนเผื่อเวลาเดินทาง (< 30 น. ต่างสถานที่)
+ * - [ใหม่] 1-Click Free Slots Generator: คำนวณช่วงเวลาว่างตามกรอบงาน (หักนัดและพักเที่ยงได้) สร้างข้อความพร้อมคัดลอกส่ง LINE
+ * - รองรับ 4 มุมมอง: วัน (Timeline รายชั่วโมง), สัปดาห์, เดือน, ปี + กราฟ Donut Chart (SVG) + จัดการ/สร้างปฏิทิน Google Calendar
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -26,6 +27,11 @@ NEXUS.MOD_CALENDAR = {
   _errorMsg: '',
   _loadedForUserId: '',
 
+  // แคชรายวันสำหรับ Conflict & Buffer Guard (เมื่อผู้ใช้เปลี่ยนวันที่ใน Modal)
+  _dayEventsCache: {},       // { [ymd]: Event[] }
+  _dayEventsFetching: {},    // { [ymd]: Promise }
+  _packetItemsCache: { vault: [], notes: [] },
+
   TH_DAYS_FULL: ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'],
   TH_DAYS_SHORT: ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'],
   TH_MONTHS_FULL: [
@@ -35,11 +41,11 @@ NEXUS.MOD_CALENDAR = {
   TH_MONTHS_SHORT: ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'],
 
   COLOR_OPTIONS: [
-    { key: 'blue',   label: 'น้ำเงิน', hex: '#2563eb', soft: '#dbeafe', softDark: 'rgba(37, 99, 235, 0.22)' },
-    { key: 'purple', label: 'ม่วง',    hex: '#7c3aed', soft: '#ede9fe', softDark: 'rgba(124, 58, 237, 0.22)' },
-    { key: 'green',  label: 'เขียว',   hex: '#16a34a', soft: '#dcfce7', softDark: 'rgba(22, 163, 74, 0.22)' },
-    { key: 'orange', label: 'ส้ม',     hex: '#ea580c', soft: '#ffedd5', softDark: 'rgba(234, 88, 12, 0.22)' },
-    { key: 'red',    label: 'แดง',     hex: '#dc2626', soft: '#fee2e2', softDark: 'rgba(220, 38, 38, 0.22)' },
+    { key: 'blue',   label: 'น้ำเงิน',      hex: '#2563eb', soft: '#dbeafe', softDark: 'rgba(37, 99, 235, 0.22)' },
+    { key: 'purple', label: 'ม่วง',         hex: '#7c3aed', soft: '#ede9fe', softDark: 'rgba(124, 58, 237, 0.22)' },
+    { key: 'green',  label: 'เขียว',        hex: '#16a34a', soft: '#dcfce7', softDark: 'rgba(22, 163, 74, 0.22)' },
+    { key: 'orange', label: 'ส้ม',          hex: '#ea580c', soft: '#ffedd5', softDark: 'rgba(234, 88, 12, 0.22)' },
+    { key: 'red',    label: 'แดง',          hex: '#dc2626', soft: '#fee2e2', softDark: 'rgba(220, 38, 38, 0.22)' },
     { key: 'teal',   label: 'เขียวน้ำทะเล', hex: '#0f766e', soft: '#ccfbf1', softDark: 'rgba(15, 118, 110, 0.22)' }
   ],
 
@@ -54,11 +60,195 @@ NEXUS.MOD_CALENDAR = {
     { key: 'bookmark',   label: 'อื่นๆ' }
   ],
 
+  PACKET_STOPWORDS: new Set([
+    'ประชุม', 'นัดหมาย', 'นัด', 'เรื่อง', 'โครงการ', 'งาน', 'ติดตาม', 'สรุป',
+    'ประจำ', 'ประจำสัปดาห์', 'ประจำเดือน', 'ครั้งที่', 'ห้องประชุม', 'ห้อง', 'ชั้น',
+    'ออนไลน์', 'zoom', 'meet', 'teams', 'google', 'การ', 'ของ', 'และ', 'ที่',
+    'ใน', 'กับ', 'เพื่อ', 'ตรวจ', 'รายงาน', 'วัน', 'เวลา', 'กับทีม', 'ทั่วไป'
+  ]),
+
+  /* ==================== 0. Scoped Styles สำหรับฟีเจอร์ v8.0 ==================== */
+
+  _injectCalendarV8StylesOnce() {
+    if (document.getElementById('nxCalV8Styles')) return;
+    const style = document.createElement('style');
+    style.id = 'nxCalV8Styles';
+    style.textContent = `
+      /* Conflict & Buffer Guard Banner */
+      .cal-guard-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin: 2px 0 4px;
+      }
+      .cal-guard-box {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: var(--radius-sm, 10px);
+        font-size: 0.8rem;
+        line-height: 1.45;
+      }
+      .cal-guard-box.is-conflict {
+        background: rgba(220, 38, 38, 0.1);
+        border: 1px solid rgba(220, 38, 38, 0.35);
+        border-left: 4px solid #dc2626;
+        color: var(--text-primary, #0f172a);
+      }
+      .cal-guard-box.is-buffer {
+        background: rgba(217, 119, 6, 0.1);
+        border: 1px solid rgba(217, 119, 6, 0.35);
+        border-left: 4px solid #d97706;
+        color: var(--text-primary, #0f172a);
+      }
+      .cal-guard-box.is-ok {
+        background: rgba(22, 163, 74, 0.08);
+        border: 1px solid rgba(22, 163, 74, 0.25);
+        color: #15803d;
+        padding: 7px 11px;
+        align-items: center;
+      }
+      [data-theme="dark"] .cal-guard-box.is-ok { color: #4ade80; }
+      .cal-guard-title { font-weight: 700; display: block; margin-bottom: 2px; }
+      .cal-guard-list { margin: 3px 0 0; padding-left: 16px; }
+      .cal-guard-actions { margin-top: 7px; display: flex; gap: 6px; flex-wrap: wrap; }
+
+      /* Meeting Packet Auto-Attach */
+      .cal-packet-box {
+        padding: 12px 14px;
+        border-radius: var(--radius-md, 12px);
+        background: var(--bg-subtle, #f8fafc);
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-left: 4px solid var(--navy-700, #1e3a8a);
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .cal-packet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .cal-packet-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-height: 185px;
+        overflow-y: auto;
+      }
+      .cal-packet-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm, 9px);
+        background: var(--bg-surface, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
+        transition: border-color 0.15s ease, transform 0.14s ease;
+      }
+      .cal-packet-item:hover {
+        border-color: #2563eb;
+        transform: translateY(-1px);
+      }
+      .cal-packet-ico {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .cal-packet-ico svg { width: 15px; height: 15px; }
+      .cal-packet-meta { flex: 1; min-width: 0; }
+      .cal-packet-name {
+        font-size: 0.83rem;
+        font-weight: 600;
+        color: var(--text-primary, #0f172a);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .cal-packet-sub {
+        font-size: 0.71rem;
+        color: var(--text-muted, #64748b);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Free Slots Generator Modal */
+      .cal-fslot-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .cal-fslot-pill {
+        border: 1px solid var(--border-strong, #cbd5e1);
+        background: var(--bg-subtle, #f8fafc);
+        color: var(--text-secondary, #475569);
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 5px 11px;
+        border-radius: 99px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .cal-fslot-pill.active {
+        background: var(--navy-800, #0f2544);
+        border-color: var(--navy-800, #0f2544);
+        color: #ffffff;
+      }
+      .cal-fslot-day-group {
+        padding: 10px 12px;
+        border-radius: var(--radius-sm, 10px);
+        background: var(--bg-subtle, #f8fafc);
+        border: 1px solid var(--border-color, #e2e8f0);
+      }
+      .cal-fslot-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .cal-fslot-chip-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 99px;
+        font-size: 0.76rem;
+        font-weight: 600;
+        background: rgba(22, 163, 74, 0.12);
+        color: #15803d;
+        border: 1px solid rgba(22, 163, 74, 0.28);
+        cursor: pointer;
+        transition: all 0.14s ease;
+      }
+      [data-theme="dark"] .cal-fslot-chip-btn { color: #4ade80; }
+      .cal-fslot-chip-btn:hover {
+        background: #16a34a;
+        color: #ffffff;
+        border-color: #16a34a;
+      }
+    `;
+    document.head.appendChild(style);
+  },
+
   /* ==================== 1. Render หลัก ==================== */
 
   render(container) {
     const el = container || document.getElementById('mainContent');
     if (!el) return;
+
+    this._injectCalendarV8StylesOnce();
 
     const activeUser = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
     const uid = activeUser ? activeUser.userId : '';
@@ -77,9 +267,7 @@ NEXUS.MOD_CALENDAR = {
     const range = this._computeCurrentRange();
     const rangeKey = `${this._viewMode}:${range.startDate}:${range.endDate}:${uid}`;
 
-    // หากข้อมูลช่วงปัจจุบันยังไม่ได้โหลด ให้ดึงจาก Google Calendar
     if (this._loadedRangeKey !== rangeKey && !this._loading) {
-      // แสดงข้อมูลจากแคชวันนี้ไปก่อนหากตรงกับวันปัจจุบัน
       if (this._viewMode === 'day' && this._cursorDate === this.todayYmd() && NEXUS.STATE.calendarToday && Array.isArray(NEXUS.STATE.calendarToday.events)) {
         this._events = NEXUS.STATE.calendarToday.events;
         this._stats = NEXUS.STATE.calendarToday.stats || null;
@@ -98,6 +286,8 @@ NEXUS.MOD_CALENDAR = {
     this._selectedCalendarIds = [];
     this._defaultCalendarId = '';
     this._loadedRangeKey = '';
+    this._dayEventsCache = {};
+    this._dayEventsFetching = {};
     this._errorMsg = '';
     this._loading = false;
   },
@@ -131,7 +321,15 @@ NEXUS.MOD_CALENDAR = {
       if (res.workEnd) this._workEnd = res.workEnd;
       this._loadedRangeKey = rangeKey;
 
-      // อัปเดตแคชวันนี้ให้หน้าแรกใช้งานได้ทันที
+      // อัปเดตแคชรายวันสำหรับ Conflict Guard
+      if (range.startDate === range.endDate) {
+        this._dayEventsCache[range.startDate] = this._events;
+      } else if (this._viewMode === 'week' || this._viewMode === 'month') {
+        this._enumerateDays(range.startDate, range.endDate).forEach(ymd => {
+          this._dayEventsCache[ymd] = this._events.filter(ev => ev.date <= ymd && ev.endDate >= ymd);
+        });
+      }
+
       const today = this.todayYmd();
       if (range.startDate === today && range.endDate === today) {
         NEXUS.STATE.calendarToday = {
@@ -149,7 +347,7 @@ NEXUS.MOD_CALENDAR = {
       if (!silent) NEXUS.UI.toast(`ซิงก์ Google Calendar แล้ว (${this._events.length} รายการ)`, 'success');
     } catch (err) {
       this._errorMsg = err.message || 'ไม่สามารถเชื่อมต่อ Google Calendar ได้';
-      this._loadedRangeKey = rangeKey; // กันลูปยิงซ้ำไม่หยุด
+      this._loadedRangeKey = rangeKey;
       if (!silent) NEXUS.UI.toast(this._errorMsg, 'error');
     } finally {
       this._loading = false;
@@ -170,6 +368,9 @@ NEXUS.MOD_CALENDAR = {
       const res = await NEXUS.API.call('cal_today_summary', {});
       if (res && res.ok) {
         NEXUS.STATE.calendarToday = res;
+        if (res.date && Array.isArray(res.events)) {
+          this._dayEventsCache[res.date] = res.events;
+        }
         if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
       }
     } catch (e) {}
@@ -184,10 +385,10 @@ NEXUS.MOD_CALENDAR = {
     const rangeLabel = this._getNavHeaderLabel();
     const isNotToday = this._cursorDate !== today;
     const stats = this._stats || this._computeClientStats(this._events);
+    const dayConflictCount = this._viewMode === 'day' ? this._countConflictsInDay(this._cursorDate) : 0;
 
     el.innerHTML = `
       <div class="cal-app-shell">
-        <!-- แถบหัวแอปสีกรมท่าไล่เฉดตามดีไซน์ -->
         <header class="cal-app-header">
           <div class="cal-app-header-left">
             <button type="button" id="btnCalOpenSidebar" class="cal-header-icon-btn" aria-label="เปิดเมนู">
@@ -210,9 +411,7 @@ NEXUS.MOD_CALENDAR = {
           </div>
         </header>
 
-        <!-- แผ่นเนื้อหามุมโค้งสีขาว -->
         <div class="cal-app-sheet">
-          <!-- แถบเลือกมุมมอง 4 ปุ่ม: วัน / สัปดาห์ / เดือน / ปี -->
           <div class="cal-view-tabs" id="calViewTabs">
             <button type="button" class="cal-view-tab ${this._viewMode === 'day' ? 'active' : ''}" data-cal-view="day">
               <i data-lucide="calendar-days"></i> <span>วัน</span>
@@ -228,7 +427,6 @@ NEXUS.MOD_CALENDAR = {
             </button>
           </div>
 
-          <!-- แถบเลื่อนวัน/เดือน/ปี -->
           <div class="cal-date-nav">
             <button type="button" id="btnCalPrev" class="cal-nav-arrow" aria-label="ก่อนหน้า">
               <i data-lucide="arrow-left"></i>
@@ -250,7 +448,6 @@ NEXUS.MOD_CALENDAR = {
             </button>
           </div>
 
-          <!-- แถบแจ้งเตือนหากเชื่อมต่อไม่ได้ หรือยังไม่ได้เลือกปฏิทิน -->
           ${this._errorMsg ? `
             <div class="bio-alert bio-alert-danger" style="margin-bottom:12px;">
               <i data-lucide="alert-circle" style="width:18px;height:18px;flex-shrink:0;"></i>
@@ -262,19 +459,26 @@ NEXUS.MOD_CALENDAR = {
             </div>
           ` : ''}
 
-          <!-- แถบสถานะปฏิทินที่เชื่อมต่อ + ปุ่มสร้างปฏิทินใหม่ -->
           <div class="cal-toolbar-strip">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
               <span class="badge badge-navy">
                 <i data-lucide="calendar-check-2" style="width:12px;height:12px;"></i>
                 ${this._selectedCalendarIds.length || 1} ปฏิทิน
               </span>
+              ${dayConflictCount > 0 ? `
+                <span class="badge badge-danger" title="มีนัดหมายเวลาทับซ้อนกันในวันนี้">
+                  <i data-lucide="alert-triangle" style="width:12px;height:12px;"></i> นัดชน ${dayConflictCount} คู่
+                </span>
+              ` : ''}
               <span class="text-xs text-muted" id="calLoadingPill">
                 ${this._loading ? 'กำลังซิงก์ Google Calendar...' : `พบ ${this._events.length} นัดหมาย • เวลาว่าง ${stats.freeHours} ชม.`}
               </span>
             </div>
 
-            <div style="display:flex;align-items:center;gap:6px;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="btnCalFreeSlots" class="btn btn-gold btn-sm" title="สรุปช่วงเวลาว่างพร้อมคัดลอกส่ง LINE">
+                <i data-lucide="clock-3"></i> สรุปเวลาว่าง
+              </button>
               <button type="button" id="btnCalManageInline" class="btn btn-outline btn-sm">
                 <i data-lucide="folder-plus"></i> ปฏิทินของฉัน
               </button>
@@ -284,20 +488,17 @@ NEXUS.MOD_CALENDAR = {
             </div>
           </div>
 
-          <!-- พื้นที่เนื้อหาหลัก (2 คอลัมน์บนจอใหญ่ / เรียงบนล่างบนมือถือ) -->
           <div class="cal-workspace-grid">
             <div class="cal-main-col">
               ${this._renderActiveViewBody()}
             </div>
 
-            <!-- การ์ดสรุปการใช้งาน + กราฟ Donut Chart -->
             <aside class="cal-side-col">
               ${this._renderDonutSummaryCard(stats)}
             </aside>
           </div>
         </div>
 
-        <!-- ปุ่มลอย + เพิ่มนัดหมายเร็ว (FAB) -->
         ${!isImp ? `
           <button type="button" id="btnCalFabAdd" class="cal-fab-btn" title="เพิ่มนัดหมายใหม่ลง Google Calendar">
             <i data-lucide="plus"></i>
@@ -324,7 +525,6 @@ NEXUS.MOD_CALENDAR = {
     const allDayEvents = dayEvents.filter(ev => ev.allDay);
     const timedEvents = dayEvents.filter(ev => !ev.allDay);
 
-    // กำหนดช่วงชั่วโมงที่แสดงบน Timeline อัตโนมัติ (ค่าเริ่มต้น 08:00 - 18:00 ขยายถ้ามีนัดเช้าหรือดึก)
     let startHour = 8;
     let endHour = 18;
     timedEvents.forEach(ev => {
@@ -334,14 +534,12 @@ NEXUS.MOD_CALENDAR = {
       if (eh > endHour) endHour = Math.min(24, Math.ceil(eh));
     });
 
-    const hourHeight = 68; // px ต่อ 1 ชั่วโมง
+    const hourHeight = 68;
     const totalHours = Math.max(1, endHour - startHour);
     const totalHeight = totalHours * hourHeight;
 
-    // จัดคอลัมน์กรณีมีนัดหมายเวลาทับซ้อนกัน
     const laidOut = this._layoutOverlappingEvents(timedEvents);
 
-    // เส้นเวลาปัจจุบันหากกำลังดูวันนี้
     let nowLineHtml = '';
     if (this._cursorDate === this.todayYmd()) {
       const now = new Date();
@@ -384,7 +582,6 @@ NEXUS.MOD_CALENDAR = {
 
       <div class="cal-timeline-wrap">
         <div class="cal-timeline-body" style="height:${totalHeight}px;">
-          <!-- เส้นชั่วโมงและช่องว่างที่คลิกเพิ่มนัดได้ -->
           ${hoursArr.map((h, idx) => {
             const hm = `${String(h).padStart(2, '0')}:00`;
             return `
@@ -397,7 +594,6 @@ NEXUS.MOD_CALENDAR = {
 
           ${nowLineHtml}
 
-          <!-- ชั้นวางการ์ดนัดหมายสีพาสเทล -->
           <div class="cal-events-layer">
             ${laidOut.map(item => {
               const ev = item.event;
@@ -439,7 +635,7 @@ NEXUS.MOD_CALENDAR = {
                     ` : ''}
                   </div>
 
-                  <button type="button" class="cal-event-more-btn" data-cal-ev-menu="${esc(ev.id)}" title="แก้ไขหรือลบนัดหมาย">
+                  <button type="button" class="cal-event-more-btn" data-cal-ev-menu="${esc(ev.id)}" title="แก้ไขหรือดูแฟ้มประกอบการประชุม">
                     <i data-lucide="more-vertical"></i>
                   </button>
                 </article>
@@ -520,7 +716,7 @@ NEXUS.MOD_CALENDAR = {
     const year = base.getFullYear();
     const month = base.getMonth();
     const firstOfMonth = new Date(year, month, 1);
-    const startOffset = firstOfMonth.getDay(); // 0 = อาทิตย์
+    const startOffset = firstOfMonth.getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const today = this.todayYmd();
     const selected = this._selectedMonthDay && this._selectedMonthDay.startsWith(`${year}-${String(month + 1).padStart(2, '0')}`)
@@ -745,20 +941,25 @@ NEXUS.MOD_CALENDAR = {
                 <span>เวลาว่างในกรอบงาน (${esc(this._workStart)}–${esc(this._workEnd)}): <strong>${freeHours} ชม.</strong></span>
               </div>
             ` : ''}
+
+            <button type="button" id="btnCalSideFreeSlots" class="btn btn-outline btn-sm" style="width:100%;justify-content:center;margin-top:6px;">
+              <i data-lucide="clipboard-list"></i> สร้างสรุปเวลาว่างส่ง LINE
+            </button>
           </div>
         </div>
       </section>
     `;
   },
 
-  /* ==================== 9. Modal เพิ่ม / แก้ไข นัดหมาย (2-Way Sync) ==================== */
+  /* ==================== 9. Modal เพิ่ม / แก้ไข นัดหมาย + Conflict Guard + Meeting Packet ==================== */
 
   async openEventModal(editEvent = null, defaults = {}) {
     if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) {
       return NEXUS.UI.toast('กรุณาออกจากโหมดจำลองมุมมองก่อนสร้างหรือแก้ไขนัดหมาย', 'error');
     }
 
-    // โหลดรายชื่อปฏิทินก่อนหากยังไม่มีในหน่วยความจำ
+    this._injectCalendarV8StylesOnce();
+
     if (this._calendars.length === 0) {
       try {
         NEXUS.UI.showLoading('กำลังโหลดรายชื่อปฏิทิน Google Calendar...');
@@ -776,6 +977,7 @@ NEXUS.MOD_CALENDAR = {
 
     const isEdit = Boolean(editEvent);
     const esc = NEXUS.UI.escapeHtml;
+    const initTitle = isEdit ? (editEvent.title || '') : (defaults.title || '');
     const initDate = isEdit ? editEvent.date : (defaults.date || this._cursorDate || this.todayYmd());
     const initEndDate = isEdit ? editEvent.endDate : initDate;
     const initStart = isEdit ? editEvent.startTime : (defaults.startTime || '09:00');
@@ -785,6 +987,8 @@ NEXUS.MOD_CALENDAR = {
     const initColor = isEdit ? (editEvent.colorKey || 'blue') : (initCat === 'personal' ? 'green' : (initCat === 'other' ? 'purple' : 'blue'));
     const initIcon = isEdit ? (editEvent.icon || 'briefcase') : 'briefcase';
     const initCalId = isEdit ? (editEvent.calendarId || this._defaultCalendarId) : this._defaultCalendarId;
+    const initLocation = isEdit ? (editEvent.location || '') : (defaults.location || '');
+    const initDesc = isEdit ? (editEvent.description || '') : (defaults.description || '');
 
     const writableCals = this._calendars.filter(c => c.isOwnedByMe);
     const calOptions = writableCals.length > 0 ? writableCals : this._calendars;
@@ -793,7 +997,7 @@ NEXUS.MOD_CALENDAR = {
       <form id="calEventForm" class="auth-form">
         <div class="form-group">
           <label for="cevTitle">หัวข้อนัดหมาย / กิจกรรม <span style="color:var(--danger);">*</span></label>
-          <input type="text" id="cevTitle" value="${isEdit ? esc(editEvent.title) : ''}" placeholder="เช่น ประชุมประจำสัปดาห์ หรือ ตรวจสอบเอกสารราชการ" required />
+          <input type="text" id="cevTitle" value="${esc(initTitle)}" placeholder="เช่น ประชุมประจำสัปดาห์ หรือ ตรวจสอบเอกสารราชการ" required />
         </div>
 
         <div class="form-row">
@@ -832,6 +1036,9 @@ NEXUS.MOD_CALENDAR = {
           </div>
         </div>
 
+        <!-- [ใหม่] เรดาร์ตรวจนัดชน + เผื่อเวลาเดินทาง (Conflict & Buffer Guard) -->
+        <div id="cevGuardHost" class="cal-guard-stack"></div>
+
         <div class="form-row">
           <div class="form-group">
             <label for="cevCategory">หมวดหมู่ (สำหรับสรุปกราฟ)</label>
@@ -849,7 +1056,6 @@ NEXUS.MOD_CALENDAR = {
           </div>
         </div>
 
-        <!-- เลือกสีการ์ดและไอคอน -->
         <div class="form-row">
           <div class="form-group">
             <label>สีแถบกิจกรรม</label>
@@ -888,7 +1094,7 @@ NEXUS.MOD_CALENDAR = {
         <div class="form-row">
           <div class="form-group">
             <label for="cevLocation">สถานที่ / ลิงก์ประชุม</label>
-            <input type="text" id="cevLocation" value="${isEdit ? esc(editEvent.location) : ''}" placeholder="เช่น ห้องประชุม ชั้น 2 หรือ Zoom" />
+            <input type="text" id="cevLocation" value="${esc(initLocation)}" placeholder="เช่น ห้องประชุม ชั้น 2 หรือ Zoom" />
           </div>
           <div class="form-group">
             <label for="cevReminder">แจ้งเตือนล่วงหน้า (Google Calendar)</label>
@@ -905,8 +1111,11 @@ NEXUS.MOD_CALENDAR = {
 
         <div class="form-group">
           <label for="cevDesc">รายละเอียดเพิ่มเติม</label>
-          <textarea id="cevDesc" rows="3" placeholder="บันทึกวาระการประชุม หรือสิ่งที่ต้องเตรียม...">${isEdit ? esc(editEvent.description) : ''}</textarea>
+          <textarea id="cevDesc" rows="3" placeholder="บันทึกวาระการประชุม หรือสิ่งที่ต้องเตรียม...">${esc(initDesc)}</textarea>
         </div>
+
+        <!-- [ใหม่] แฟ้มประกอบการประชุมอัตโนมัติ (Meeting Packet Auto-Attach) -->
+        <div id="cevMeetingPacketHost"></div>
       </form>
     `;
 
@@ -923,7 +1132,7 @@ NEXUS.MOD_CALENDAR = {
     `;
 
     NEXUS.UI.openModal(
-      isEdit ? 'แก้ไขนัดหมาย Google Calendar' : 'เพิ่มนัดหมายใหม่',
+      isEdit ? 'รายละเอียด & แก้ไขนัดหมาย' : 'เพิ่มนัดหมายใหม่',
       bodyHtml,
       footerHtml,
       { large: true }
@@ -934,6 +1143,7 @@ NEXUS.MOD_CALENDAR = {
 
   _bindEventFormModal(editEvent) {
     const isEdit = Boolean(editEvent);
+    const titleEl = document.getElementById('cevTitle');
     const allDayChk = document.getElementById('cevAllDay');
     const timeRow = document.getElementById('cevTimeRow');
     const durChips = document.getElementById('cevDurChips');
@@ -941,14 +1151,20 @@ NEXUS.MOD_CALENDAR = {
     const endDateEl = document.getElementById('cevEndDate');
     const startTimeEl = document.getElementById('cevStartTime');
     const endTimeEl = document.getElementById('cevEndTime');
+    const locEl = document.getElementById('cevLocation');
+    const descEl = document.getElementById('cevDesc');
     const catSel = document.getElementById('cevCategory');
     const colorHidden = document.getElementById('cevColorKey');
     const iconHidden = document.getElementById('cevIconKey');
+
+    const runGuard = () => this._refreshEventGuardUi(editEvent);
+    const runPacket = () => this._refreshMeetingPacketUi(editEvent);
 
     if (allDayChk) {
       allDayChk.addEventListener('change', () => {
         if (timeRow) timeRow.classList.toggle('hidden', allDayChk.checked);
         if (durChips) durChips.classList.toggle('hidden', allDayChk.checked);
+        runGuard();
       });
     }
 
@@ -957,19 +1173,31 @@ NEXUS.MOD_CALENDAR = {
         if (!endDateEl.value || endDateEl.value < dateEl.value) {
           endDateEl.value = dateEl.value;
         }
+        runGuard();
       });
     }
+
+    [startTimeEl, endTimeEl, locEl].forEach(el => {
+      if (!el) return;
+      el.addEventListener('input', runGuard);
+      el.addEventListener('change', runGuard);
+    });
+
+    [titleEl, locEl, descEl].forEach(el => {
+      if (!el) return;
+      el.addEventListener('input', runPacket);
+    });
 
     document.querySelectorAll('#cevDurChips [data-cev-dur]').forEach(btn => {
       btn.addEventListener('click', () => {
         const mins = Number(btn.getAttribute('data-cev-dur') || 60);
         if (startTimeEl && endTimeEl) {
           endTimeEl.value = this._addMinutesToHm(startTimeEl.value || '09:00', mins);
+          runGuard();
         }
       });
     });
 
-    // เมื่อเปลี่ยนหมวดหมู่ ปรับสีเริ่มต้นให้เข้าชุดกัน (เฉพาะตอนสร้างใหม่)
     if (catSel && !isEdit) {
       catSel.addEventListener('change', () => {
         const defColor = catSel.value === 'personal' ? 'green' : (catSel.value === 'other' ? 'purple' : 'blue');
@@ -1003,7 +1231,7 @@ NEXUS.MOD_CALENDAR = {
     const btnSave = document.getElementById('btnCevSave');
     if (btnSave) {
       btnSave.addEventListener('click', async () => {
-        const title = (document.getElementById('cevTitle').value || '').trim();
+        const title = (titleEl.value || '').trim();
         if (!title) return NEXUS.UI.toast('กรุณาระบุหัวข้อนัดหมาย', 'error');
 
         const payload = {
@@ -1020,8 +1248,8 @@ NEXUS.MOD_CALENDAR = {
           category: catSel ? catSel.value : 'work',
           colorKey: colorHidden ? colorHidden.value : 'blue',
           icon: iconHidden ? iconHidden.value : 'briefcase',
-          location: (document.getElementById('cevLocation').value || '').trim(),
-          description: (document.getElementById('cevDesc').value || '').trim(),
+          location: (locEl.value || '').trim(),
+          description: (descEl.value || '').trim(),
           reminderMinutes: Number(document.getElementById('cevReminder').value || 15)
         };
 
@@ -1029,6 +1257,7 @@ NEXUS.MOD_CALENDAR = {
           NEXUS.UI.showLoading(isEdit ? 'กำลังอัปเดตใน Google Calendar...' : 'กำลังบันทึกนัดหมายลง Google Calendar...');
           await NEXUS.API.call('cal_event_save', payload);
           NEXUS.UI.closeModal();
+          delete this._dayEventsCache[payload.date];
           this._loadedRangeKey = '';
           await this.refreshTodaySummarySilently();
           if (NEXUS.STATE.activeTab === 'calendar') {
@@ -1057,6 +1286,7 @@ NEXUS.MOD_CALENDAR = {
             startMs: editEvent.startMs
           });
           NEXUS.UI.closeModal();
+          delete this._dayEventsCache[editEvent.date];
           this._loadedRangeKey = '';
           await this.refreshTodaySummarySilently();
           if (NEXUS.STATE.activeTab === 'calendar') {
@@ -1072,6 +1302,783 @@ NEXUS.MOD_CALENDAR = {
         }
       });
     }
+
+    // รันเรดาร์กันชน + แฟ้มประกอบการประชุมทันทีตอนเปิด Modal
+    runGuard();
+    runPacket();
+  },
+
+  /* ==================== 9.1 [ใหม่] Conflict & Buffer Guard Engine ==================== */
+
+  _getCachedEventsForDate(ymd) {
+    if (!ymd) return null;
+    if (Array.isArray(this._dayEventsCache[ymd])) {
+      return this._dayEventsCache[ymd];
+    }
+    const range = this._computeCurrentRange();
+    if (this._loadedRangeKey && ymd >= range.startDate && ymd <= range.endDate) {
+      return this._events.filter(ev => ev.date <= ymd && ev.endDate >= ymd);
+    }
+    if (ymd === this.todayYmd() && NEXUS.STATE.calendarToday && NEXUS.STATE.calendarToday.date === ymd && Array.isArray(NEXUS.STATE.calendarToday.events)) {
+      return NEXUS.STATE.calendarToday.events;
+    }
+    return null;
+  },
+
+  async _ensureDayEventsForGuard(ymd) {
+    if (!ymd || Array.isArray(this._dayEventsCache[ymd])) return;
+    if (this._dayEventsFetching[ymd]) return this._dayEventsFetching[ymd];
+
+    const p = NEXUS.API.call('cal_events', { startDate: ymd, endDate: ymd })
+      .then(res => {
+        this._dayEventsCache[ymd] = Array.isArray(res.events) ? res.events : [];
+      })
+      .catch(() => {})
+      .finally(() => {
+        delete this._dayEventsFetching[ymd];
+      });
+
+    this._dayEventsFetching[ymd] = p;
+    return p;
+  },
+
+  _analyzeConflictAndBuffer({ ymd, startTime, endTime, location, excludeId, dayEvents }) {
+    const startMin = this._hmToMinutes(startTime);
+    const endMin = this._hmToMinutes(endTime);
+    const conflicts = [];
+    const bufferWarnings = [];
+
+    if (endMin <= startMin) {
+      return { invalidTime: true, conflicts, bufferWarnings, suggestedNextSlot: null };
+    }
+
+    const normLoc = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const curLoc = normLoc(location);
+    const others = (dayEvents || []).filter(ev => !ev.allDay && ev.id !== excludeId);
+
+    others.forEach(ev => {
+      const evStart = this._hmToMinutes(ev.startTime);
+      const evEnd = this._hmToMinutes(ev.endTime);
+
+      // 1. ทับซ้อนเวลา
+      if (startMin < evEnd && endMin > evStart) {
+        conflicts.push(ev);
+        return;
+      }
+
+      // 2. เช็กเวลาเดินทาง (ห่าง < 30 นาที และสถานที่ต่างกันหรือมีนัดนอกสถานที่)
+      const gapBefore = startMin - evEnd; // ev จบก่อนเราเริ่ม
+      const gapAfter = evStart - endMin;  // เราจบก่อน ev เริ่ม
+      const evLoc = normLoc(ev.location);
+      const hasLocationDiff = (curLoc || evLoc) && curLoc !== evLoc;
+
+      if (gapBefore >= 0 && gapBefore < 30 && hasLocationDiff) {
+        bufferWarnings.push({
+          ev,
+          gap: gapBefore,
+          direction: 'before'
+        });
+      } else if (gapAfter >= 0 && gapAfter < 30 && hasLocationDiff) {
+        bufferWarnings.push({
+          ev,
+          gap: gapAfter,
+          direction: 'after'
+        });
+      }
+    });
+
+    // คำนวณช่วงเวลาว่างถัดไปที่ลงได้พอดีความยาวนัดนี้
+    let suggestedNextSlot = null;
+    if (conflicts.length > 0) {
+      const dur = Math.max(30, endMin - startMin);
+      const workEndMin = Math.max(21 * 60, this._hmToMinutes(this._workEnd || '17:00'));
+      const intervals = others
+        .map(ev => [this._hmToMinutes(ev.startTime), this._hmToMinutes(ev.endTime)])
+        .sort((a, b) => a[0] - b[0]);
+
+      let probe = startMin;
+      for (const [bs, be] of intervals) {
+        if (probe + dur <= bs) break;
+        if (probe < be) probe = be;
+      }
+      if (probe + dur <= workEndMin) {
+        suggestedNextSlot = {
+          startTime: this._minutesToHm(probe),
+          endTime: this._minutesToHm(probe + dur)
+        };
+      }
+    }
+
+    return { invalidTime: false, conflicts, bufferWarnings, suggestedNextSlot };
+  },
+
+  async _refreshEventGuardUi(editEvent) {
+    const host = document.getElementById('cevGuardHost');
+    if (!host) return;
+
+    const allDay = Boolean((document.getElementById('cevAllDay') || {}).checked);
+    if (allDay) {
+      host.innerHTML = '';
+      return;
+    }
+
+    const ymd = (document.getElementById('cevDate') || {}).value || this.todayYmd();
+    const startTime = (document.getElementById('cevStartTime') || {}).value || '09:00';
+    const endTime = (document.getElementById('cevEndTime') || {}).value || '10:00';
+    const location = (document.getElementById('cevLocation') || {}).value || '';
+    const excludeId = editEvent ? editEvent.id : '';
+
+    let dayEvents = this._getCachedEventsForDate(ymd);
+    if (dayEvents === null) {
+      host.innerHTML = `<div class="text-xs text-muted" style="padding:4px 2px;">กำลังตรวจตารางวันที่ ${NEXUS.UI.escapeHtml(this._formatShortYmdTH(ymd))} เพื่อกันนัดชน...</div>`;
+      await this._ensureDayEventsForGuard(ymd);
+      if (!document.getElementById('cevGuardHost')) return;
+      const curYmd = (document.getElementById('cevDate') || {}).value;
+      if (curYmd !== ymd) return;
+      dayEvents = this._getCachedEventsForDate(ymd) || [];
+    }
+
+    const esc = NEXUS.UI.escapeHtml;
+    const res = this._analyzeConflictAndBuffer({ ymd, startTime, endTime, location, excludeId, dayEvents });
+
+    if (res.invalidTime) {
+      host.innerHTML = `
+        <div class="cal-guard-box is-conflict">
+          <i data-lucide="alert-circle" style="width:17px;height:17px;color:#dc2626;flex-shrink:0;margin-top:1px;"></i>
+          <div><span class="cal-guard-title">เวลาสิ้นสุดต้องอยู่หลังเวลาเริ่มต้น</span></div>
+        </div>
+      `;
+      if (window.lucide) window.lucide.createIcons({ nodes: [host] });
+      return;
+    }
+
+    const blocks = [];
+
+    if (res.conflicts.length > 0) {
+      blocks.push(`
+        <div class="cal-guard-box is-conflict">
+          <i data-lucide="alert-triangle" style="width:18px;height:18px;color:#dc2626;flex-shrink:0;margin-top:2px;"></i>
+          <div style="flex:1;min-width:0;">
+            <span class="cal-guard-title">⚠️ เวลาทับซ้อนกับนัดอื่น (${res.conflicts.length} รายการ)</span>
+            <ul class="cal-guard-list">
+              ${res.conflicts.map(ev => `
+                <li><strong>${esc(ev.startTime)}–${esc(ev.endTime)} น.</strong> ${esc(ev.title)}${ev.location ? ` (${esc(ev.location)})` : ''}</li>
+              `).join('')}
+            </ul>
+            ${res.suggestedNextSlot ? `
+              <div class="cal-guard-actions">
+                <button type="button" id="btnCevShiftNextSlot" class="btn btn-outline btn-sm" style="border-color:#dc2626;color:#dc2626;font-size:0.75rem;">
+                  <i data-lucide="wand-2"></i> เลื่อนไปเวลาว่าง ${esc(res.suggestedNextSlot.startTime)}–${esc(res.suggestedNextSlot.endTime)} น.
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `);
+    }
+
+    if (res.bufferWarnings.length > 0) {
+      blocks.push(`
+        <div class="cal-guard-box is-buffer">
+          <i data-lucide="car" style="width:18px;height:18px;color:#d97706;flex-shrink:0;margin-top:2px;"></i>
+          <div style="flex:1;min-width:0;">
+            <span class="cal-guard-title">🚗 เตือนเวลาเดินทางกระชั้นชิด (Buffer Time น้อยกว่า 30 นาที)</span>
+            <ul class="cal-guard-list">
+              ${res.bufferWarnings.map(w => `
+                <li>
+                  ${w.direction === 'before'
+                    ? `จบก่อนหน้าเพียง <strong>${w.gap} นาที</strong>: ${esc(w.ev.title)} (${esc(w.ev.startTime)}–${esc(w.ev.endTime)}${w.ev.location ? ` • ${esc(w.ev.location)}` : ''})`
+                    : `มีนัดต่อในอีก <strong>${w.gap} นาที</strong>: ${esc(w.ev.title)} (${esc(w.ev.startTime)}–${esc(w.ev.endTime)}${w.ev.location ? ` • ${esc(w.ev.location)}` : ''})`
+                  }
+                </li>
+              `).join('')}
+            </ul>
+          </div>
+        </div>
+      `);
+    }
+
+    if (blocks.length === 0 && dayEvents.length > 0) {
+      blocks.push(`
+        <div class="cal-guard-box is-ok">
+          <i data-lucide="shield-check" style="width:15px;height:15px;flex-shrink:0;"></i>
+          <span>ช่วงเวลานี้ว่าง ไม่ชนกับนัดอื่นในวันที่ ${esc(this._formatShortYmdTH(ymd))}</span>
+        </div>
+      `);
+    }
+
+    host.innerHTML = blocks.join('');
+    if (window.lucide) window.lucide.createIcons({ nodes: [host] });
+
+    const btnShift = document.getElementById('btnCevShiftNextSlot');
+    if (btnShift && res.suggestedNextSlot) {
+      btnShift.addEventListener('click', () => {
+        const sEl = document.getElementById('cevStartTime');
+        const eEl = document.getElementById('cevEndTime');
+        if (sEl) sEl.value = res.suggestedNextSlot.startTime;
+        if (eEl) eEl.value = res.suggestedNextSlot.endTime;
+        this._refreshEventGuardUi(editEvent);
+        NEXUS.UI.toast(`ขยับเวลาเป็น ${res.suggestedNextSlot.startTime}–${res.suggestedNextSlot.endTime} น. แล้ว`, 'success');
+      });
+    }
+  },
+
+  _countConflictsInDay(ymd) {
+    const timed = this._events
+      .filter(ev => !ev.allDay && ev.date <= ymd && ev.endDate >= ymd)
+      .map(ev => ({ s: this._hmToMinutes(ev.startTime), e: this._hmToMinutes(ev.endTime) }))
+      .sort((a, b) => a.s - b.s);
+    let count = 0;
+    for (let i = 0; i < timed.length; i++) {
+      for (let j = i + 1; j < timed.length; j++) {
+        if (timed[j].s < timed[i].e) count++;
+        else break;
+      }
+    }
+    return count;
+  },
+
+  /* ==================== 9.2 [ใหม่] Meeting Packet Auto-Attach ==================== */
+
+  _extractMeetingKeywords(title, location, description) {
+    const combined = `${title || ''} ${location || ''} ${description || ''}`.toLowerCase();
+    const rawTokens = combined
+      .split(/[\s,.;:!?()[\]{}/\\|–—\-'"@#]+/)
+      .map(s => s.trim())
+      .filter(s => s.length >= 2 && !this.PACKET_STOPWORDS.has(s));
+
+    return {
+      fullText: combined,
+      tokens: Array.from(new Set(rawTokens)).slice(0, 12)
+    };
+  },
+
+  _findMeetingPacketMatches(title, location, description) {
+    const { fullText, tokens } = this._extractMeetingKeywords(title, location, description);
+    if (!fullText.trim()) return { vault: [], notes: [] };
+
+    const scoreItem = (fields, primaryTitle, tagsArr) => {
+      const hay = fields.join(' ').toLowerCase();
+      let score = 0;
+
+      // 1. จับคีย์เวิร์ดจากชื่อประชุมไปหาในไฟล์/โน้ต
+      tokens.forEach(tk => {
+        if (primaryTitle && primaryTitle.toLowerCase().includes(tk)) score += 3;
+        else if (hay.includes(tk)) score += 1.5;
+      });
+
+      // 2. จับย้อนกลับ (กรณีภาษาไทยพิมพ์ติดกัน): ชื่อเรื่อง/แท็กของไฟล์หรือโน้ตปรากฏในชื่อประชุม
+      const pLower = String(primaryTitle || '').trim().toLowerCase();
+      if (pLower.length >= 3 && fullText.includes(pLower)) score += 4;
+      (tagsArr || []).forEach(tg => {
+        const tl = String(tg || '').trim().toLowerCase();
+        if (tl.length >= 2 && !this.PACKET_STOPWORDS.has(tl) && fullText.includes(tl)) {
+          score += 3;
+        }
+      });
+
+      return score;
+    };
+
+    const vaultMatches = [];
+    if (NEXUS.RBAC && NEXUS.RBAC.canAccessApp('vault') && Array.isArray(NEXUS.STATE.vaultItems)) {
+      NEXUS.STATE.vaultItems.forEach(v => {
+        if (String(v.isPersonal).toLowerCase() === 'true') return;
+        const tags = Array.isArray(v.tags) ? v.tags : String(v.tags || '').split(',');
+        const sc = scoreItem([v.title, v.category, v.summary, tags.join(' ')], v.title, tags);
+        if (sc >= 1.5) vaultMatches.push({ item: v, score: sc });
+      });
+      vaultMatches.sort((a, b) => b.score - a.score);
+    }
+
+    const noteMatches = [];
+    if (NEXUS.RBAC && NEXUS.RBAC.canAccessApp('notes') && Array.isArray(NEXUS.STATE.notesItems)) {
+      NEXUS.STATE.notesItems.forEach(n => {
+        const tags = Array.isArray(n.tags) ? n.tags : String(n.tags || '').split(',');
+        const sc = scoreItem([n.title, n.category, n.content, tags.join(' ')], n.title, tags);
+        if (sc >= 1.5) noteMatches.push({ item: n, score: sc });
+      });
+      noteMatches.sort((a, b) => b.score - a.score);
+    }
+
+    return {
+      vault: vaultMatches.slice(0, 4).map(x => x.item),
+      notes: noteMatches.slice(0, 4).map(x => x.item)
+    };
+  },
+
+  _refreshMeetingPacketUi(editEvent) {
+    const host = document.getElementById('cevMeetingPacketHost');
+    if (!host) return;
+
+    const canVault = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('vault');
+    const canNotes = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('notes');
+    if (!canVault && !canNotes) {
+      host.innerHTML = '';
+      return;
+    }
+
+    const title = ((document.getElementById('cevTitle') || {}).value || '').trim();
+    const location = ((document.getElementById('cevLocation') || {}).value || '').trim();
+    const desc = ((document.getElementById('cevDesc') || {}).value || '').trim();
+    const esc = NEXUS.UI.escapeHtml;
+
+    const matches = this._findMeetingPacketMatches(title, location, desc);
+    this._packetItemsCache = matches;
+    const totalMatches = matches.vault.length + matches.notes.length;
+
+    host.innerHTML = `
+      <div class="cal-packet-box">
+        <div class="cal-packet-head">
+          <div style="display:flex;align-items:center;gap:7px;">
+            <i data-lucide="briefcase" style="width:16px;height:16px;color:var(--navy-700);"></i>
+            <strong class="text-sm">แฟ้มประกอบการประชุม (Meeting Packet)</strong>
+            <span class="badge ${totalMatches > 0 ? 'badge-navy' : 'badge-muted'}">${totalMatches} รายการ</span>
+          </div>
+
+          ${canNotes ? `
+            <button type="button" id="btnCevCreateMeetingNote" class="btn btn-outline btn-sm" style="font-size:0.75rem;padding:4px 10px;">
+              <i data-lucide="notebook-pen"></i> + สร้างบันทึกการประชุม
+            </button>
+          ` : ''}
+        </div>
+
+        ${totalMatches === 0 ? `
+          <div class="text-xs text-muted">
+            ${title
+              ? 'ยังไม่พบไฟล์ในคลังเอกสารหรือสมุดโน้ตที่ชื่อตรงกับนัดนี้ — กด "+ สร้างบันทึกการประชุม" เพื่อเตรียมสมุดจดได้ทันที'
+              : 'พิมพ์หัวข้อการประชุมด้านบน ระบบจะดึงไฟล์ใน Smart Vault และบันทึกใน Notes ที่เกี่ยวข้องมาวางให้โดยอัตโนมัติ'}
+          </div>
+        ` : `
+          <div class="cal-packet-list">
+            ${matches.notes.map((n, idx) => `
+              <button type="button" class="cal-packet-item" data-pkt-note-idx="${idx}">
+                <span class="cal-packet-ico" style="background:rgba(15,118,110,0.12);color:#0f766e;">
+                  <i data-lucide="notebook-pen"></i>
+                </span>
+                <div class="cal-packet-meta">
+                  <div class="cal-packet-name">${esc(n.title || 'บันทึกไม่มีชื่อ')}</div>
+                  <div class="cal-packet-sub">สมุดโน้ต • ${esc(n.category || 'ทั่วไป')} • ${esc(NEXUS.UI.formatDateTH(n.updatedAt))}</div>
+                </div>
+                <span class="badge badge-muted" style="font-size:0.68rem;">เปิดโน้ต</span>
+              </button>
+            `).join('')}
+
+            ${matches.vault.map((v, idx) => {
+              const isLink = v.type === 'link';
+              const isImg = v.type === 'image';
+              return `
+                <button type="button" class="cal-packet-item" data-pkt-vault-idx="${idx}">
+                  <span class="cal-packet-ico" style="background:rgba(29,78,216,0.12);color:#1d4ed8;">
+                    <i data-lucide="${isImg ? 'image' : (isLink ? 'link-2' : 'file-text')}"></i>
+                  </span>
+                  <div class="cal-packet-meta">
+                    <div class="cal-packet-name">${esc(v.title || 'เอกสาร')}</div>
+                    <div class="cal-packet-sub">คลังเอกสาร • ${esc(v.category || 'ทั่วไป')} • ${esc(NEXUS.UI.formatDateTH(v.updatedAt))}</div>
+                  </div>
+                  <span class="badge badge-navy" style="font-size:0.68rem;">เปิดดู</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+    `;
+
+    if (window.lucide) window.lucide.createIcons({ nodes: [host] });
+
+    // ผูกปุ่มเปิดโน้ต
+    host.querySelectorAll('[data-pkt-note-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const note = this._packetItemsCache.notes[Number(btn.getAttribute('data-pkt-note-idx'))];
+        if (!note) return;
+        NEXUS.UI.closeModal();
+        NEXUS.APP.navigate('notes');
+        setTimeout(() => {
+          if (NEXUS.MOD_NOTES && typeof NEXUS.MOD_NOTES.openNoteReader === 'function') {
+            NEXUS.MOD_NOTES.openNoteReader(note);
+          }
+        }, 80);
+      });
+    });
+
+    // ผูกปุ่มเปิดไฟล์ในคลังเอกสาร
+    host.querySelectorAll('[data-pkt-vault-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const item = this._packetItemsCache.vault[Number(btn.getAttribute('data-pkt-vault-idx'))];
+        if (!item) return;
+        NEXUS.UI.closeModal();
+        NEXUS.APP.navigate('vault');
+        setTimeout(() => {
+          if (NEXUS.MOD_VAULT && typeof NEXUS.MOD_VAULT.openItemPreview === 'function') {
+            NEXUS.MOD_VAULT.openItemPreview(item);
+          }
+        }, 80);
+      });
+    });
+
+    // ผูกปุ่ม "+ สร้างบันทึกการประชุม"
+    const btnCreateNote = document.getElementById('btnCevCreateMeetingNote');
+    if (btnCreateNote) {
+      btnCreateNote.addEventListener('click', () => this._createMeetingNoteFromModal(editEvent));
+    }
+  },
+
+  async _createMeetingNoteFromModal(editEvent) {
+    const title = ((document.getElementById('cevTitle') || {}).value || (editEvent && editEvent.title) || '').trim() || 'บันทึกการประชุม';
+    const ymd = (document.getElementById('cevDate') || {}).value || this.todayYmd();
+    const allDay = Boolean((document.getElementById('cevAllDay') || {}).checked);
+    const startTime = (document.getElementById('cevStartTime') || {}).value || '09:00';
+    const endTime = (document.getElementById('cevEndTime') || {}).value || '10:00';
+    const location = ((document.getElementById('cevLocation') || {}).value || '').trim();
+    const desc = ((document.getElementById('cevDesc') || {}).value || '').trim();
+
+    const dateTH = this._formatFullThaiDate(ymd);
+    const timeText = allDay ? 'ทั้งวัน' : `${startTime} – ${endTime} น.`;
+
+    const templateContent = [
+      `📅 วัน-เวลา: ${dateTH} (${timeText})`,
+      location ? `📍 สถานที่: ${location}` : '',
+      '',
+      '1. วาระ / ประเด็นสำคัญ:',
+      desc ? `- ${desc}` : '- ',
+      '',
+      '2. สรุปมติที่ประชุม / ข้อสั่งการ:',
+      '- ',
+      '',
+      '3. รายการติดตาม (Action Items):',
+      '[ ] '
+    ].filter(line => line !== null && line !== undefined).join('\n');
+
+    try {
+      NEXUS.UI.showLoading('กำลังสร้างบันทึกการประชุมในสมุดโน้ต...');
+      const res = await NEXUS.API.call('notes_save', {
+        id: '',
+        title: `บันทึกการประชุม: ${title}`,
+        content: templateContent,
+        category: 'บันทึกการประชุม',
+        color: 'navy',
+        tags: ['ประชุม', this._formatShortYmdTH(ymd)],
+        pinned: false,
+        visibility: 'owner'
+      });
+
+      if (res && res.item) {
+        if (!Array.isArray(NEXUS.STATE.notesItems)) NEXUS.STATE.notesItems = [];
+        NEXUS.STATE.notesItems.unshift(res.item);
+        if (NEXUS.MOD_NOTES) {
+          NEXUS.MOD_NOTES._items = NEXUS.STATE.notesItems;
+          NEXUS.MOD_NOTES._loaded = true;
+        }
+        if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
+
+        NEXUS.UI.closeModal();
+        NEXUS.APP.navigate('notes');
+        setTimeout(() => {
+          if (NEXUS.MOD_NOTES && typeof NEXUS.MOD_NOTES.openEditorModal === 'function') {
+            NEXUS.MOD_NOTES.openEditorModal(res.item);
+          } else if (NEXUS.MOD_NOTES && typeof NEXUS.MOD_NOTES.openNoteReader === 'function') {
+            NEXUS.MOD_NOTES.openNoteReader(res.item);
+          }
+        }, 90);
+        NEXUS.UI.toast('สร้างบันทึกการประชุมเรียบร้อยแล้ว พร้อมจดต่อได้ทันที', 'success');
+      }
+    } catch (err) {
+      NEXUS.UI.toast(err.message || 'สร้างบันทึกการประชุมไม่สำเร็จ', 'error');
+    } finally {
+      NEXUS.UI.hideLoading();
+    }
+  },
+
+  /* ==================== 9.3 [ใหม่] 1-Click Free Slots Generator ==================== */
+
+  openFreeSlotsModal() {
+    this._injectCalendarV8StylesOnce();
+    const esc = NEXUS.UI.escapeHtml;
+
+    const state = {
+      preset: '3days',      // 'today' | '3days' | 'workweek' | '7days'
+      minMinutes: 60,       // 30 | 60 | 90 | 120
+      skipWeekend: true,
+      skipLunch: true,
+      workStart: this._workStart || '08:30',
+      workEnd: this._workEnd || '17:00',
+      events: [],
+      slotsByDay: []
+    };
+
+    const bodyHtml = `
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <section class="cert-panel">
+          <div style="margin-bottom:8px;">
+            <strong class="text-sm" style="display:block;margin-bottom:6px;">1. เลือกช่วงวันที่ต้องการหาเวลาว่าง</strong>
+            <div class="cal-fslot-pills" id="fsPresetPills">
+              <button type="button" class="cal-fslot-pill" data-fs-preset="today">วันนี้</button>
+              <button type="button" class="cal-fslot-pill active" data-fs-preset="3days">3 วันข้างหน้า</button>
+              <button type="button" class="cal-fslot-pill" data-fs-preset="workweek">สัปดาห์ทำงาน (จ.–ศ.)</button>
+              <button type="button" class="cal-fslot-pill" data-fs-preset="7days">7 วันข้างหน้า</button>
+            </div>
+          </div>
+
+          <div class="form-row" style="gap:8px;margin-top:10px;">
+            <div class="form-group">
+              <label for="fsMinDur">ช่วงว่างขั้นต่ำ</label>
+              <select id="fsMinDur">
+                <option value="30">30 นาทีขึ้นไป</option>
+                <option value="60" selected>1 ชั่วโมงขึ้นไป (แนะนำ)</option>
+                <option value="90">1 ชั่วโมง 30 นาทีขึ้นไป</option>
+                <option value="120">2 ชั่วโมงขึ้นไป</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>กรอบเวลาทำงาน</label>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input type="time" id="fsWorkStart" value="${esc(state.workStart)}" style="flex:1;" />
+                <span class="text-xs text-muted">ถึง</span>
+                <input type="time" id="fsWorkEnd" value="${esc(state.workEnd)}" style="flex:1;" />
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+            <label class="check-chip" style="padding:4px 10px;">
+              <input type="checkbox" id="fsSkipLunch" checked />
+              <span>เว้นพักเที่ยง (12:00–13:00 น.)</span>
+            </label>
+            <label class="check-chip" style="padding:4px 10px;">
+              <input type="checkbox" id="fsSkipWeekend" checked />
+              <span>ข้ามวันเสาร์–อาทิตย์</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="cert-panel">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+            <strong class="text-sm">2. ข้อความสรุปเวลาว่าง (พร้อมส่ง LINE / แก้ไขได้)</strong>
+            <span class="text-xs text-muted" id="fsStatusText">กำลังคำนวณจาก Google Calendar...</span>
+          </div>
+          <textarea id="fsOutputText" class="font-doc" rows="6" placeholder="ระบบจะสรุปช่วงเวลาที่สะดวกให้อัตโนมัติ..."></textarea>
+        </section>
+
+        <section>
+          <strong class="text-sm" style="display:block;margin-bottom:6px;">3. แตะช่วงเวลาว่างเพื่อสร้างนัดทันที</strong>
+          <div id="fsSlotsVisualHost" style="display:flex;flex-direction:column;gap:8px;max-height:200px;overflow-y:auto;"></div>
+        </section>
+      </div>
+    `;
+
+    const footerHtml = `
+      <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>
+      <button type="button" id="btnFsCopyLine" class="btn btn-primary">
+        <i data-lucide="copy"></i> คัดลอกสรุปส่ง LINE
+      </button>
+    `;
+
+    NEXUS.UI.openModal('สรุปช่วงเวลาว่าง (1-Click Free Slots Generator)', bodyHtml, footerHtml, { large: true });
+
+    const computeDateRangeForPreset = (preset) => {
+      const today = this._parseYmd(this.todayYmd());
+      if (preset === 'today') {
+        const y = this._toYmd(today);
+        return { startDate: y, endDate: y };
+      }
+      if (preset === '3days') {
+        const end = new Date(today);
+        end.setDate(today.getDate() + 2);
+        return { startDate: this._toYmd(today), endDate: this._toYmd(end) };
+      }
+      if (preset === 'workweek') {
+        const dow = today.getDay(); // 0=Sun..6=Sat
+        const start = new Date(today);
+        if (dow === 0) start.setDate(today.getDate() + 1);
+        else if (dow === 6) start.setDate(today.getDate() + 2);
+        const end = new Date(start);
+        const daysToFri = Math.max(0, 5 - start.getDay());
+        end.setDate(start.getDate() + daysToFri);
+        return { startDate: this._toYmd(start), endDate: this._toYmd(end) };
+      }
+      const end = new Date(today);
+      end.setDate(today.getDate() + 6);
+      return { startDate: this._toYmd(today), endDate: this._toYmd(end) };
+    };
+
+    const renderComputed = () => {
+      const range = computeDateRangeForPreset(state.preset);
+      const days = this._enumerateDays(range.startDate, range.endDate);
+      const todayYmd = this.todayYmd();
+      const now = new Date();
+      const nowMinRounded = Math.ceil((now.getHours() * 60 + now.getMinutes() + 15) / 15) * 15;
+
+      const wsMin = this._hmToMinutes(state.workStart);
+      const weMin = this._hmToMinutes(state.workEnd);
+      const slotsByDay = [];
+
+      days.forEach(ymd => {
+        const d = this._parseYmd(ymd);
+        const dow = d.getDay();
+        if (state.skipWeekend && state.preset !== 'today' && (dow === 0 || dow === 6)) return;
+
+        let dayStart = wsMin;
+        if (ymd === todayYmd) dayStart = Math.max(dayStart, nowMinRounded);
+        if (dayStart >= weMin) return;
+
+        const dayEvs = state.events.filter(ev => ev.date <= ymd && ev.endDate >= ymd);
+        const busy = [];
+
+        if (state.skipLunch) {
+          busy.push([12 * 60, 13 * 60]);
+        }
+
+        dayEvs.forEach(ev => {
+          if (ev.allDay) return;
+          const s = Math.max(dayStart, this._hmToMinutes(ev.startTime));
+          const e = Math.min(weMin, this._hmToMinutes(ev.endTime));
+          if (e > s) busy.push([s, e]);
+        });
+
+        busy.sort((a, b) => a[0] - b[0]);
+        const merged = [];
+        busy.forEach(iv => {
+          if (merged.length === 0 || iv[0] > merged[merged.length - 1][1]) {
+            merged.push([iv[0], iv[1]]);
+          } else {
+            merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1]);
+          }
+        });
+
+        const freeSlots = [];
+        let cursor = dayStart;
+        merged.forEach(([bs, be]) => {
+          if (bs - cursor >= state.minMinutes) {
+            freeSlots.push({ startMin: cursor, endMin: bs, startTime: this._minutesToHm(cursor), endTime: this._minutesToHm(bs) });
+          }
+          if (be > cursor) cursor = be;
+        });
+        if (weMin - cursor >= state.minMinutes) {
+          freeSlots.push({ startMin: cursor, endMin: weMin, startTime: this._minutesToHm(cursor), endTime: this._minutesToHm(weMin) });
+        }
+
+        if (freeSlots.length > 0) {
+          slotsByDay.push({ ymd, d, freeSlots });
+        }
+      });
+
+      state.slotsByDay = slotsByDay;
+
+      // สร้างข้อความพร้อมส่ง LINE
+      const outEl = document.getElementById('fsOutputText');
+      const visualEl = document.getElementById('fsSlotsVisualHost');
+      const statusEl = document.getElementById('fsStatusText');
+
+      if (slotsByDay.length === 0) {
+        if (outEl) outEl.value = 'ช่วงวันที่เลือกยังไม่มีเวลาว่างที่ตรงเงื่อนไขครับ';
+        if (statusEl) statusEl.textContent = 'ไม่พบช่วงว่างที่ตรงเงื่อนไข';
+        if (visualEl) visualEl.innerHTML = `<div class="text-xs text-muted">ลองปรับลดช่วงว่างขั้นต่ำ หรือขยายช่วงวันที่ด้านบน</div>`;
+        return;
+      }
+
+      let totalSlotCount = 0;
+      const lines = ['📅 ช่วงเวลาที่สะดวกนัดหมาย:'];
+      slotsByDay.forEach(g => {
+        totalSlotCount += g.freeSlots.length;
+        const dayPrefix = `${this.TH_DAYS_SHORT[g.d.getDay()]}. ${g.d.getDate()} ${this.TH_MONTHS_SHORT[g.d.getMonth()]}`;
+        const slotStrs = g.freeSlots.map(sl => `${sl.startTime}–${sl.endTime} น.`);
+        lines.push(`• ${dayPrefix}: ${slotStrs.join(', ')}`);
+      });
+
+      if (outEl) outEl.value = lines.join('\n');
+      if (statusEl) statusEl.textContent = `พบ ${totalSlotCount} ช่วงว่าง ใน ${slotsByDay.length} วัน`;
+
+      if (visualEl) {
+        visualEl.innerHTML = slotsByDay.map(g => {
+          const dayLbl = `${this.TH_DAYS_FULL[g.d.getDay()]}ที่ ${g.d.getDate()} ${this.TH_MONTHS_SHORT[g.d.getMonth()]}`;
+          return `
+            <div class="cal-fslot-day-group">
+              <div style="font-weight:700;font-size:0.8rem;">${esc(dayLbl)}</div>
+              <div class="cal-fslot-chips">
+                ${g.freeSlots.map(sl => `
+                  <button
+                    type="button"
+                    class="cal-fslot-chip-btn"
+                    data-fs-book-date="${esc(g.ymd)}"
+                    data-fs-book-start="${esc(sl.startTime)}"
+                    data-fs-book-end="${esc(this._addMinutesToHm(sl.startTime, Math.min(state.minMinutes, sl.endMin - sl.startMin)))}"
+                    title="แตะเพื่อสร้างนัดหมายในเวลานี้"
+                  >
+                    <i data-lucide="calendar-plus" style="width:12px;height:12px;"></i>
+                    ${esc(sl.startTime)}–${esc(sl.endTime)} น.
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        visualEl.querySelectorAll('[data-fs-book-date]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const d = btn.getAttribute('data-fs-book-date');
+            const st = btn.getAttribute('data-fs-book-start');
+            const en = btn.getAttribute('data-fs-book-end');
+            NEXUS.UI.closeModal();
+            this.openEventModal(null, { date: d, startTime: st, endTime: en });
+          });
+        });
+
+        if (window.lucide) window.lucide.createIcons({ nodes: [visualEl] });
+      }
+    };
+
+    const fetchAndCompute = async () => {
+      const range = computeDateRangeForPreset(state.preset);
+      const statusEl = document.getElementById('fsStatusText');
+      if (statusEl) statusEl.textContent = 'กำลังดึงตารางจาก Google Calendar...';
+      try {
+        const res = await NEXUS.API.call('cal_events', {
+          startDate: range.startDate,
+          endDate: range.endDate
+        });
+        state.events = Array.isArray(res.events) ? res.events : [];
+        if (document.getElementById('fsOutputText')) {
+          renderComputed();
+        }
+      } catch (err) {
+        if (statusEl) statusEl.textContent = 'ดึงข้อมูลไม่สำเร็จ';
+        NEXUS.UI.toast(err.message || 'ดึงข้อมูลปฏิทินไม่สำเร็จ', 'error');
+      }
+    };
+
+    document.querySelectorAll('#fsPresetPills [data-fs-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.preset = btn.getAttribute('data-fs-preset') || '3days';
+        document.querySelectorAll('#fsPresetPills [data-fs-preset]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-fs-preset') === state.preset);
+        });
+        fetchAndCompute();
+      });
+    });
+
+    const minDurSel = document.getElementById('fsMinDur');
+    const wsInp = document.getElementById('fsWorkStart');
+    const weInp = document.getElementById('fsWorkEnd');
+    const lunchChk = document.getElementById('fsSkipLunch');
+    const wkndChk = document.getElementById('fsSkipWeekend');
+
+    if (minDurSel) minDurSel.addEventListener('change', () => { state.minMinutes = Number(minDurSel.value || 60); renderComputed(); });
+    if (wsInp) wsInp.addEventListener('change', () => { state.workStart = wsInp.value || '08:30'; renderComputed(); });
+    if (weInp) weInp.addEventListener('change', () => { state.workEnd = weInp.value || '17:00'; renderComputed(); });
+    if (lunchChk) lunchChk.addEventListener('change', () => { state.skipLunch = lunchChk.checked; renderComputed(); });
+    if (wkndChk) wkndChk.addEventListener('change', () => { state.skipWeekend = wkndChk.checked; renderComputed(); });
+
+    const btnCopy = document.getElementById('btnFsCopyLine');
+    if (btnCopy) {
+      btnCopy.addEventListener('click', () => {
+        const txt = ((document.getElementById('fsOutputText') || {}).value || '').trim();
+        if (!txt) return NEXUS.UI.toast('ไม่มีข้อความสำหรับคัดลอก', 'warning');
+        NEXUS.UI.copyText(txt, 'คัดลอกสรุปช่วงเวลาว่างพร้อมส่ง LINE แล้ว');
+      });
+    }
+
+    fetchAndCompute();
   },
 
   /* ==================== 10. Modal จัดการ & สร้างปฏิทิน Google Calendar ใหม่ ==================== */
@@ -1101,7 +2108,6 @@ NEXUS.MOD_CALENDAR = {
 
     const bodyHtml = `
       <div style="display:flex;flex-direction:column;gap:16px;">
-        <!-- 1. รายการปฏิทินที่มีอยู่แล้ว -->
         <section class="cert-panel">
           <strong class="text-sm" style="display:block;margin-bottom:8px;">1. เลือกปฏิทินที่ต้องการแสดงใน NEXUS (${this._calendars.length})</strong>
           <div style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;">
@@ -1148,7 +2154,6 @@ NEXUS.MOD_CALENDAR = {
           </div>
         </section>
 
-        <!-- 2. สร้างปฏิทิน Google Calendar ใหม่ -->
         <section class="cert-panel" style="border-left:4px solid #2563eb;">
           <strong class="text-sm" style="display:block;margin-bottom:8px;">2. สร้างปฏิทิน Google Calendar ใหม่</strong>
           <div class="form-row" style="gap:8px;">
@@ -1174,7 +2179,6 @@ NEXUS.MOD_CALENDAR = {
           </div>
         </section>
 
-        <!-- 3. เชื่อมต่อปฏิทินเพิ่มเติมด้วย Calendar ID -->
         <section class="cert-panel">
           <strong class="text-sm" style="display:block;margin-bottom:4px;">3. เชื่อมปฏิทินเพิ่มเติมด้วย Calendar ID / อีเมลทีม</strong>
           <p class="text-xs text-muted" style="margin:0 0 8px;">ใส่ Calendar ID เช่น <code>th.th#holiday@group.v.calendar.google.com</code> (วันหยุดไทย) หรืออีเมลที่แชร์สิทธิ์ให้ระบบแล้ว</p>
@@ -1220,6 +2224,7 @@ NEXUS.MOD_CALENDAR = {
           this._defaultCalendarId = defaultCal;
           this._workStart = workStart;
           this._workEnd = workEnd;
+          this._dayEventsCache = {};
           this._loadedRangeKey = '';
           NEXUS.UI.closeModal();
           await this.loadEventsForCurrentView(true);
@@ -1243,6 +2248,7 @@ NEXUS.MOD_CALENDAR = {
         try {
           NEXUS.UI.showLoading('กำลังสร้างปฏิทินใหม่บน Google Calendar...');
           await NEXUS.API.call('cal_create_calendar', { name, color, summary });
+          this._dayEventsCache = {};
           this._loadedRangeKey = '';
           NEXUS.UI.toast(`สร้างปฏิทิน "${name}" บน Google Calendar เรียบร้อยแล้ว`, 'success');
           this.openCalendarManagerModal();
@@ -1262,6 +2268,7 @@ NEXUS.MOD_CALENDAR = {
         try {
           NEXUS.UI.showLoading('กำลังเชื่อมต่อปฏิทิน...');
           const res = await NEXUS.API.call('cal_link_calendar', { calendarId });
+          this._dayEventsCache = {};
           this._loadedRangeKey = '';
           NEXUS.UI.toast(`เชื่อมต่อปฏิทิน "${res.calendar ? res.calendar.name : calendarId}" เรียบร้อยแล้ว`, 'success');
           this.openCalendarManagerModal();
@@ -1333,10 +2340,17 @@ NEXUS.MOD_CALENDAR = {
     [btnRefresh, btnRetryErr].forEach(btn => {
       if (btn) {
         btn.addEventListener('click', () => {
+          this._dayEventsCache = {};
           this._loadedRangeKey = '';
           this.loadEventsForCurrentView(false);
         });
       }
+    });
+
+    const btnFreeSlots = el.querySelector('#btnCalFreeSlots');
+    const btnSideFreeSlots = el.querySelector('#btnCalSideFreeSlots');
+    [btnFreeSlots, btnSideFreeSlots].forEach(btn => {
+      if (btn) btn.addEventListener('click', () => this.openFreeSlotsModal());
     });
 
     const btnManage = el.querySelector('#btnCalManageCalendars');
@@ -1354,7 +2368,6 @@ NEXUS.MOD_CALENDAR = {
     const btnSummaryMore = el.querySelector('#btnCalSummaryMore');
     if (btnSummaryMore) btnSummaryMore.addEventListener('click', () => this._openSummaryDetailModal());
 
-    // สลับมุมมอง วัน / สัปดาห์ / เดือน / ปี
     el.querySelectorAll('#calViewTabs [data-cal-view]').forEach(btn => {
       btn.addEventListener('click', () => {
         const nextView = btn.getAttribute('data-cal-view') || 'day';
@@ -1365,7 +2378,6 @@ NEXUS.MOD_CALENDAR = {
       });
     });
 
-    // ปุ่มเลื่อนก่อนหน้า / ถัดไป / วันนี้ / เลือกวัน
     const btnPrev = el.querySelector('#btnCalPrev');
     const btnNext = el.querySelector('#btnCalNext');
     const btnToday = el.querySelector('#btnCalToday');
@@ -1400,7 +2412,6 @@ NEXUS.MOD_CALENDAR = {
       });
     }
 
-    // แตะช่องเวลาว่างบน Timeline เพื่อเพิ่มนัดหมายเวลานั้นทันที
     el.querySelectorAll('[data-cal-slot-hour]').forEach(row => {
       row.addEventListener('click', () => {
         const hm = row.getAttribute('data-cal-slot-hour') || '09:00';
@@ -1412,7 +2423,6 @@ NEXUS.MOD_CALENDAR = {
       });
     });
 
-    // แตะการ์ดนัดหมายหรือปุ่ม 3 จุดเพื่อดู/แก้ไข
     el.querySelectorAll('[data-cal-ev-id]').forEach(card => {
       card.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1422,7 +2432,6 @@ NEXUS.MOD_CALENDAR = {
       });
     });
 
-    // มุมมองสัปดาห์ / เดือน / ปี การนำทางย่อย
     el.querySelectorAll('[data-cal-jump-day]').forEach(btn => {
       btn.addEventListener('click', () => {
         this._cursorDate = btn.getAttribute('data-cal-jump-day');
@@ -1495,7 +2504,7 @@ NEXUS.MOD_CALENDAR = {
     }
     if (this._viewMode === 'week') {
       const start = new Date(d);
-      start.setDate(d.getDate() - d.getDay()); // อาทิตย์ - เสาร์
+      start.setDate(d.getDate() - d.getDay());
       const end = new Date(start);
       end.setDate(start.getDate() + 6);
       return { startDate: this._toYmd(start), endDate: this._toYmd(end) };
@@ -1505,7 +2514,6 @@ NEXUS.MOD_CALENDAR = {
       const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
       return { startDate: this._toYmd(start), endDate: this._toYmd(end) };
     }
-    // year
     return {
       startDate: `${d.getFullYear()}-01-01`,
       endDate: `${d.getFullYear()}-12-31`
@@ -1533,6 +2541,11 @@ NEXUS.MOD_CALENDAR = {
   _formatFullThaiDate(ymd) {
     const d = this._parseYmd(ymd);
     return `${this.TH_DAYS_FULL[d.getDay()]}ที่ ${d.getDate()} ${this.TH_MONTHS_FULL[d.getMonth()]} ${d.getFullYear() + 543}`;
+  },
+
+  _formatShortYmdTH(ymd) {
+    const d = this._parseYmd(ymd);
+    return `${d.getDate()} ${this.TH_MONTHS_SHORT[d.getMonth()]} ${d.getFullYear() + 543}`;
   },
 
   _layoutOverlappingEvents(timedEvents) {
@@ -1653,10 +2666,14 @@ NEXUS.MOD_CALENDAR = {
     return Number(m[1]) * 60 + Number(m[2]);
   },
 
-  _addMinutesToHm(hm, addMin) {
-    const total = Math.min(23 * 60 + 55, this._hmToMinutes(hm) + addMin);
-    const hh = String(Math.floor(total / 60)).padStart(2, '0');
-    const mm = String(total % 60).padStart(2, '0');
+  _minutesToHm(totalMin) {
+    const clamped = Math.max(0, Math.min(23 * 60 + 55, Math.round(totalMin)));
+    const hh = String(Math.floor(clamped / 60)).padStart(2, '0');
+    const mm = String(clamped % 60).padStart(2, '0');
     return `${hh}:${mm}`;
+  },
+
+  _addMinutesToHm(hm, addMin) {
+    return this._minutesToHm(this._hmToMinutes(hm) + Number(addMin || 0));
   }
 };
