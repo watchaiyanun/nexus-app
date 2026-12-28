@@ -4084,3 +4084,324 @@ body:not(.nexus-page-home):not(.nexus-page-calendar) #mainContent {
 [data-theme="dark"] .nx-row-thumb {
   border-color: rgba(148, 163, 184, 0.2);
 }
+/* ==================== 22. Patch v7.5: Agile Checklist (Inline Edit, Priority, Due Pill & Undo Toast) ==================== */
+
+.nx-cl-row {
+  align-items: flex-start;
+  padding: 10px 4px;
+}
+
+.nx-cl-chk-wrap {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  margin-top: 2px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.nx-cl-prio-btn {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 2px solid #cbd5e1;
+  background: transparent;
+  padding: 0;
+  margin-top: 7px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.nx-cl-prio-btn:hover:not(:disabled) {
+  transform: scale(1.35);
+}
+
+.nx-cl-prio-btn.prio-high {
+  border-color: #d97706;
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
+}
+
+.nx-cl-prio-btn.prio-urgent {
+  border-color: #be123c;
+  background: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.24);
+}
+
+.nx-cl-main {
+  flex: 1;
+  min-width: 0;
+  cursor: text;
+}
+
+.nx-cl-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.nx-cl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.67rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.nx-cl-pill svg {
+  width: 10px;
+  height: 10px;
+}
+
+.nx-cl-pill.pill-urgent {
+  background: rgba(220, 38, 38, 0.12);
+  color: #be123c;
+}
+
+.nx-cl-pill.pill-high {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.nx-cl-pill.pill-overdue {
+  background: rgba(220, 38, 38, 0.14);
+  color: #b91c1c;
+}
+
+.nx-cl-pill.pill-today {
+  background: rgba(217, 119, 6, 0.16);
+  color: #b45309;
+}
+
+.nx-cl-pill.pill-soon {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+}
+
+.nx-cl-pill.pill-due-muted {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.nx-cl-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.nx-row-act-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.nx-row-act-btn:hover {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.nx-row-act-btn.act-cal:hover {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}
+
+.nx-row-act-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* กล่องแก้ไขด่วนในบรรทัด (Inline Editor) */
+.nx-cl-inline-editor {
+  padding: 10px;
+  margin: 4px 0;
+  border-radius: 13px;
+  background: #f8fafc;
+  border: 1.5px solid #1d4ed8;
+  box-shadow: 0 6px 18px -10px rgba(29, 78, 216, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nx-cl-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nx-cl-edit-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.nx-cl-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.nx-cl-chip.active {
+  background: #0f2544;
+  border-color: #0f2544;
+  color: #ffffff;
+}
+
+.nx-cl-chip.chip-high.active {
+  background: #d97706;
+  border-color: #d97706;
+  color: #ffffff;
+}
+
+.nx-cl-chip.chip-urgent.active {
+  background: #be123c;
+  border-color: #be123c;
+  color: #ffffff;
+}
+
+.nx-cl-date-input {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.nx-cl-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* แถบแจ้งเตือนกู้คืนการลบ (Undo Toast) */
+.nx-undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 120%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1750;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 28px);
+  padding: 10px 12px 10px 16px;
+  border-radius: 14px;
+  background: #091733;
+  color: #f8fafc;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  box-shadow: 0 16px 36px -8px rgba(9, 23, 51, 0.55);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.nx-undo-toast.is-visible {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.nx-undo-msg {
+  font-size: 0.84rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nx-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 9px;
+  border: none;
+  background: #f59e0b;
+  color: #091733;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nx-undo-btn:hover {
+  background: #fbbf24;
+}
+
+.nx-undo-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (max-width: 768px) {
+  .nx-undo-toast {
+    bottom: 84px;
+  }
+}
+
+/* War Room Dark Mode Overrides */
+[data-theme="dark"] .nx-cl-inline-editor {
+  background: #0d1629;
+  border-color: #60a5fa;
+}
+
+[data-theme="dark"] .nx-cl-chip,
+[data-theme="dark"] .nx-cl-date-input {
+  background: #132038;
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .nx-cl-pill.pill-due-muted {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+[data-theme="dark"] .nx-cl-pill.pill-urgent,
+[data-theme="dark"] .nx-cl-pill.pill-overdue {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+[data-theme="dark"] .nx-cl-pill.pill-high,
+[data-theme="dark"] .nx-cl-pill.pill-today {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+[data-theme="dark"] .nx-cl-pill.pill-soon {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+
+[data-theme="dark"] .nx-row-act-btn:hover {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}
