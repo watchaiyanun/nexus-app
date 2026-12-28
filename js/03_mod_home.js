@@ -1,12 +1,14 @@
 /**
- * js/03_mod_home.js (v7.5 — Executive Navy & Gold + Agile Checklist Suite)
+ * js/03_mod_home.js (v8.0 — Smart Executive Briefing Strip + Natural Omnibox + Agile Checklist Suite)
  * หน้าแรกโฉมผู้บริหาร NEXUS (Command Center)
+ * - [ใหม่] Smart Executive Briefing Strip: แถบสรุป 30 วินาทีรวม นัดถัดไป (นับถอยหลัง) + งานค้างด่วน + เอกสารใกล้หมดอายุ (PDPA-Safe)
+ * - [ใหม่] Natural Omnibox: กล่องสั่งงานภาษาคนบรรทัดเดียวพร้อม Live Preview ส่งลง Google Calendar + Checklist พร้อมกันใน 1 Enter
  * - การ์ดวันที่ 2 ภาษาเต็มความกว้าง (Signature Calendar Plaque: ไทย + อังกฤษ + Live Sync Pill)
  * - การ์ด KPI 4 ช่องพร้อมมิติข้อมูลเสริม (นัดถัดไป / Mini Progress Bar / Capacity Meter / Pin Dots)
  * - ปฏิทินวันนี้แบบ Vertical Time-Rail พร้อมไฮไลต์นัดปัจจุบัน/ถัดไป + อัปเดตเฉพาะจุดไม่กระพริบ
  * - เครื่องมือโปรดแบบ Floating 2.5D Glossy Squircles (4x2 ปรับแต่งได้สูงสุด 12 รายการ)
- * - Quick Capture (Segmented Control) + Agile Checklist (แก้ด่วนในบรรทัด, ระดับความสำคัญ, วันส่ง/เตือนเลยกำหนด, โยนเข้า Calendar, คัดลอกสรุป LINE, Undo ลบงาน)
- * - สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด (แสดงภาพตัวอย่างจิ๋ว) และศูนย์รวมระบบงานด่วน (แสดงโลโก้จริงของเว็บ)
+ * - Quick Capture (Segmented Control) + Agile Checklist (แก้ด่วนในบรรทัด, ระดับความสำคัญ, วันส่ง, โยนเข้า Calendar, สรุป LINE, Undo)
+ * - สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด (ภาพตัวอย่างจิ๋ว) และศูนย์รวมระบบงานด่วน (โลโก้จริงของเว็บ)
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -24,6 +26,14 @@ NEXUS.MOD_HOME = {
   _undoPrevList: null,
   _calTodayFetching: false,
   _calTodayFetchedKey: '',
+
+  // สถานะ Natural Omnibox & PDPA-Safe Wallet Expiry Radar
+  _omniText: '',
+  _omniModeOverride: '',    // '' (auto) | 'both' | 'calendar' | 'checklist'
+  _omniSubmitting: false,
+  _walletRadarFetching: false,
+  _walletRadarFetchedKey: '',
+  _walletRadarUnsupported: false,
 
   TH_DAYS_FULL: ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'],
   TH_MONTHS_FULL: [
@@ -43,7 +53,6 @@ NEXUS.MOD_HOME = {
     normal: { key: 'normal', label: 'ทั่วไป',   rank: 2 }
   },
 
-  // 8 เครื่องมือโปรดเริ่มต้นเรียงแบบ 4x2
   DEFAULT_DOCK_KEYS: [
     'tool:pdf_studio',
     'tool:batch_image',
@@ -55,11 +64,264 @@ NEXUS.MOD_HOME = {
     'app:personal_pin'
   ],
 
+  /* ==================== 0. Inject Scoped CSS for Executive Briefing & Omnibox ==================== */
+
+  _injectExecutiveStylesOnce() {
+    if (document.getElementById('nxHomeV8Styles')) return;
+    const style = document.createElement('style');
+    style.id = 'nxHomeV8Styles';
+    style.textContent = `
+      .nx-brief-strip {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .nx-brief-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 11px 13px;
+        border-radius: var(--radius-md, 14px);
+        background: var(--bg-surface, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        box-shadow: var(--shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
+        text-align: left;
+        cursor: pointer;
+        transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+        min-width: 0;
+        position: relative;
+        overflow: hidden;
+      }
+      .nx-brief-item::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 4px;
+        background: var(--brief-accent, #1d4ed8);
+      }
+      .nx-brief-item:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: var(--shadow-sm, 0 4px 12px rgba(15, 23, 42, 0.08));
+        border-color: var(--brief-accent, #1d4ed8);
+      }
+      .nx-brief-item:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      .nx-brief-ico {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        background: var(--brief-bg, rgba(29, 78, 216, 0.1));
+        color: var(--brief-accent, #1d4ed8);
+      }
+      .nx-brief-ico svg { width: 17px; height: 17px; }
+      .nx-brief-body { flex: 1; min-width: 0; }
+      .nx-brief-kicker {
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: var(--text-muted, #64748b);
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        line-height: 1.2;
+      }
+      .nx-brief-main {
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: var(--text-primary, #0f172a);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-top: 3px;
+      }
+      .nx-brief-sub {
+        font-size: 0.72rem;
+        color: var(--text-secondary, #475569);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-top: 1px;
+      }
+      .nx-brief-badge {
+        font-size: 0.66rem;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 99px;
+        background: var(--brief-bg, rgba(29, 78, 216, 0.12));
+        color: var(--brief-accent, #1d4ed8);
+      }
+
+      /* Natural Omnibox */
+      .nx-omnibox-card {
+        padding: 13px 15px;
+        border-radius: var(--radius-md, 16px);
+        background: var(--bg-surface, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        box-shadow: var(--shadow-sm, 0 4px 14px rgba(15, 23, 42, 0.05));
+        margin-bottom: 14px;
+        position: relative;
+      }
+      .nx-omnibox-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+        flex-wrap: wrap;
+      }
+      .nx-omnibox-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: var(--navy-800, #0f2544);
+      }
+      [data-theme="dark"] .nx-omnibox-title { color: #e2e8f0; }
+      .nx-omnibox-form {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .nx-omnibox-input-wrap {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 10px 4px 12px;
+        border-radius: 12px;
+        background: var(--bg-subtle, #f8fafc);
+        border: 1.5px solid var(--border-strong, #cbd5e1);
+        transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+      }
+      .nx-omnibox-input-wrap:focus-within {
+        border-color: var(--gold-500, #d97706);
+        background: var(--bg-surface, #ffffff);
+        box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.14);
+      }
+      .nx-omnibox-input {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        outline: none;
+        background: transparent;
+        color: var(--text-primary, #0f172a);
+        font-size: 0.92rem;
+        padding: 7px 0;
+        font-family: inherit;
+      }
+      .nx-omnibox-input::placeholder { color: var(--text-muted, #94a3b8); }
+      .nx-omnibox-preview {
+        margin-top: 9px;
+        padding-top: 9px;
+        border-top: 1px dashed var(--border-color, #e2e8f0);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .nx-omni-chips {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+      .nx-omni-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 8px;
+        border-radius: 99px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        background: var(--bg-subtle, #f1f5f9);
+        color: var(--text-primary, #0f172a);
+        border: 1px solid var(--border-color, #e2e8f0);
+      }
+      .nx-omni-chip svg { width: 12px; height: 12px; }
+      .nx-omni-chip.chip-cal { background: rgba(37, 99, 235, 0.1); color: #1d4ed8; border-color: rgba(37, 99, 235, 0.25); }
+      .nx-omni-chip.chip-loc { background: rgba(15, 118, 110, 0.1); color: #0f766e; border-color: rgba(15, 118, 110, 0.25); }
+      .nx-omni-chip.chip-urgent { background: rgba(220, 38, 38, 0.12); color: #b91c1c; border-color: rgba(220, 38, 38, 0.3); }
+      .nx-omni-chip.chip-high { background: rgba(234, 88, 12, 0.12); color: #c2410c; border-color: rgba(234, 88, 12, 0.3); }
+      .nx-omni-mode-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px;
+        border-radius: 99px;
+        background: var(--bg-subtle, #f1f5f9);
+        border: 1px solid var(--border-color, #e2e8f0);
+      }
+      .nx-omni-mode-btn {
+        border: none;
+        background: transparent;
+        color: var(--text-secondary, #475569);
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 4px 9px;
+        border-radius: 99px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+      }
+      .nx-omni-mode-btn.active {
+        background: var(--navy-800, #0f2544);
+        color: #ffffff;
+      }
+      .nx-omni-examples {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+      .nx-omni-ex-btn {
+        border: 1px solid var(--border-color, #e2e8f0);
+        background: var(--bg-subtle, #f8fafc);
+        color: var(--text-secondary, #475569);
+        font-size: 0.72rem;
+        padding: 3px 9px;
+        border-radius: 99px;
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
+      }
+      .nx-omni-ex-btn:hover {
+        border-color: var(--gold-500, #d97706);
+        color: var(--text-primary, #0f172a);
+      }
+      @keyframes nxPulseHighlight {
+        0% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.45); }
+        70% { box-shadow: 0 0 0 10px rgba(217, 119, 6, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0); }
+      }
+      .nx-pulse-focus {
+        animation: nxPulseHighlight 1.1s ease 2;
+        border-color: var(--gold-500, #d97706) !important;
+      }
+      @media (max-width: 860px) {
+        .nx-brief-strip { grid-template-columns: 1fr; gap: 8px; }
+        .nx-omnibox-form { flex-direction: column; align-items: stretch; }
+      }
+    `;
+    document.head.appendChild(style);
+  },
+
   /* ==================== 1. Render หลัก ==================== */
 
   render(container) {
     const el = container || document.getElementById('mainContent');
     if (!el) return;
+
+    this._injectExecutiveStylesOnce();
 
     const esc = NEXUS.UI.escapeHtml;
     const isImp = NEXUS.AUTH.isImpersonating();
@@ -68,12 +330,16 @@ NEXUS.MOD_HOME = {
     const canNotes = NEXUS.RBAC.canAccessApp('notes');
     const canVault = NEXUS.RBAC.canAccessApp('vault');
     const canPortal = NEXUS.RBAC.canAccessApp('portal');
+    const canPin = NEXUS.RBAC.canAccessApp('personal_pin');
     const canChecklist = NEXUS.RBAC.canAccessTool('checklist');
     const canMiniUtils = NEXUS.RBAC.canAccessTool('mini_utils');
 
-    // ซิงก์ปฏิทินวันนี้แบบเบื้องหลัง (อัปเดตเฉพาะจุด ไม่วาดหน้าซ้ำ)
+    // ซิงก์ปฏิทินวันนี้ & เรดาร์เอกสารหมดอายุแบบเบื้องหลัง (PDPA-Safe, ไม่วาดหน้าซ้ำ)
     if (canCalendar) {
       this._ensureTodayCalendarLoaded();
+    }
+    if (canPin && !isImp) {
+      this._ensureWalletExpiryRadarLoaded();
     }
 
     const allNotes = canNotes ? this._getNotes() : [];
@@ -131,9 +397,16 @@ NEXUS.MOD_HOME = {
             </div>
           </button>
 
+          <!-- ==================== 1.1 [ใหม่] Smart Executive Briefing Strip (สรุป 30 วินาที) ==================== -->
+          <div class="nx-brief-strip" id="homeExecutiveBriefingStrip">
+            ${this._renderBriefingStripInnerHtml({ canCalendar, canChecklist, canPin, isImp, todayEvents, allChecklist })}
+          </div>
+
+          <!-- ==================== 1.2 [ใหม่] Natural Omnibox (กล่องสั่งงานภาษาคนบรรทัดเดียว) ==================== -->
+          ${(canCalendar || canChecklist) && !isImp ? this._renderNaturalOmniboxCard({ canCalendar, canChecklist }) : ''}
+
           <!-- ==================== 2. แถวการ์ดสถิติ 4 ช่องพร้อมมิติข้อมูลเสริม (Precision KPI Metrics) ==================== -->
           <div class="nx-kpi-grid">
-            <!-- 2.1 นัดหมายวันนี้ -->
             <button type="button" class="nx-kpi-card kpi-navy" id="btnKpiEvents" ${!canCalendar ? 'disabled' : ''}>
               <div class="nx-kpi-top">
                 <span class="nx-kpi-ico"><i data-lucide="calendar-clock"></i></span>
@@ -149,7 +422,6 @@ NEXUS.MOD_HOME = {
               </div>
             </button>
 
-            <!-- 2.2 งานที่ต้องทำ -->
             <button type="button" class="nx-kpi-card kpi-emerald" id="btnKpiTasks">
               <div class="nx-kpi-top">
                 <span class="nx-kpi-ico"><i data-lucide="check-circle-2"></i></span>
@@ -167,7 +439,6 @@ NEXUS.MOD_HOME = {
               </div>
             </button>
 
-            <!-- 2.3 เวลาว่างวันนี้ -->
             <button type="button" class="nx-kpi-card kpi-indigo" id="btnKpiFree" ${!canCalendar ? 'disabled' : ''}>
               <div class="nx-kpi-top">
                 <span class="nx-kpi-ico"><i data-lucide="clock-3"></i></span>
@@ -185,7 +456,6 @@ NEXUS.MOD_HOME = {
               </div>
             </button>
 
-            <!-- 2.4 รายการโปรด -->
             <button type="button" class="nx-kpi-card kpi-gold" id="btnKpiFavs" ${isImp ? 'disabled' : ''}>
               <div class="nx-kpi-top">
                 <span class="nx-kpi-ico"><i data-lucide="sparkles"></i></span>
@@ -253,12 +523,832 @@ NEXUS.MOD_HOME = {
       </div>
     `;
 
-    this._bindEvents(el, captureTargets, todayEvents);
+    this._bindEvents(el, captureTargets, todayEvents, { canCalendar, canChecklist, canPin, isImp });
     this._hydrateHomePreviewImages(el);
     if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
       NEXUS.APP.updateGlobalNotifBadge();
     }
     if (window.lucide) window.lucide.createIcons({ nodes: [el] });
+  },
+
+  /* ==================== 1.1 Smart Executive Briefing Strip ==================== */
+
+  _renderBriefingStripInnerHtml({ canCalendar, canChecklist, canPin, isImp, todayEvents, allChecklist }) {
+    const esc = NEXUS.UI.escapeHtml;
+
+    // 1. นัดหมายถัดไป
+    const nextDetail = this._getDetailedNextEvent(todayEvents);
+    const calAccent = nextDetail.isLive ? '#16a34a' : (nextDetail.event ? '#1d4ed8' : '#64748b');
+    const calBg = nextDetail.isLive ? 'rgba(22,163,74,0.12)' : (nextDetail.event ? 'rgba(29,78,216,0.10)' : 'rgba(100,116,139,0.10)');
+
+    // 2. งานค้างด่วน / ครบกำหนดวันนี้
+    const todayYmd = this._todayYmd();
+    const pending = (allChecklist || []).filter(x => !x.done);
+    const urgentList = pending.filter(x => x.priority === 'urgent');
+    const dueSoonList = pending.filter(x => x.dueDate && x.dueDate <= todayYmd);
+    const topUrgent = urgentList[0] || dueSoonList[0] || pending[0] || null;
+    const hasHotTask = urgentList.length > 0 || dueSoonList.length > 0;
+    const taskAccent = urgentList.length > 0 ? '#dc2626' : (dueSoonList.length > 0 ? '#d97706' : (pending.length > 0 ? '#0f766e' : '#16a34a'));
+    const taskBg = urgentList.length > 0 ? 'rgba(220,38,38,0.12)' : (dueSoonList.length > 0 ? 'rgba(217,119,6,0.12)' : 'rgba(22,163,74,0.10)');
+
+    let taskMain = 'เคลียร์งานครบแล้ว';
+    let taskSub = 'ไม่มีงานค้างใน Checklist';
+    let taskBadge = '0 งาน';
+    if (urgentList.length > 0) {
+      taskMain = topUrgent.text;
+      taskSub = `ด่วนมาก ${urgentList.length} • ค้างรวม ${pending.length} งาน`;
+      taskBadge = `ด่วน ${urgentList.length}`;
+    } else if (dueSoonList.length > 0) {
+      taskMain = topUrgent.text;
+      taskSub = `ครบกำหนดวันนี้/เลยกำหนด ${dueSoonList.length} งาน`;
+      taskBadge = `ถึงกำหนด ${dueSoonList.length}`;
+    } else if (pending.length > 0) {
+      taskMain = topUrgent.text;
+      taskSub = `ค้างดำเนินการ ${pending.length} รายการ`;
+      taskBadge = `ค้าง ${pending.length}`;
+    }
+
+    // 3. เอกสารใกล้หมดอายุจาก PIN Wallet (PDPA-Safe)
+    const radar = this._getWalletExpirySummary();
+    let pinAccent = '#7f1d1d';
+    let pinBg = 'rgba(127,29,29,0.10)';
+    let pinBadge = 'PDPA-Safe';
+    let pinMain = 'กระเป๋าเอกสารส่วนตัว';
+    let pinSub = 'แตะเพื่อเปิด PIN Wallet';
+
+    if (!canPin || isImp) {
+      pinAccent = '#64748b';
+      pinBg = 'rgba(100,116,139,0.10)';
+      pinMain = 'คลังลับ PIN';
+      pinSub = isImp ? 'ปิดกั้นในโหมดจำลอง' : 'ไม่มีสิทธิ์ใช้งาน';
+    } else if (radar.alerts.length > 0) {
+      const first = radar.alerts[0];
+      const isExpired = first.daysLeft <= 0;
+      pinAccent = isExpired ? '#be123c' : '#d97706';
+      pinBg = isExpired ? 'rgba(190,18,60,0.12)' : 'rgba(217,119,6,0.14)';
+      pinBadge = `${radar.alerts.length} ใบ`;
+      pinMain = `${first.title}${first.suffix ? ' ' + first.suffix : ''}`;
+      pinSub = radar.alerts.length > 1 ? `${first.text} (+อีก ${radar.alerts.length - 1} รายการ)` : first.text;
+    } else if (radar.checked) {
+      pinAccent = '#15803d';
+      pinBg = 'rgba(21,128,61,0.10)';
+      pinBadge = 'ปกติ';
+      pinMain = 'ไม่มีเอกสารใกล้หมดอายุ';
+      pinSub = 'คลังลับ PIN • ทำสำเนาถูกต้อง & OCR';
+    } else if (this._walletRadarFetching) {
+      pinSub = 'กำลังตรวจวันหมดอายุแบบ PDPA-Safe...';
+    } else {
+      pinSub = 'แตะเพื่อเปิดตรวจเอกสาร & ทำสำเนา';
+    }
+
+    return `
+      <!-- 1. นัดหมายถัดไป -->
+      <button
+        type="button"
+        class="nx-brief-item"
+        id="btnBriefNextEvent"
+        style="--brief-accent:${calAccent};--brief-bg:${calBg};"
+        ${!canCalendar ? 'disabled' : ''}
+      >
+        <span class="nx-brief-ico"><i data-lucide="calendar-clock"></i></span>
+        <div class="nx-brief-body">
+          <div class="nx-brief-kicker">
+            <span>นัดหมายถัดไป</span>
+            ${canCalendar && nextDetail.badge ? `<span class="nx-brief-badge">${esc(nextDetail.badge)}</span>` : ''}
+          </div>
+          <div class="nx-brief-main">${canCalendar ? esc(nextDetail.title) : 'ไม่มีสิทธิ์ปฏิทิน'}</div>
+          <div class="nx-brief-sub">${canCalendar ? esc(nextDetail.sub) : '-'}</div>
+        </div>
+      </button>
+
+      <!-- 2. งานค้างด่วน -->
+      <button
+        type="button"
+        class="nx-brief-item"
+        id="btnBriefUrgentTask"
+        style="--brief-accent:${taskAccent};--brief-bg:${taskBg};"
+        ${!canChecklist ? 'disabled' : ''}
+      >
+        <span class="nx-brief-ico"><i data-lucide="${hasHotTask ? 'flame' : 'check-circle-2'}"></i></span>
+        <div class="nx-brief-body">
+          <div class="nx-brief-kicker">
+            <span>งานค้างด่วน</span>
+            ${canChecklist ? `<span class="nx-brief-badge">${esc(taskBadge)}</span>` : ''}
+          </div>
+          <div class="nx-brief-main">${canChecklist ? esc(taskMain) : 'ไม่มีสิทธิ์ Checklist'}</div>
+          <div class="nx-brief-sub">${canChecklist ? esc(taskSub) : '-'}</div>
+        </div>
+      </button>
+
+      <!-- 3. เอกสารใกล้หมดอายุ (PIN Wallet PDPA-Safe) -->
+      <button
+        type="button"
+        class="nx-brief-item"
+        id="btnBriefWalletExpiry"
+        style="--brief-accent:${pinAccent};--brief-bg:${pinBg};"
+        ${(!canPin || isImp) ? 'disabled' : ''}
+      >
+        <span class="nx-brief-ico"><i data-lucide="${radar.alerts.length > 0 ? 'shield-alert' : 'wallet-cards'}"></i></span>
+        <div class="nx-brief-body">
+          <div class="nx-brief-kicker">
+            <span>เอกสารใกล้หมดอายุ</span>
+            <span class="nx-brief-badge">${esc(pinBadge)}</span>
+          </div>
+          <div class="nx-brief-main">${esc(pinMain)}</div>
+          <div class="nx-brief-sub">${esc(pinSub)}</div>
+        </div>
+      </button>
+    `;
+  },
+
+  _bindBriefingStripEvents(scopeEl, todayEvents) {
+    if (!scopeEl) return;
+
+    const btnEv = scopeEl.querySelector('#btnBriefNextEvent');
+    if (btnEv) {
+      btnEv.addEventListener('click', () => {
+        const nextDetail = this._getDetailedNextEvent(todayEvents || []);
+        if (nextDetail.event && NEXUS.MOD_CALENDAR && typeof NEXUS.MOD_CALENDAR.openEventModal === 'function') {
+          NEXUS.MOD_CALENDAR.openEventModal(nextDetail.event);
+        } else {
+          NEXUS.APP.navigate('calendar');
+        }
+      });
+    }
+
+    const btnTask = scopeEl.querySelector('#btnBriefUrgentTask');
+    if (btnTask) {
+      btnTask.addEventListener('click', () => {
+        this._checklistFilter = 'pending';
+        this._updateChecklistWidgetDom();
+        const clCard = document.getElementById('homeChecklistCard');
+        if (clCard) {
+          clCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          clCard.classList.remove('nx-pulse-focus');
+          void clCard.offsetWidth;
+          clCard.classList.add('nx-pulse-focus');
+          setTimeout(() => clCard.classList.remove('nx-pulse-focus'), 2300);
+        } else {
+          if (NEXUS.MOD_TOOLS) NEXUS.MOD_TOOLS._activeTool = 'checklist';
+          NEXUS.APP.navigate('tools');
+        }
+      });
+    }
+
+    const btnPin = scopeEl.querySelector('#btnBriefWalletExpiry');
+    if (btnPin) {
+      btnPin.addEventListener('click', () => {
+        NEXUS.APP.navigate('personal_pin');
+      });
+    }
+  },
+
+  _updateBriefingStripDom() {
+    const strip = document.getElementById('homeExecutiveBriefingStrip');
+    if (!strip || NEXUS.STATE.activeTab !== 'home') return;
+
+    const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
+    const canCalendar = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('calendar');
+    const canChecklist = NEXUS.RBAC && NEXUS.RBAC.canAccessTool('checklist');
+    const canPin = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('personal_pin');
+    const calToday = this._getTodayCalendarData();
+    const todayEvents = Array.isArray(calToday.events) ? calToday.events : [];
+    const allChecklist = canChecklist ? this._getChecklist() : [];
+
+    strip.innerHTML = this._renderBriefingStripInnerHtml({
+      canCalendar, canChecklist, canPin, isImp, todayEvents, allChecklist
+    });
+    this._bindBriefingStripEvents(strip, todayEvents);
+    if (window.lucide) window.lucide.createIcons({ nodes: [strip] });
+  },
+
+  _getDetailedNextEvent(events) {
+    if (!Array.isArray(events) || events.length === 0) {
+      return {
+        event: null,
+        isLive: false,
+        badge: 'ว่าง',
+        title: 'วันนี้ไม่มีนัดหมาย',
+        sub: 'แตะเพื่อเปิดปฏิทินหรือลงนัดใหม่'
+      };
+    }
+
+    const nowMin = this._getNowMinutes();
+    let upcoming = null;
+    let firstAllDay = null;
+
+    for (const ev of events) {
+      if (ev.allDay) {
+        if (!firstAllDay) firstAllDay = ev;
+        continue;
+      }
+      const st = this._parseHmToMin(ev.startTime);
+      const en = this._parseHmToMin(ev.endTime);
+      if (st != null && en != null && nowMin >= st && nowMin < en) {
+        const left = en - nowMin;
+        return {
+          event: ev,
+          isLive: true,
+          badge: 'กำลังประชุม',
+          title: ev.title || 'นัดหมาย',
+          sub: `${ev.startTime}–${ev.endTime} (เหลือ ${this._formatMinutesTH(left)})${ev.location ? ' • ' + ev.location : ''}`
+        };
+      }
+      if (st != null && st > nowMin && !upcoming) {
+        upcoming = { ev, diff: st - nowMin };
+      }
+    }
+
+    if (upcoming) {
+      const ev = upcoming.ev;
+      return {
+        event: ev,
+        isLive: false,
+        badge: `อีก ${this._formatMinutesTH(upcoming.diff)}`,
+        title: ev.title || 'นัดหมาย',
+        sub: `${ev.startTime}–${ev.endTime}${ev.location ? ' • ' + ev.location : ''}`
+      };
+    }
+
+    if (firstAllDay) {
+      return {
+        event: firstAllDay,
+        isLive: false,
+        badge: 'ทั้งวัน',
+        title: firstAllDay.title || 'กิจกรรมทั้งวัน',
+        sub: firstAllDay.location || 'กิจกรรมทั้งวันวันนี้'
+      };
+    }
+
+    const lastEv = events[events.length - 1];
+    return {
+      event: lastEv,
+      isLive: false,
+      badge: 'ครบแล้ว',
+      title: 'ผ่านครบทุกนัดวันนี้แล้ว',
+      sub: `รวมวันนี้ ${events.length} รายการ`
+    };
+  },
+
+  _formatMinutesTH(mins) {
+    const m = Math.max(1, Math.round(Number(mins || 0)));
+    if (m < 60) return `${m} น.`;
+    const hrs = Math.floor(m / 60);
+    const rem = m % 60;
+    return rem > 0 ? `${hrs} ชม. ${rem} น.` : `${hrs} ชม.`;
+  },
+
+  /* ==================== 1.1.1 PDPA-Safe Wallet Expiry Radar ==================== */
+
+  _getWalletExpirySummary() {
+    // 1. หากปลดล็อก PIN Wallet อยู่แล้ว ใช้ข้อมูลสดทันที
+    if (NEXUS.MOD_PIN && typeof NEXUS.MOD_PIN.isUnlocked === 'function' && NEXUS.MOD_PIN.isUnlocked() && typeof NEXUS.MOD_PIN._getExpiryAlerts === 'function') {
+      const liveAlerts = NEXUS.MOD_PIN._getExpiryAlerts().map(a => ({
+        title: a.doc ? a.doc.title : 'เอกสารส่วนตัว',
+        suffix: a.suffix || '',
+        daysLeft: a.daysLeft,
+        text: a.text
+      }));
+      this._saveLocalCache('wallet_expiry_radar', { checked: true, date: this._todayYmd(), alerts: liveAlerts });
+      return { checked: true, alerts: liveAlerts };
+    }
+
+    // 2. อ่านจาก STATE ที่ดึงมาจาก wallet_expiry_radar
+    if (NEXUS.STATE && NEXUS.STATE.walletExpiryRadar && NEXUS.STATE.walletExpiryRadar.date === this._todayYmd()) {
+      return {
+        checked: true,
+        alerts: Array.isArray(NEXUS.STATE.walletExpiryRadar.alerts) ? NEXUS.STATE.walletExpiryRadar.alerts : []
+      };
+    }
+
+    // 3. อ่านแคช PDPA-Safe ของวันนี้ (เก็บเฉพาะชื่อเอกสาร + จำนวนวัน)
+    try {
+      const raw = localStorage.getItem(this._getCacheKey('wallet_expiry_radar'));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.date === this._todayYmd() && Array.isArray(parsed.alerts)) {
+          return { checked: Boolean(parsed.checked), alerts: parsed.alerts };
+        }
+      }
+    } catch (e) {}
+
+    return { checked: false, alerts: [] };
+  },
+
+  async _ensureWalletExpiryRadarLoaded() {
+    if (this._walletRadarFetching || this._walletRadarUnsupported) return;
+    const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
+    const today = this._todayYmd();
+    const key = `${u ? u.userId : ''}:${today}`;
+    if (this._walletRadarFetchedKey === key) return;
+
+    this._walletRadarFetching = true;
+    this._walletRadarFetchedKey = key;
+    try {
+      const res = await NEXUS.API.call('wallet_expiry_radar', {});
+      if (res && res.ok && Array.isArray(res.alerts)) {
+        const payload = { checked: true, date: today, alerts: res.alerts };
+        NEXUS.STATE.walletExpiryRadar = payload;
+        this._saveLocalCache('wallet_expiry_radar', payload);
+        this._walletRadarFetching = false;
+        this._updateBriefingStripDom();
+        return;
+      }
+    } catch (err) {
+      // หากหลังบ้านยังไม่ได้เพิ่ม action wallet_expiry_radar จะเงียบไม่รบกวนผู้ใช้
+      const msg = String(err && err.message ? err.message : err);
+      if (msg.includes('ไม่พบคำสั่ง') || msg.includes('PIN_REQUIRED')) {
+        this._walletRadarUnsupported = true;
+      }
+    } finally {
+      this._walletRadarFetching = false;
+    }
+  },
+
+  /* ==================== 1.2 Natural Omnibox (กล่องสั่งงานภาษาคนบรรทัดเดียว) ==================== */
+
+  _renderNaturalOmniboxCard({ canCalendar, canChecklist }) {
+    const esc = NEXUS.UI.escapeHtml;
+    const parsed = this._parseOmniboxInput(this._omniText, { canCalendar, canChecklist });
+
+    return `
+      <section class="nx-omnibox-card" id="homeOmniboxCard">
+        <div class="nx-omnibox-head">
+          <span class="nx-omnibox-title">
+            <i data-lucide="sparkles" style="width:15px;height:15px;color:var(--gold-500);"></i>
+            <span>สั่งงานด่วนภาษาคน (Natural Omnibox)</span>
+          </span>
+          <span class="text-xs text-muted">พิมพ์บรรทัดเดียวลง <strong>ปฏิทิน + Checklist</strong> ทันที</span>
+        </div>
+
+        <form id="homeOmniboxForm" class="nx-omnibox-form" autocomplete="off">
+          <div class="nx-omnibox-input-wrap">
+            <i data-lucide="terminal" style="width:16px;height:16px;color:var(--gold-500);flex-shrink:0;"></i>
+            <input
+              type="text"
+              id="homeOmniboxInput"
+              class="nx-omnibox-input"
+              value="${esc(this._omniText)}"
+              placeholder="ลองพิมพ์: พรุ่งนี้ 14:00 ประชุมสรุปแผน @ห้อง 3 !ด่วน"
+            />
+            <button
+              type="button"
+              id="btnHomeOmniClear"
+              class="btn-icon-sm ${this._omniText.trim() ? '' : 'hidden'}"
+              title="ล้างข้อความ"
+              style="width:26px;height:26px;"
+            >
+              <i data-lucide="x" style="width:14px;height:14px;"></i>
+            </button>
+          </div>
+          <button type="submit" id="btnHomeOmniSubmit" class="btn btn-primary btn-sm" style="height:40px;padding:0 16px;flex-shrink:0;" ${this._omniSubmitting ? 'disabled' : ''}>
+            <i data-lucide="send"></i>
+            <span id="homeOmniSubmitLabel">${esc(parsed.submitLabel)}</span>
+          </button>
+        </form>
+
+        <div id="homeOmniboxPreviewHost">
+          ${this._renderOmniboxPreviewHtml(parsed, { canCalendar, canChecklist })}
+        </div>
+      </section>
+    `;
+  },
+
+  _renderOmniboxPreviewHtml(parsed, { canCalendar, canChecklist }) {
+    const esc = NEXUS.UI.escapeHtml;
+    if (!parsed.raw.trim()) {
+      const examples = [
+        { label: 'พรุ่งนี้ 14:00 ประชุมสรุปแผน @ห้อง 3 !ด่วน' },
+        { label: 'วันศุกร์ 09:30-11:00 ตรวจเยี่ยมพื้นที่ @สน.พญาไท' },
+        { label: 'ตรวจร่างหนังสือสั่งการ !ด่วน @วันนี้' }
+      ];
+      return `
+        <div class="nx-omni-examples">
+          <span class="text-xs text-muted">ตัวอย่าง:</span>
+          ${examples.map(ex => `
+            <button type="button" class="nx-omni-ex-btn" data-omni-example="${esc(ex.label)}">${esc(ex.label)}</button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    const chips = [];
+    chips.push(`<span class="nx-omni-chip"><i data-lucide="type"></i> ${esc(parsed.title || '(รอชื่อเรื่อง)')}</span>`);
+
+    if (parsed.dateLabel) {
+      const timePart = parsed.hasTime ? ` ${parsed.startTime}–${parsed.endTime}` : '';
+      chips.push(`<span class="nx-omni-chip chip-cal"><i data-lucide="calendar"></i> ${esc(parsed.dateLabel + timePart)}</span>`);
+    }
+    if (parsed.location) {
+      chips.push(`<span class="nx-omni-chip chip-loc"><i data-lucide="map-pin"></i> ${esc(parsed.location)}</span>`);
+    }
+    if (parsed.priority === 'urgent') {
+      chips.push(`<span class="nx-omni-chip chip-urgent"><i data-lucide="flame"></i> ด่วนมาก</span>`);
+    } else if (parsed.priority === 'high') {
+      chips.push(`<span class="nx-omni-chip chip-high"><i data-lucide="flag"></i> สำคัญ</span>`);
+    }
+
+    const modes = [];
+    if (canCalendar && canChecklist) modes.push({ key: 'both', label: 'ปฏิทิน + งาน' });
+    if (canCalendar) modes.push({ key: 'calendar', label: 'เฉพาะปฏิทิน' });
+    if (canChecklist) modes.push({ key: 'checklist', label: 'เฉพาะงาน' });
+
+    return `
+      <div class="nx-omnibox-preview">
+        <div class="nx-omni-chips">${chips.join('')}</div>
+        <div class="nx-omni-mode-group" role="group" aria-label="เลือกปลายทางบันทึก">
+          ${modes.map(m => `
+            <button type="button" class="nx-omni-mode-btn ${parsed.mode === m.key ? 'active' : ''}" data-omni-mode="${m.key}">
+              ${esc(m.label)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  },
+
+  _parseOmniboxInput(rawInput, { canCalendar, canChecklist }) {
+    const thDigits = { '๐': '0', '๑': '1', '๒': '2', '๓': '3', '๔': '4', '๕': '5', '๖': '6', '๗': '7', '๘': '8', '๙': '9' };
+    const raw = String(rawInput || '').replace(/[๐-๙]/g, c => thDigits[c] || c).trim();
+
+    const out = {
+      raw,
+      title: '',
+      dateYmd: '',
+      dateLabel: '',
+      hasExplicitDate: false,
+      hasTime: false,
+      startTime: '09:00',
+      endTime: '10:00',
+      location: '',
+      priority: 'normal',
+      category: 'work',
+      mode: canChecklist ? 'checklist' : 'calendar',
+      submitLabel: 'สั่งงาน'
+    };
+
+    if (!raw) return out;
+
+    let s = raw;
+
+    // 1. ระดับความสำคัญ (!ด่วนมาก, !ด่วน, !สำคัญ)
+    if (/(?:^|\s)(?:!ด่วนมาก|!ด่วน|!urgent|!1)(?=\s|$)/i.test(s)) {
+      out.priority = 'urgent';
+      s = s.replace(/(?:^|\s)(?:!ด่วนมาก|!ด่วน|!urgent|!1)(?=\s|$)/gi, ' ');
+    } else if (/(?:^|\s)(?:!สำคัญ|!high|!2)(?=\s|$)/i.test(s)) {
+      out.priority = 'high';
+      s = s.replace(/(?:^|\s)(?:!สำคัญ|!high|!2)(?=\s|$)/gi, ' ');
+    }
+
+    // 2. หมวดหมู่ (#ส่วนตัว, #อื่นๆ, #งาน)
+    if (/(?:^|\s)#ส่วนตัว(?=\s|$)/.test(s)) {
+      out.category = 'personal';
+      s = s.replace(/(?:^|\s)#ส่วนตัว(?=\s|$)/g, ' ');
+    } else if (/(?:^|\s)#(?:อื่นๆ|อื่น)(?=\s|$)/.test(s)) {
+      out.category = 'other';
+      s = s.replace(/(?:^|\s)#(?:อื่นๆ|อื่น)(?=\s|$)/g, ' ');
+    } else if (/(?:^|\s)#งาน(?=\s|$)/.test(s)) {
+      out.category = 'work';
+      s = s.replace(/(?:^|\s)#งาน(?=\s|$)/g, ' ');
+    }
+
+    // 3. วันที่แบบมี @ นำหน้า (@วันนี้, @พรุ่งนี้, @มะรืน, @YYYY-MM-DD) แยกก่อนจับ @สถานที่
+    if (/(?:^|\s)@(?:วันนี้|today)(?=\s|$)/i.test(s)) {
+      out.dateYmd = this._todayYmd();
+      out.dateLabel = 'วันนี้';
+      out.hasExplicitDate = true;
+      s = s.replace(/(?:^|\s)@(?:วันนี้|today)(?=\s|$)/gi, ' ');
+    } else if (/(?:^|\s)@(?:พรุ่งนี้|tomorrow)(?=\s|$)/i.test(s)) {
+      out.dateYmd = this._offsetYmd(1);
+      out.dateLabel = 'พรุ่งนี้';
+      out.hasExplicitDate = true;
+      s = s.replace(/(?:^|\s)@(?:พรุ่งนี้|tomorrow)(?=\s|$)/gi, ' ');
+    } else if (/(?:^|\s)@มะรืน(?=\s|$)/i.test(s)) {
+      out.dateYmd = this._offsetYmd(2);
+      out.dateLabel = 'มะรืน';
+      out.hasExplicitDate = true;
+      s = s.replace(/(?:^|\s)@มะรืน(?=\s|$)/gi, ' ');
+    } else {
+      const mAtDate = s.match(/(?:^|\s)@(\d{4}-\d{2}-\d{2})(?=\s|$)/);
+      if (mAtDate) {
+        out.dateYmd = mAtDate[1];
+        out.dateLabel = this._formatShortYmdTH(mAtDate[1]);
+        out.hasExplicitDate = true;
+        s = s.replace(mAtDate[0], ' ');
+      }
+    }
+
+    // 4. สถานที่ (@ห้อง 3 / @สน.พญาไท)
+    const locMatch = s.match(/(?:^|\s)@(.+?)(?=\s+(?:วันนี้|พรุ่งนี้|มะรืน|วัน(?:จันทร์|อังคาร|พุธ|พฤหัส(?:บดี)?|ศุกร์|เสาร์|อาทิตย์)|\d{1,2}[:.]\d{2})|$)/);
+    if (locMatch) {
+      out.location = locMatch[1].trim();
+      s = s.replace(locMatch[0], ' ');
+    }
+
+    // 5. วันที่แบบภาษาธรรมชาติ (วันนี้, พรุ่งนี้, มะรืน, วันจันทร์-อาทิตย์, YYYY-MM-DD, DD/MM/YYYY)
+    if (!out.hasExplicitDate) {
+      if (/(?:^|\s)(?:วันนี้|today)(?=\s|$)/i.test(s)) {
+        out.dateYmd = this._todayYmd();
+        out.dateLabel = 'วันนี้';
+        out.hasExplicitDate = true;
+        s = s.replace(/(?:^|\s)(?:วันนี้|today)(?=\s|$)/gi, ' ');
+      } else if (/(?:^|\s)(?:พรุ่งนี้|tomorrow)(?=\s|$)/i.test(s)) {
+        out.dateYmd = this._offsetYmd(1);
+        out.dateLabel = 'พรุ่งนี้';
+        out.hasExplicitDate = true;
+        s = s.replace(/(?:^|\s)(?:พรุ่งนี้|tomorrow)(?=\s|$)/gi, ' ');
+      } else if (/(?:^|\s)มะรืน(?:นี้)?(?=\s|$)/i.test(s)) {
+        out.dateYmd = this._offsetYmd(2);
+        out.dateLabel = 'มะรืน';
+        out.hasExplicitDate = true;
+        s = s.replace(/(?:^|\s)มะรืน(?:นี้)?(?=\s|$)/gi, ' ');
+      } else {
+        const mIso = s.match(/(?:^|\s)(\d{4}-\d{2}-\d{2})(?=\s|$)/);
+        const mDmy = !mIso ? s.match(/(?:^|\s)(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?=\s|$)/) : null;
+        const mWeekday = (!mIso && !mDmy) ? s.match(/(?:^|\s)วัน(อาทิตย์|จันทร์|อังคาร|พุธ|พฤหัสบดี|พฤหัส|ศุกร์|เสาร์)(?:หน้า)?(?=\s|$)/) : null;
+
+        if (mIso) {
+          out.dateYmd = mIso[1];
+          out.dateLabel = this._formatShortYmdTH(mIso[1]);
+          out.hasExplicitDate = true;
+          s = s.replace(mIso[0], ' ');
+        } else if (mDmy) {
+          const dd = Number(mDmy[1]);
+          const mm = Number(mDmy[2]);
+          let yy = mDmy[3] ? Number(mDmy[3]) : new Date().getFullYear();
+          if (yy < 100) yy += (yy > 50 ? 1957 : 2000);
+          if (yy > 2400) yy -= 543;
+          if (dd >= 1 && dd <= 31 && mm >= 1 && mm <= 12) {
+            out.dateYmd = `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+            out.dateLabel = this._formatShortYmdTH(out.dateYmd);
+            out.hasExplicitDate = true;
+            s = s.replace(mDmy[0], ' ');
+          }
+        } else if (mWeekday) {
+          const wMap = { 'อาทิตย์': 0, 'จันทร์': 1, 'อังคาร': 2, 'พุธ': 3, 'พฤหัส': 4, 'พฤหัสบดี': 4, 'ศุกร์': 5, 'เสาร์': 6 };
+          const targetDay = wMap[mWeekday[1]];
+          const isNextWeek = mWeekday[0].includes('หน้า');
+          const now = new Date();
+          let diff = (targetDay - now.getDay() + 7) % 7;
+          if (diff === 0 && isNextWeek) diff = 7;
+          else if (isNextWeek && diff < 7) diff += 7;
+          out.dateYmd = this._offsetYmd(diff);
+          out.dateLabel = `วัน${mWeekday[1]} (${this._formatShortYmdTH(out.dateYmd)})`;
+          out.hasExplicitDate = true;
+          s = s.replace(mWeekday[0], ' ');
+        }
+      }
+    }
+
+    // 6. เวลา (14:00-15:30 / 14:00 / 14.30 น. / บ่าย 2 / 10 โมงครึ่ง)
+    const tmRange = s.match(/(?:^|\s)(\d{1,2})[:.](\d{2})\s*[-–ถึง]+\s*(\d{1,2})[:.](\d{2})(?:\s*น\.?)?(?=\s|$)/);
+    const tmSingle = !tmRange ? s.match(/(?:^|\s)(?:เวลา\s*)?(\d{1,2})[:.](\d{2})(?:\s*น\.?)?(?=\s|$)/) : null;
+    const tmThaiSpoken = (!tmRange && !tmSingle)
+      ? s.match(/(?:^|\s)(บ่าย\s*(\d{1,2})|(\d{1,2})\s*โมง(?:เช้า|เย็น)?)(?:\s*(ครึ่ง))?(?=\s|$)/)
+      : null;
+
+    const pad2 = n => ('0' + Math.max(0, Math.min(23, Number(n)))).slice(-2);
+
+    if (tmRange) {
+      const sh = Number(tmRange[1]);
+      const eh = Number(tmRange[3]);
+      if (sh <= 23 && eh <= 23) {
+        out.hasTime = true;
+        out.startTime = `${pad2(sh)}:${tmRange[2]}`;
+        out.endTime = `${pad2(eh)}:${tmRange[4]}`;
+        s = s.replace(tmRange[0], ' ');
+      }
+    } else if (tmSingle) {
+      const sh = Number(tmSingle[1]);
+      const sm = Number(tmSingle[2]);
+      if (sh <= 23 && sm <= 59) {
+        out.hasTime = true;
+        out.startTime = `${pad2(sh)}:${tmSingle[2]}`;
+        out.endTime = `${pad2(Math.min(23, sh + 1))}:${tmSingle[2]}`;
+        s = s.replace(tmSingle[0], ' ');
+      }
+    } else if (tmThaiSpoken) {
+      let sh = 9;
+      if (tmThaiSpoken[2]) {
+        const b = Number(tmThaiSpoken[2]);
+        sh = b >= 1 && b <= 6 ? b + 12 : b;
+      } else if (tmThaiSpoken[3]) {
+        sh = Number(tmThaiSpoken[3]);
+        if (tmThaiSpoken[0].includes('เย็น') && sh >= 1 && sh <= 6) sh += 12;
+      }
+      const sm = tmThaiSpoken[4] ? '30' : '00';
+      if (sh <= 23) {
+        out.hasTime = true;
+        out.startTime = `${pad2(sh)}:${sm}`;
+        out.endTime = `${pad2(Math.min(23, sh + 1))}:${sm}`;
+        s = s.replace(tmThaiSpoken[0], ' ');
+      }
+    }
+
+    if (out.hasTime && !out.dateYmd) {
+      out.dateYmd = this._todayYmd();
+      out.dateLabel = 'วันนี้';
+    }
+
+    out.title = s.replace(/\s+/g, ' ').trim();
+
+    // เลือกโหมดอัตโนมัติ (หรือใช้ค่าที่ผู้ใช้กดเลือกเอง)
+    let autoMode = 'checklist';
+    if ((out.hasTime || out.location) && canCalendar && canChecklist) {
+      autoMode = 'both';
+    } else if ((out.hasTime || out.location) && canCalendar) {
+      autoMode = 'calendar';
+    } else if (!canChecklist && canCalendar) {
+      autoMode = 'calendar';
+    }
+
+    let mode = this._omniModeOverride || autoMode;
+    if (mode === 'both' && !(canCalendar && canChecklist)) mode = canCalendar ? 'calendar' : 'checklist';
+    if (mode === 'calendar' && !canCalendar) mode = 'checklist';
+    if (mode === 'checklist' && !canChecklist) mode = 'calendar';
+    out.mode = mode;
+
+    out.submitLabel = mode === 'both'
+      ? 'ลงปฏิทิน + งาน'
+      : (mode === 'calendar' ? 'ลงปฏิทิน' : 'เพิ่มลงงาน');
+
+    return out;
+  },
+
+  _bindOmniboxEvents(container, perms) {
+    const card = container.querySelector('#homeOmniboxCard');
+    if (!card) return;
+
+    const form = card.querySelector('#homeOmniboxForm');
+    const inp = card.querySelector('#homeOmniboxInput');
+    const btnClear = card.querySelector('#btnHomeOmniClear');
+    const previewHost = card.querySelector('#homeOmniboxPreviewHost');
+    const submitLabel = card.querySelector('#homeOmniSubmitLabel');
+
+    const refreshPreview = () => {
+      const parsed = this._parseOmniboxInput(this._omniText, perms);
+      if (btnClear) btnClear.classList.toggle('hidden', !this._omniText.trim());
+      if (submitLabel) submitLabel.textContent = parsed.submitLabel;
+      if (previewHost) {
+        previewHost.innerHTML = this._renderOmniboxPreviewHtml(parsed, perms);
+        if (window.lucide) window.lucide.createIcons({ nodes: [previewHost] });
+      }
+    };
+
+    if (inp) {
+      inp.addEventListener('input', () => {
+        this._omniText = inp.value;
+        if (!this._omniText.trim()) this._omniModeOverride = '';
+        refreshPreview();
+      });
+    }
+
+    if (btnClear) {
+      btnClear.addEventListener('click', () => {
+        this._omniText = '';
+        this._omniModeOverride = '';
+        if (inp) { inp.value = ''; inp.focus(); }
+        refreshPreview();
+      });
+    }
+
+    if (previewHost) {
+      previewHost.addEventListener('click', (e) => {
+        const exBtn = e.target.closest('[data-omni-example]');
+        if (exBtn) {
+          this._omniText = exBtn.getAttribute('data-omni-example') || '';
+          this._omniModeOverride = '';
+          if (inp) { inp.value = this._omniText; inp.focus(); }
+          refreshPreview();
+          return;
+        }
+        const modeBtn = e.target.closest('[data-omni-mode]');
+        if (modeBtn) {
+          this._omniModeOverride = modeBtn.getAttribute('data-omni-mode') || '';
+          refreshPreview();
+        }
+      });
+    }
+
+    if (form) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        this._submitOmnibox(perms);
+      });
+    }
+  },
+
+  async _submitOmnibox(perms) {
+    if (this._omniSubmitting) return;
+    if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) {
+      return NEXUS.UI.toast('อยู่ในโหมดจำลองมุมมอง ไม่สามารถสั่งงานจริงได้', 'error');
+    }
+
+    const inp = document.getElementById('homeOmniboxInput');
+    const rawText = String(inp ? inp.value : this._omniText).trim();
+    if (!rawText) {
+      NEXUS.UI.toast('กรุณาพิมพ์คำสั่ง เช่น พรุ่งนี้ 14:00 ประชุมสรุปแผน @ห้อง 3 !ด่วน', 'warning');
+      if (inp) inp.focus();
+      return;
+    }
+
+    const parsed = this._parseOmniboxInput(rawText, perms);
+    if (!parsed.title) {
+      NEXUS.UI.toast('กรุณาระบุชื่องานหรือหัวข้อนัดหมายด้วยครับ', 'warning');
+      if (inp) inp.focus();
+      return;
+    }
+
+    const doCalendar = parsed.mode === 'both' || parsed.mode === 'calendar';
+    const doChecklist = parsed.mode === 'both' || parsed.mode === 'checklist';
+
+    this._omniSubmitting = true;
+    const btnSub = document.getElementById('btnHomeOmniSubmit');
+    if (btnSub) btnSub.disabled = true;
+
+    const results = [];
+    try {
+      if (doCalendar) {
+        NEXUS.UI.showLoading('กำลังบันทึกนัดหมายลง Google Calendar...');
+        const dateYmd = parsed.dateYmd || this._todayYmd();
+        const colorKey = parsed.priority === 'urgent'
+          ? 'red'
+          : (parsed.priority === 'high' ? 'orange' : (parsed.category === 'personal' ? 'green' : 'blue'));
+
+        const calRes = await NEXUS.API.call('cal_event_save', {
+          title: parsed.title,
+          date: dateYmd,
+          endDate: dateYmd,
+          allDay: !parsed.hasTime,
+          startTime: parsed.startTime,
+          endTime: parsed.endTime,
+          location: parsed.location || '',
+          description: 'สร้างด่วนจาก NEXUS Natural Omnibox',
+          category: parsed.category || 'work',
+          colorKey,
+          reminderMinutes: 15
+        });
+
+        if (calRes && calRes.ok && calRes.event) {
+          results.push('ปฏิทิน');
+          if (dateYmd === this._todayYmd()) {
+            const cur = this._getTodayCalendarData();
+            const nextEvents = [...(cur.events || []), calRes.event].sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
+            NEXUS.STATE.calendarToday = Object.assign({}, cur, {
+              date: dateYmd,
+              events: nextEvents,
+              count: nextEvents.length
+            });
+            this._updateTodayCalendarDom();
+            this._ensureTodayCalendarLoaded(true);
+          }
+        }
+      }
+
+      if (doChecklist) {
+        const taskLabelParts = [parsed.title];
+        if (parsed.hasTime) taskLabelParts.push(`(${parsed.startTime})`);
+        if (parsed.location) taskLabelParts.push(`@${parsed.location}`);
+
+        const newTask = {
+          id: 'cl_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          text: taskLabelParts.join(' '),
+          done: false,
+          priority: parsed.priority,
+          dueDate: parsed.dateYmd || '',
+          createdAt: new Date().toISOString()
+        };
+
+        const list = [...this._getChecklist()];
+        list.unshift(newTask);
+        await this._saveChecklist(list);
+        results.push('Checklist');
+      }
+
+      this._omniText = '';
+      this._omniModeOverride = '';
+      if (inp) inp.value = '';
+      const previewHost = document.getElementById('homeOmniboxPreviewHost');
+      const btnClear = document.getElementById('btnHomeOmniClear');
+      const submitLabel = document.getElementById('homeOmniSubmitLabel');
+      const emptyParsed = this._parseOmniboxInput('', perms);
+      if (btnClear) btnClear.classList.add('hidden');
+      if (submitLabel) submitLabel.textContent = emptyParsed.submitLabel;
+      if (previewHost) {
+        previewHost.innerHTML = this._renderOmniboxPreviewHtml(emptyParsed, perms);
+        if (window.lucide) window.lucide.createIcons({ nodes: [previewHost] });
+      }
+
+      this._haptic();
+      this._updateBriefingStripDom();
+      NEXUS.UI.toast(`บันทึก "${parsed.title}" ลง ${results.join(' + ')} เรียบร้อยแล้ว`, 'success');
+    } catch (err) {
+      NEXUS.UI.toast(err.message || 'ไม่สามารถบันทึกคำสั่งได้', 'error');
+    } finally {
+      this._omniSubmitting = false;
+      if (btnSub) btnSub.disabled = false;
+      NEXUS.UI.hideLoading();
+    }
   },
 
   /* ==================== 2. วิดเจ็ต "ปฏิทินวันนี้" (Vertical Time-Rail) + อัปเดตเฉพาะจุด ==================== */
@@ -446,6 +1536,8 @@ NEXUS.MOD_HOME = {
 
     const kpiFreeMeta = document.getElementById('kpiFreeMeta');
     if (kpiFreeMeta) kpiFreeMeta.textContent = `ว่าง ${freePct}%`;
+
+    this._updateBriefingStripDom();
 
     if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
       NEXUS.APP.updateGlobalNotifBadge();
@@ -664,7 +1756,6 @@ NEXUS.MOD_HOME = {
     const tomorrowYmd = this._offsetYmd(1);
 
     const rowsHtml = visibleList.map(it => {
-      // โหมดแก้ไขด่วนในบรรทัด (Inline Edit)
       if (!isImp && this._editingTaskId && this._editingTaskId === it.id) {
         const curPrio = this._editDraftPriority || it.priority || 'normal';
         const curDue = this._editDraftDueDate != null ? this._editDraftDueDate : (it.dueDate || '');
@@ -762,7 +1853,7 @@ NEXUS.MOD_HOME = {
     return rowsHtml + moreHtml;
   },
 
-  /* ==================== 5. สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด (Mini Thumbnails), ศูนย์รวมระบบ (Real Favicons) ==================== */
+  /* ==================== 5. สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด, ศูนย์รวมระบบ ==================== */
 
   _renderNotesHomeCard(allNotes, isImp) {
     const esc = NEXUS.UI.escapeHtml;
@@ -1058,7 +2149,6 @@ NEXUS.MOD_HOME = {
         return;
       }
     } catch (e) {
-      // กรณียังไม่ได้เปิดสิทธิ์หรือติดตั้ง Calendar Service
     } finally {
       this._calTodayFetching = false;
     }
@@ -1117,6 +2207,7 @@ NEXUS.MOD_HOME = {
     const calToday = this._getTodayCalendarData();
     const events = Array.isArray(calToday.events) ? calToday.events : [];
     const pendingTasks = this._sortChecklistItems(this._getChecklist().filter(x => !x.done));
+    const radar = this._getWalletExpirySummary();
 
     const bodyHtml = `
       <div style="display:flex;flex-direction:column;gap:14px;">
@@ -1159,6 +2250,23 @@ NEXUS.MOD_HOME = {
             </div>
           `}
         </section>
+
+        ${radar.alerts.length > 0 ? `
+          <section>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+              <strong class="text-sm">เอกสารใกล้หมดอายุ (${radar.alerts.length})</strong>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="NEXUS.UI.closeModal();NEXUS.APP.navigate('personal_pin');">เปิด PIN Wallet</button>
+            </div>
+            <div class="checklist-list" style="margin-top:0;">
+              ${radar.alerts.map(a => `
+                <div class="checklist-item">
+                  <span class="text-sm">${esc(a.title)}${a.suffix ? ` ${esc(a.suffix)}` : ''}</span>
+                  <span class="badge ${a.daysLeft <= 0 ? 'badge-danger' : 'badge-warning'}" style="font-size:0.68rem;">${esc(a.text)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        ` : ''}
       </div>
     `;
 
@@ -1316,9 +2424,14 @@ NEXUS.MOD_HOME = {
 
   setSearch() {},
 
-  _bindEvents(container, captureTargets, todayEvents) {
+  _bindEvents(container, captureTargets, todayEvents, perms) {
     const btnDateCard = container.querySelector('#btnHomeDateCard');
     if (btnDateCard) btnDateCard.addEventListener('click', () => NEXUS.APP.navigate('calendar'));
+
+    // ผูก Briefing Strip & Natural Omnibox
+    const briefStrip = container.querySelector('#homeExecutiveBriefingStrip');
+    if (briefStrip) this._bindBriefingStripEvents(briefStrip, todayEvents);
+    if (perms) this._bindOmniboxEvents(container, perms);
 
     const btnKpiEvents = container.querySelector('#btnKpiEvents');
     const btnKpiTasks = container.querySelector('#btnKpiTasks');
@@ -1624,7 +2737,7 @@ NEXUS.MOD_HOME = {
     }
   },
 
-  /* ==================== 10. Agile Checklist Logic (Edit, Priority, Due, Calendar, LINE, Undo) ==================== */
+  /* ==================== 10. Agile Checklist Logic ==================== */
 
   _bindInteractiveChecklistEvents(container) {
     const card = container.querySelector('#homeChecklistCard');
@@ -1681,7 +2794,6 @@ NEXUS.MOD_HOME = {
     }
 
     if (listWrap) {
-      // ติ๊กถูกเสร็จงาน
       listWrap.addEventListener('change', (e) => {
         const chk = e.target.closest('[data-hcl-toggle]');
         if (chk) {
@@ -1701,14 +2813,12 @@ NEXUS.MOD_HOME = {
         }
       });
 
-      // ดับเบิลคลิกข้อความเพื่อแก้ด่วนบนคอม
       listWrap.addEventListener('dblclick', (e) => {
         const dbl = e.target.closest('[data-hcl-dbl-edit]');
         if (!dbl) return;
         this._startInlineEditTask(dbl.getAttribute('data-hcl-dbl-edit'));
       });
 
-      // Enter บันทึก / Esc ยกเลิก ในช่องแก้ด่วน
       listWrap.addEventListener('keydown', (e) => {
         if (e.target && e.target.id === 'homeClEditInput') {
           if (e.key === 'Enter') {
@@ -1721,9 +2831,7 @@ NEXUS.MOD_HOME = {
         }
       });
 
-      // รวมปุ่มกดภายในรายการงาน
       listWrap.addEventListener('click', (e) => {
-        // 1. สลับระดับความสำคัญใน 1 คลิก
         const prioBtn = e.target.closest('[data-hcl-prio]');
         if (prioBtn) {
           const id = prioBtn.getAttribute('data-hcl-prio');
@@ -1739,14 +2847,12 @@ NEXUS.MOD_HOME = {
           return;
         }
 
-        // 2. เปิดโหมดแก้ด่วนในบรรทัด
         const editBtn = e.target.closest('[data-hcl-edit]');
         if (editBtn) {
           this._startInlineEditTask(editBtn.getAttribute('data-hcl-edit'));
           return;
         }
 
-        // 3. เลือกระดับความสำคัญในโหมดแก้ไข
         const editPrioBtn = e.target.closest('[data-hcl-edit-prio]');
         if (editPrioBtn) {
           this._editDraftPriority = editPrioBtn.getAttribute('data-hcl-edit-prio') || 'normal';
@@ -1756,7 +2862,6 @@ NEXUS.MOD_HOME = {
           return;
         }
 
-        // 4. เลือกวันครบกำหนดด่วนในโหมดแก้ไข
         const editDueBtn = e.target.closest('[data-hcl-edit-due]');
         if (editDueBtn) {
           this._editDraftDueDate = editDueBtn.getAttribute('data-hcl-edit-due') || '';
@@ -1768,7 +2873,6 @@ NEXUS.MOD_HOME = {
           return;
         }
 
-        // 5. บันทึก / ยกเลิกการแก้ไข
         if (e.target.closest('#btnHomeClEditSave')) {
           this._commitInlineEditTask();
           return;
@@ -1778,7 +2882,6 @@ NEXUS.MOD_HOME = {
           return;
         }
 
-        // 6. โยนงานเข้า Google Calendar
         const calBtn = e.target.closest('[data-hcl-cal]');
         if (calBtn) {
           const id = calBtn.getAttribute('data-hcl-cal');
@@ -1787,7 +2890,6 @@ NEXUS.MOD_HOME = {
           return;
         }
 
-        // 7. ลบรายการพร้อม Undo Toast
         const delBtn = e.target.closest('[data-hcl-del]');
         if (delBtn) {
           const id = delBtn.getAttribute('data-hcl-del');
@@ -1800,7 +2902,6 @@ NEXUS.MOD_HOME = {
           return;
         }
 
-        // 8. ปุ่มดูเพิ่มเติมในหน้าเต็มจอ
         const moreBtn = e.target.closest('[data-home-tool="checklist"]');
         if (moreBtn) {
           if (NEXUS.MOD_TOOLS) NEXUS.MOD_TOOLS._activeTool = 'checklist';
@@ -1871,7 +2972,6 @@ NEXUS.MOD_HOME = {
     let priority = 'normal';
     let dueDate = '';
 
-    // ตรวจจับคำสั่งลัดความสำคัญ (!ด่วนมาก, !ด่วน, !1, !สำคัญ, !2)
     if (/(?:^|\s)(?:!ด่วนมาก|!ด่วน|!urgent|!1)(?=\s|$)/i.test(text)) {
       priority = 'urgent';
       text = text.replace(/(?:^|\s)(?:!ด่วนมาก|!ด่วน|!urgent|!1)(?=\s|$)/gi, ' ');
@@ -1880,7 +2980,6 @@ NEXUS.MOD_HOME = {
       text = text.replace(/(?:^|\s)(?:!สำคัญ|!high|!2)(?=\s|$)/gi, ' ');
     }
 
-    // ตรวจจับคำสั่งลัดวันส่ง (@วันนี้, @พรุ่งนี้, @YYYY-MM-DD)
     if (/(?:^|\s)(?:@วันนี้|@today)(?=\s|$)/i.test(text)) {
       dueDate = this._todayYmd();
       text = text.replace(/(?:^|\s)(?:@วันนี้|@today)(?=\s|$)/gi, ' ');
@@ -1915,7 +3014,6 @@ NEXUS.MOD_HOME = {
     const targetDate = item.dueDate || this._todayYmd();
     if (NEXUS.MOD_CALENDAR && typeof NEXUS.MOD_CALENDAR.openEventModal === 'function') {
       NEXUS.MOD_CALENDAR.openEventModal(null, { date: targetDate, title: item.text });
-      // เผื่อ Modal ปฏิทินไม่ได้รับพารามิเตอร์ title โดยตรง ให้เติมชื่องานลงช่องหัวข้อให้อัตโนมัติ
       setTimeout(() => {
         const titleInput =
           document.getElementById('calEvTitle') ||
@@ -2043,8 +3141,6 @@ NEXUS.MOD_HOME = {
 
   _updateChecklistWidgetDom() {
     const card = document.getElementById('homeChecklistCard');
-    if (!card) return;
-
     const items = this._getChecklist();
     const total = items.length;
     const doneCount = items.filter(x => x.done).length;
@@ -2063,9 +3159,13 @@ NEXUS.MOD_HOME = {
     const kpiTaskMeta = document.getElementById('kpiTasksMeta');
     if (kpiTaskMeta) kpiTaskMeta.textContent = `เสร็จ ${doneCount}/${total}`;
 
+    this._updateBriefingStripDom();
+
     if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
       NEXUS.APP.updateGlobalNotifBadge();
     }
+
+    if (!card) return;
 
     const radius = 24;
     const circumference = 2 * Math.PI * radius;
@@ -2091,8 +3191,14 @@ NEXUS.MOD_HOME = {
 
     const tabPending = card.querySelector('[data-hcl-filter="pending"]');
     const tabAll = card.querySelector('[data-hcl-filter="all"]');
-    if (tabPending) tabPending.textContent = `ค้างทำ (${pendingCount})`;
-    if (tabAll) tabAll.textContent = `ทั้งหมด (${total})`;
+    if (tabPending) {
+      tabPending.textContent = `ค้างทำ (${pendingCount})`;
+      tabPending.classList.toggle('active', this._checklistFilter === 'pending');
+    }
+    if (tabAll) {
+      tabAll.textContent = `ทั้งหมด (${total})`;
+      tabAll.classList.toggle('active', this._checklistFilter === 'all');
+    }
 
     const btnClearDone = card.querySelector('#btnHomeClClearDone');
     if (btnClearDone) {
@@ -2485,6 +3591,12 @@ NEXUS.MOD_HOME = {
 
   _formatFullEngDate(d) {
     return `${this.EN_DAYS_FULL[d.getDay()]}, ${this.EN_MONTHS_FULL[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  },
+
+  _formatShortYmdTH(ymd) {
+    const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return ymd;
+    return `${Number(m[3])} ${this.TH_MONTHS_SHORT[Number(m[2]) - 1]} ${Number(m[1]) + 543}`;
   },
 
   _todayYmd() {
