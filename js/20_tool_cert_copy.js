@@ -1,6 +1,7 @@
 /**
- * js/20_tool_cert_copy.js
+ * js/20_tool_cert_copy.js (v7.6 — Express Deep-Link Pre-fill Support)
  * สตูดิโอทำสำเนาถูกต้อง (Certified Copy Studio) สำหรับกระเป๋าเอกสารส่วนตัว (PIN Wallet)
+ * - รองรับเปิดด่วนจาก Telegram Deep Link พร้อมเติมข้อความวัตถุประสงค์คาดลายน้ำอัตโนมัติ
  * - ขีดคร่อม 2 เส้นขนาน + ข้อความวัตถุประสงค์ + วันที่
  * - วาด/อัปโหลดและเก็บลายเซ็นพื้นใสส่วนตัว (ซิงก์ผ่าน wallet_signature_get / wallet_signature_save)
  * - ฟิลเตอร์ขาว-ดำเหมือนถ่ายเอกสาร (Pixel-level รองรับทุกเบราว์เซอร์รวมถึง iOS Safari)
@@ -19,6 +20,7 @@ NEXUS.TOOLS.cert_copy = {
   _sigPadOpen: false,
   _sigDrawing: false,
   _sigHasInk: false,
+  _isExpressLaunch: false,
 
   // โหมดลากกล่องปิดข้อมูลลับ (PDPA)
   _redactMode: false,
@@ -52,13 +54,16 @@ NEXUS.TOOLS.cert_copy = {
     'ใช้สำหรับทำสัญญาเช่า/ซื้อขายเท่านั้น'
   ],
 
-  /* ==================== 1. เปิดสตูดิโอจากหน้ากระเป๋าเอกสาร (07_mod_pin.js) ==================== */
+  /* ==================== 1. เปิดสตูดิโอจากหน้ากระเป๋าเอกสาร (07_mod_pin.js) หรือ Deep Link ==================== */
 
-  async open(doc) {
+  async open(doc, options = {}) {
     if (!doc || !doc.id) return;
     if (!NEXUS.MOD_PIN || !NEXUS.MOD_PIN.isUnlocked()) {
       return NEXUS.UI.toast('กรุณาปลดล็อกกระเป๋าเอกสารด้วยรหัส PIN ก่อนใช้งาน', 'warning');
     }
+
+    const opts = (options && typeof options === 'object') ? options : {};
+    const prefillPurpose = String(opts.purpose || '').trim();
 
     this._doc = doc;
     this._srcImg = null;
@@ -68,12 +73,16 @@ NEXUS.TOOLS.cert_copy = {
     this._redactDragStart = null;
     this._redactDraftBox = null;
     this._sigPadOpen = false;
+    this._isExpressLaunch = Boolean(opts.fromDeepLink || prefillPurpose);
 
     // เติมชื่อผู้รับรองสำเนาเริ่มต้นจากชื่อบนบัตรหรือชื่อโปรไฟล์
     const u = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
     const defaultName = (doc.holderName || (u ? u.displayName : '') || '').trim();
     this._cfg.signerName = defaultName;
-    this._cfg.purpose = '';
+    this._cfg.purpose = prefillPurpose;
+    if (prefillPurpose) {
+      this._cfg.watermarkEnabled = true;
+    }
     this._cfg.a4ScaleMode = ['id_card', 'gov_card', 'license'].includes(doc.docType) ? 'card' : 'full';
 
     try {
@@ -94,6 +103,17 @@ NEXUS.TOOLS.cert_copy = {
       this._sigImg = this._sigDataUrl ? await this._loadImage(this._sigDataUrl).catch(() => null) : null;
 
       this._renderModal();
+
+      if (this._isExpressLaunch) {
+        if (prefillPurpose) {
+          NEXUS.UI.toast('เติมข้อความคาดลายน้ำจากคำสั่งด่วนแล้ว — ตรวจพรีวิวและกดแชร์/ดาวน์โหลดได้ทันที', 'success');
+        } else {
+          setTimeout(() => {
+            const inp = document.getElementById('certPurposeInput');
+            if (inp) inp.focus();
+          }, 120);
+        }
+      }
     } catch (err) {
       NEXUS.UI.toast(err.message || 'เปิดสตูดิโอทำสำเนาถูกต้องไม่สำเร็จ', 'error');
     } finally {
@@ -162,6 +182,13 @@ NEXUS.TOOLS.cert_copy = {
                 <span class="switch-slider"></span>
               </label>
             </div>
+
+            ${this._isExpressLaunch && c.purpose ? `
+              <div style="padding:6px 10px;margin-bottom:8px;border-radius:var(--radius-sm);background:var(--gold-50);border:1px solid var(--gold-500);font-size:0.76rem;color:var(--gold-600);display:flex;align-items:center;gap:6px;">
+                <i data-lucide="zap" style="width:14px;height:14px;flex-shrink:0;"></i>
+                <span>เติมข้อความจากคำสั่งด่วนอัตโนมัติแล้ว — ตรวจพรีวิวแล้วกดส่งออกได้ทันที</span>
+              </div>
+            ` : ''}
 
             <div id="certWmOptions" class="${c.watermarkEnabled ? '' : 'hidden'}" style="display:flex;flex-direction:column;gap:8px;">
               <input
@@ -362,7 +389,6 @@ NEXUS.TOOLS.cert_copy = {
   _bindStudioEvents() {
     const redraw = () => this._redrawMainCanvas();
 
-    // 1. ขาว-ดำ และ ปิดข้อมูลลับ PDPA
     const bwChk = document.getElementById('certBwMode');
     if (bwChk) {
       bwChk.addEventListener('change', () => {
@@ -420,7 +446,6 @@ NEXUS.TOOLS.cert_copy = {
 
     this._bindRedactCanvasPointers(updateRedactUi);
 
-    // 2. ขีดคร่อมวัตถุประสงค์
     const wmToggle = document.getElementById('certWmEnabled');
     const wmOpts = document.getElementById('certWmOptions');
     if (wmToggle) {
@@ -482,7 +507,6 @@ NEXUS.TOOLS.cert_copy = {
       });
     }
 
-    // 3. คำรับรองสำเนาถูกต้องและลายเซ็น
     const blockToggle = document.getElementById('certBlockEnabled');
     const blockOpts = document.getElementById('certBlockOptions');
     if (blockToggle) {
@@ -517,10 +541,8 @@ NEXUS.TOOLS.cert_copy = {
       });
     }
 
-    // กระดานวาดลายเซ็น
     this._bindSignaturePadEvents();
 
-    // 4. ตัวเลือกส่งออกและแชร์
     const a4ScaleSel = document.getElementById('certA4Scale');
     if (a4ScaleSel) {
       a4ScaleSel.addEventListener('change', () => {
@@ -865,11 +887,9 @@ NEXUS.TOOLS.cert_copy = {
     ctx.strokeStyle = ink;
     ctx.fillStyle = ink;
 
-    // พื้นโปร่งขาวอ่อนๆ ระหว่าง 2 เส้นเพื่อให้อ่านตัวหนังสือชัดบนพื้นภาพเข้ม
     ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
     ctx.fillRect(-diag, -bandHalf, diag * 2, bandHalf * 2);
 
-    // เส้นขีดคร่อมคู่ขนาน 2 เส้น
     ctx.lineWidth = lineWidth;
     ctx.beginPath();
     ctx.moveTo(-diag, -bandHalf);
@@ -878,7 +898,6 @@ NEXUS.TOOLS.cert_copy = {
     ctx.lineTo(diag, bandHalf);
     ctx.stroke();
 
-    // ข้อความวัตถุประสงค์และวันที่
     ctx.fillStyle = ink;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -930,7 +949,6 @@ NEXUS.TOOLS.cert_copy = {
 
     ctx.save();
 
-    // กรณีวางทับบนตัวเอกสาร ให้มีพื้นขาวโปร่งรองรับให้อ่านออกชัดเจน
     if (pos !== 'below') {
       const pad = Math.round(baseFont * 0.55);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
@@ -947,7 +965,6 @@ NEXUS.TOOLS.cert_copy = {
     ctx.fillText('สำเนาถูกต้อง', centerX, y);
     y += Math.round(baseFont * 1.38);
 
-    // วาดภาพลายเซ็น หรือเส้นประให้เซ็นเอง
     if (this._sigImg) {
       const ratio = Math.min(sigMaxW / this._sigImg.width, sigH / this._sigImg.height);
       const dw = this._sigImg.width * ratio;
@@ -1126,7 +1143,7 @@ NEXUS.TOOLS.cert_copy = {
         docTitle: this._doc.title,
         purpose,
         ttlMinutes,
-        file: { base64, mimeType, fileName }
+        file: { base64, base64Data: base64, mimeType, fileName }
       });
 
       NEXUS.UI.hideLoading();
@@ -1144,9 +1161,6 @@ NEXUS.TOOLS.cert_copy = {
 
   /* ==================== 8. Helpers ==================== */
 
-  /**
-   * แปลงภาพเป็นขาว-ดำคมชัดระดับพิกเซล (ทำงานเหมือนกัน 100% บน Chrome, Edge, iOS Safari)
-   */
   _buildBwCacheCanvas(img) {
     const maxW = 1650;
     const scale = img.naturalWidth > maxW ? (maxW / img.naturalWidth) : 1;
