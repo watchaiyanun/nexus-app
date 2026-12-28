@@ -1,10 +1,11 @@
 /**
- * js/07_mod_pin.js (v7.6 — Full OCR Auto-Fill + Visual Preview Cards + Lazy Load + PDPA Blur + Dynamic Schema)
+ * js/07_mod_pin.js (v7.7 — Express Deep-Link Auto-Launch + Full OCR Auto-Fill + Visual Preview Cards + PDPA Blur)
  * โมดูลคลังลับส่วนตัว: กระเป๋าเอกสารส่วนตัว (Personal Document Wallet)
  * เชื่อมต่อ API หลังบ้าน 11_Service_PersonalWallet.gs:
  *   wallet_pin_status, wallet_pin_set, wallet_pin_verify, wallet_list, wallet_save,
  *   wallet_delete, wallet_get_image, wallet_ocr, wallet_share_list, wallet_share_revoke
- * - อัปเกรดระบบ OCR Auto-Fill เต็มรูปแบบ: เติมข้อมูลลงทุกช่องตามประเภทเอกสาร (ชื่อไทย/อังกฤษ, เลขบัตร, วันเกิด, วันออกบัตร, วันหมดอายุ, ที่อยู่, ตำแหน่ง/สังกัด, ธนาคาร/สาขา/เลขบัญชี) + สลับประเภทเอกสารอัตโนมัติเมื่อเพิ่มใหม่
+ * - [ใหม่] รองรับ Express Deep-Link จาก Telegram Bot (/cert): แสดงแถบโหมดด่วนบนหน้า PIN และเด้งเปิดสตูดิโอทำสำเนาถูกต้องพร้อมข้อความคาดลายน้ำทันทีหลังปลดล็อก
+ * - ระบบ OCR Auto-Fill เต็มรูปแบบ: เติมข้อมูลลงทุกช่องตามประเภทเอกสาร + สลับประเภทเอกสารอัตโนมัติเมื่อเพิ่มใหม่
  * - แสดงภาพเอกสารจริงบนหน้าการ์ดทันทีแบบ Lazy Load (จำกัดคิวโหลดทีละ 2 ใบ + แคชชั่วคราว)
  * - ปุ่มเบลอ/เปิดดูภาพ (PDPA) ทั้งแบบรวมทั้งหน้าและแยกเฉพาะใบ โดยไม่รีเฟรชทั้งหน้า
  * - ฟอร์มกรอกข้อมูลเปลี่ยนช่องอัตโนมัติตามประเภทเอกสาร (10 ประเภท) + ซ่อนข้อมูลลับรายช่อง
@@ -164,7 +165,7 @@ NEXUS.MOD_PIN = {
     ]
   },
 
-  /* ==================== 1. Public API & Security Lock ==================== */
+  /* ==================== 1. Public API, Express Deep-Link & Security Lock ==================== */
 
   lock(silent = true) {
     this._disconnectCoverObserver();
@@ -200,6 +201,36 @@ NEXUS.MOD_PIN = {
 
   getPinToken() {
     return this.isUnlocked() ? this._pinToken : '';
+  },
+
+  _getPendingCertDeepLink() {
+    if (!NEXUS.APP || typeof NEXUS.APP.getPendingDeepLink !== 'function') return null;
+    const dl = NEXUS.APP.getPendingDeepLink();
+    if (dl && dl.type === 'cert_copy' && dl.docId) return dl;
+    return null;
+  },
+
+  _consumePendingDeepLink() {
+    const dl = this._getPendingCertDeepLink();
+    if (!dl || !this.isUnlocked() || !this._loaded) return;
+
+    if (NEXUS.APP && typeof NEXUS.APP.clearPendingDeepLink === 'function') {
+      NEXUS.APP.clearPendingDeepLink();
+    }
+
+    const doc = this._items.find(x => x.id === dl.docId);
+    if (!doc) {
+      NEXUS.UI.toast('ไม่พบเอกสารที่ระบุในกระเป๋าเอกสารส่วนตัว', 'warning');
+      return;
+    }
+
+    setTimeout(() => {
+      if (!this.isUnlocked()) return;
+      this.openCertCopyStudio(doc, {
+        purpose: dl.purpose || '',
+        fromDeepLink: true
+      });
+    }, 120);
   },
 
   async callApi(action, payload = {}) {
@@ -241,7 +272,7 @@ NEXUS.MOD_PIN = {
     return imgObj;
   },
 
-  openCertCopyStudio(doc) {
+  openCertCopyStudio(doc, options = {}) {
     if (!doc) return;
     if (!doc.hasFile) {
       return NEXUS.UI.toast('เอกสารนี้ยังไม่มีรูปภาพแนบ กรุณากดแก้ไขเพื่ออัปโหลดรูปก่อน', 'warning');
@@ -250,7 +281,7 @@ NEXUS.MOD_PIN = {
       return NEXUS.UI.toast('สตูดิโอทำสำเนาถูกต้องรองรับไฟล์รูปภาพ (JPG, PNG, WebP) แนะนำอัปโหลดภาพถ่าย/สแกนของเอกสาร', 'warning');
     }
     if (NEXUS.TOOLS && NEXUS.TOOLS.cert_copy && typeof NEXUS.TOOLS.cert_copy.open === 'function') {
-      NEXUS.TOOLS.cert_copy.open(doc);
+      NEXUS.TOOLS.cert_copy.open(doc, options);
       return;
     }
     NEXUS.UI.toast('พร้อมเชื่อมต่อสตูดิโอทำสำเนาถูกต้อง — ติดตั้งไฟล์ js/20_tool_cert_copy.js เพื่อใช้งานส่วนนี้', 'info');
@@ -454,6 +485,8 @@ NEXUS.MOD_PIN = {
   },
 
   _renderPinUnlockScreen(el) {
+    const esc = NEXUS.UI.escapeHtml;
+    const pendingDl = this._getPendingCertDeepLink();
     const len = this._pinBuffer.length;
     const dotsHtml = Array.from({ length: 6 }, (_, i) => {
       const filled = i < len;
@@ -470,9 +503,26 @@ NEXUS.MOD_PIN = {
           <i data-lucide="lock-keyhole" style="width:24px;height:24px;"></i>
         </div>
         <h3 style="margin:0 0 4px;">กระเป๋าเอกสารส่วนตัว (PIN Wallet)</h3>
-        <p class="text-xs text-muted" style="margin-bottom:16px;">
+        <p class="text-xs text-muted" style="margin-bottom:14px;">
           กรอกรหัส PIN 4–6 หลักเพื่อเข้าถึงเอกสารส่วนบุคคล (กดปุ่มด้านล่างหรือพิมพ์จากคีย์บอร์ด)
         </p>
+
+        ${pendingDl ? `
+          <div style="margin-bottom:14px;padding:10px 12px;border-radius:var(--radius-sm);background:var(--gold-50);border:1px solid var(--gold-500);text-align:left;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:3px;">
+              <span style="font-weight:700;font-size:0.8rem;color:var(--gold-600);display:inline-flex;align-items:center;gap:5px;">
+                <i data-lucide="zap" style="width:14px;height:14px;"></i> โหมดทำสำเนาถูกต้องด่วน
+              </span>
+              <button type="button" id="btnWalletCancelDeepLink" class="btn-icon-sm" title="ยกเลิกคำสั่งด่วน" style="width:22px;height:22px;">
+                <i data-lucide="x" style="width:12px;height:12px;"></i>
+              </button>
+            </div>
+            <div class="text-xs text-muted">
+              ปลดล็อก PIN เสร็จแล้วจะเปิดสตูดิโอทำสำเนาถูกต้องทันที
+              ${pendingDl.purpose ? `<div style="margin-top:4px;color:var(--navy-800);font-weight:600;">ลายน้ำ: "${esc(pendingDl.purpose)}"</div>` : ''}
+            </div>
+          </div>
+        ` : ''}
 
         <div id="wpPinDots" style="display:flex;align-items:center;justify-content:center;gap:12px;height:36px;margin-bottom:16px;">
           ${dotsHtml}
@@ -517,6 +567,16 @@ NEXUS.MOD_PIN = {
         </p>
       </div>
     `;
+
+    const btnCancelDl = el.querySelector('#btnWalletCancelDeepLink');
+    if (btnCancelDl) {
+      btnCancelDl.addEventListener('click', () => {
+        if (NEXUS.APP && typeof NEXUS.APP.clearPendingDeepLink === 'function') {
+          NEXUS.APP.clearPendingDeepLink();
+        }
+        this.render();
+      });
+    }
 
     el.querySelectorAll('[data-pin-key]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -747,6 +807,9 @@ NEXUS.MOD_PIN = {
     if (this._activeTab === 'docs') {
       this._observeCardCovers(el);
     }
+
+    // หากเปิดมาจาก Deep Link (/cert ใน Telegram) -> เปิดสตูดิโอทำสำเนาถูกต้องให้อัตโนมัติทันที
+    this._consumePendingDeepLink();
   },
 
   /* ==================== 5. การ์ดแสดงภาพเอกสารจริง + ชิปคัดลอก 1 คลิก ==================== */
@@ -1913,7 +1976,6 @@ NEXUS.MOD_PIN = {
           const ocrEl = document.getElementById('wdOcrText');
           if (ocrEl && rawText) ocrEl.value = rawText;
 
-          // รวมข้อมูลที่หลังบ้านแกะได้ + ตัวสกัดฟิลด์เฉพาะเอกสารฝั่งหน้าเว็บ
           const merged = this._mergeOcrExtractedData(rawText, res.extracted || {});
           const filledCount = this._applyOcrToOpenForm(merged, isEdit, defaultTitleSet);
 
@@ -1938,9 +2000,6 @@ NEXUS.MOD_PIN = {
     }
   },
 
-  /**
-   * นำผลลัพธ์จาก OCR เติมลงทุกช่องของฟอร์มที่เปิดอยู่ (ไม่เขียนทับช่องที่ผู้ใช้กรอกไว้แล้ว)
-   */
   _applyOcrToOpenForm(extracted, isEdit, defaultTitleSet) {
     if (!extracted || typeof extracted !== 'object') return 0;
 
@@ -1948,7 +2007,6 @@ NEXUS.MOD_PIN = {
     const typeSel = document.getElementById('wdDocType');
     const titleEl = document.getElementById('wdTitle');
 
-    // หากกำลังเพิ่มเอกสารใหม่และตรวจพบประเภทเอกสารชัดเจน + ยังไม่ได้กรอกช่องข้อมูล -> สลับประเภทให้อัตโนมัติ
     const hasManualInput = Object.keys(this._draftFormValues || {}).some(k => {
       if (k === '_plainNotes' || k === '_extra') return false;
       const f = this._getSchema(typeSel ? typeSel.value : 'other').find(x => x.key === k);
@@ -1970,7 +2028,6 @@ NEXUS.MOD_PIN = {
       }
     }
 
-    // เก็บค่าที่แกะได้ทุกคีย์ลง draft เพื่อไม่ให้หายเวลาผู้ใช้สลับประเภทเอกสาร
     Object.keys(extracted).forEach(k => {
       if (k === 'docType' || k === 'title') return;
       const v = String(extracted[k] || '').trim();
@@ -2008,7 +2065,6 @@ NEXUS.MOD_PIN = {
       }
     });
 
-    // อัปเดตเงื่อนไขซ่อนช่อง (เช่น ใบขับขี่ตลอดชีพซ่อนช่องวันหมดอายุ)
     const host = document.getElementById('wdDynamicFieldsHost');
     if (host) {
       schema.forEach(f => {
@@ -2021,9 +2077,6 @@ NEXUS.MOD_PIN = {
     return filledCount;
   },
 
-  /**
-   * สกัดฟิลด์เสริมเฉพาะเอกสารแต่ละประเภทจากข้อความ OCR (ทำงานคู่กับข้อมูลที่หลังบ้านสกัดมา)
-   */
   _mergeOcrExtractedData(rawText, serverEx) {
     const out = Object.assign({}, serverEx || {});
     const thMap = { '๐': '0', '๑': '1', '๒': '2', '๓': '3', '๔': '4', '๕': '5', '๖': '6', '๗': '7', '๘': '8', '๙': '9' };
@@ -2033,7 +2086,6 @@ NEXUS.MOD_PIN = {
 
     if (!text.trim()) return out;
 
-    // 1. ตรวจจับประเภทเอกสารอัตโนมัติ
     if (!out.docType) {
       if (/บัตรประจำตัวประชาชน|Thai\s+National\s+ID/i.test(text)) out.docType = 'id_card';
       else if (/บัตรประจำตัวเจ้าหน้าที่ของรัฐ|บัตรประจำตัวข้าราชการ/i.test(text)) out.docType = 'gov_card';
@@ -2045,7 +2097,6 @@ NEXUS.MOD_PIN = {
       else if (/ใบสำคัญการเปลี่ยนชื่อ|ช\.3|ช\.5|ชื่อสกุลเดิม/i.test(text)) out.docType = 'name_change';
     }
 
-    // 2. ชื่อ-สกุลภาษาอังกฤษ (สำหรับบัตรประชาชน / พาสปอร์ต)
     if (!out.holderNameEn) {
       const enFirst = text.match(/(?:^|\n)\s*Name\s*[:.]?\s*((?:Mr\.|Mrs\.|Miss|Ms\.)?\s*[A-Za-z][A-Za-z\s.-]{1,40})/i);
       const enLast = text.match(/(?:^|\n)\s*(?:Last\s*name|Surname)\s*[:.]?\s*([A-Za-z][A-Za-z\s-]{1,40})/i);
@@ -2056,12 +2107,10 @@ NEXUS.MOD_PIN = {
       }
     }
 
-    // สำหรับ Passport ใช้ชื่อภาษาอังกฤษลงช่อง holderName หากยังว่าง
     if (out.docType === 'passport' && !out.holderName && out.holderNameEn) {
       out.holderName = out.holderNameEn.toUpperCase();
     }
 
-    // 3. เลขหลังบัตรประชาชน (Laser ID: เช่น ME0-1234567-89)
     if (!out.laserCode) {
       const lm = text.match(/\b([A-Z]{2}\d[-\s]?\d{7}[-\s]?\d{2})\b/i);
       if (lm) {
@@ -2072,7 +2121,6 @@ NEXUS.MOD_PIN = {
       }
     }
 
-    // 4. ตำแหน่ง และ สังกัด (สำหรับบัตรข้าราชการ)
     if (!out.position) {
       const pm = text.match(/ตำแหน่ง\s*[:.]?\s*([^\n]{2,60})/);
       if (pm) out.position = pm[1].replace(/\s*(?:สังกัด|หน่วยงาน|วันออกบัตร).*$/, '').trim();
@@ -2083,7 +2131,6 @@ NEXUS.MOD_PIN = {
       else if (/สำนักงานตำรวจแห่งชาติ/.test(text)) out.department = 'สำนักงานตำรวจแห่งชาติ';
     }
 
-    // 5. ประเภทใบขับขี่ (สำหรับใบอนุญาตขับขี่)
     if (out.docType === 'license' && !out.licenseType) {
       if (/ตลอดชีพ|LIFELONG/i.test(text)) out.licenseType = 'ตลอดชีพ';
       else if (/จักรยานยนต์/.test(text)) {
@@ -2093,7 +2140,6 @@ NEXUS.MOD_PIN = {
       }
     }
 
-    // 6. สาขา และ ประเภทบัญชี (สำหรับหน้าสมุดบัญชีธนาคาร)
     if (!out.branchName) {
       const bm = text.match(/(?:สาขา|Branch)\s*[:.]?\s*([^\n]{2,50})/i);
       if (bm) out.branchName = bm[1].replace(/\s*(?:เลขที่บัญชี|ประเภท|Account).*$/i, '').trim();
@@ -2105,7 +2151,6 @@ NEXUS.MOD_PIN = {
       else if (/ออมทรัพย์|SAVINGS/i.test(text)) out.accountType = 'ออมทรัพย์';
     }
 
-    // 7. สำนักทะเบียน / เลขรหัสประจำบ้าน 11 หลัก (สำหรับทะเบียนบ้าน / ใบเปลี่ยนชื่อ)
     if (!out.registrarOffice) {
       const rm = text.match(/(?:สำนักทะเบียน[^\n]{2,60}|สำนักงานเขต[^\n]{2,40}|ที่ว่าการอำเภอ[^\n]{2,40})/);
       if (rm) out.registrarOffice = rm[0].trim();
@@ -2118,13 +2163,11 @@ NEXUS.MOD_PIN = {
       }
     }
 
-    // 8. ชื่อเดิม (สำหรับใบเปลี่ยนชื่อ-สกุล)
     if (!out.oldName) {
       const om = text.match(/(?:ชื่อเดิม|ชื่อตัวเดิม|ชื่อสกุลเดิม|เดิมชื่อ)\s*[:.]?\s*([^\n]{2,60})/);
       if (om) out.oldName = om[1].trim();
     }
 
-    // 9. ทะเบียนรถ / เลขตัวถัง (สำหรับเอกสารรถยนต์)
     if (out.docType === 'vehicle') {
       if (!out.idNumber) {
         const pl = text.match(/(?:เลขทะเบียน|ทะเบียนรถ|ทะเบียน)\s*[:.]?\s*([0-9]?[ก-ฮ]{2}\s*\d{1,4}(?:\s+[ก-ฮ\u0E30-\u0E4E]+)?)/);
@@ -2136,7 +2179,6 @@ NEXUS.MOD_PIN = {
       }
     }
 
-    // 10. สถานที่ออกเล่ม Passport
     if (out.docType === 'passport' && !out.issuePlace) {
       const ip = text.match(/(?:Ministry\s+of\s+Foreign\s+Affairs[^\n]*|กรมการกงสุล[^\n]*)/i);
       if (ip) out.issuePlace = ip[0].trim();
@@ -2253,7 +2295,6 @@ NEXUS.MOD_PIN = {
         return;
       }
 
-      // เติมข้อมูลลงทั้งคอลัมน์หลักและฟิลด์เสริม (ไม่เขียนทับช่องที่เคยบันทึกไว้แล้ว)
       const parsed = this._parseDocData(doc);
       const nextExtra = Object.assign({}, parsed._extra || {});
       const schema = this._getSchema(doc.docType);
