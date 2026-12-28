@@ -1,12 +1,12 @@
 /**
- * js/03_mod_home.js (v7.0 — Executive Navy & Gold + In-Place DOM Updates)
+ * js/03_mod_home.js (v7.4 — Executive Navy & Gold + Visual Preview Thumbnails)
  * หน้าแรกโฉมผู้บริหาร NEXUS (Command Center)
  * - การ์ดวันที่ 2 ภาษาเต็มความกว้าง (Signature Calendar Plaque: ไทย + อังกฤษ + Live Sync Pill)
  * - การ์ด KPI 4 ช่องพร้อมมิติข้อมูลเสริม (นัดถัดไป / Mini Progress Bar / Capacity Meter / Pin Dots)
  * - ปฏิทินวันนี้แบบ Vertical Time-Rail พร้อมไฮไลต์นัดปัจจุบัน/ถัดไป + อัปเดตเฉพาะจุดไม่กระพริบ
  * - เครื่องมือโปรดแบบ Floating 2.5D Glossy Squircles (4x2 ปรับแต่งได้สูงสุด 12 รายการ)
  * - Quick Capture (Segmented Control) + Checklist (Gradient Activity Ring + Custom Checkbox)
- * - สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด (Hairline List) และศูนย์รวมระบบงานด่วน (App Chips)
+ * - สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด (แสดงภาพตัวอย่างจิ๋ว Drive Thumbnail / Favicon) และศูนย์รวมระบบงานด่วน (แสดงโลโก้จริงของเว็บ)
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -228,7 +228,7 @@ NEXUS.MOD_HOME = {
             </div>
           ` : ''}
 
-          <!-- ==================== 6. สมุดโน้ตล่าสุด + คลังเอกสารล่าสุด (Hairline Clean List) ==================== -->
+          <!-- ==================== 6. สมุดโน้ตล่าสุด + คลังเอกสารล่าสุด (Visual Preview Thumbnails) ==================== -->
           ${(canNotes || canVault) ? `
             <div class="nx-bento-2">
               ${canNotes ? this._renderNotesHomeCard(allNotes, isImp) : ''}
@@ -236,13 +236,14 @@ NEXUS.MOD_HOME = {
             </div>
           ` : ''}
 
-          <!-- ==================== 7. ศูนย์รวมระบบงานด่วน (App Chips) ==================== -->
+          <!-- ==================== 7. ศูนย์รวมระบบงานด่วน (App Chips + Real Favicons) ==================== -->
           ${canPortal ? this._renderPortalHomeCard(allPortal) : ''}
         </div>
       </div>
     `;
 
     this._bindEvents(el, captureTargets, todayEvents);
+    this._hydrateHomePreviewImages(el);
     if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
       NEXUS.APP.updateGlobalNotifBadge();
     }
@@ -280,7 +281,6 @@ NEXUS.MOD_HOME = {
       return { rail: '#1d4ed8', bg: 'rgba(37,99,235,0.12)', text: '#1d4ed8' };
     };
 
-    // หา id ของนัดที่กำลังดำเนินการ หรือนัดถัดไปที่ใกล้ที่สุด
     let highlightId = '';
     let highlightLabel = '';
     for (const ev of list) {
@@ -410,9 +410,6 @@ NEXUS.MOD_HOME = {
     });
   },
 
-  /**
-   * อัปเดตเฉพาะการ์ดปฏิทินวันนี้, การ์ด KPI 1 & 3 และป้ายแจ้งเตือน โดยไม่เขียนทับหน้าแรกทั้งหน้า
-   */
   _updateTodayCalendarDom() {
     if (NEXUS.STATE.activeTab !== 'home') return;
 
@@ -478,7 +475,6 @@ NEXUS.MOD_HOME = {
           </div>
         </div>
 
-        <!-- Segmented Control สไตล์ iOS -->
         <div class="nx-seg-control" id="qcTargetPills" role="tablist">
           ${targets.map(t => `
             <button type="button" class="nx-seg-btn ${t.key === active.key ? 'active' : ''}" data-qc-target="${t.key}" role="tab" aria-selected="${t.key === active.key ? 'true' : 'false'}">
@@ -660,7 +656,7 @@ NEXUS.MOD_HOME = {
     `).join('');
   },
 
-  /* ==================== 5. สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด, ศูนย์รวมระบบ (Hairline & App Chips) ==================== */
+  /* ==================== 5. สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด (Mini Thumbnails), ศูนย์รวมระบบ (Real Favicons) ==================== */
 
   _renderNotesHomeCard(allNotes, isImp) {
     const esc = NEXUS.UI.escapeHtml;
@@ -711,14 +707,6 @@ NEXUS.MOD_HOME = {
     const esc = NEXUS.UI.escapeHtml;
     const list = allVault.slice(0, 4);
 
-    const getVaultTypeMeta = (v) => {
-      if (v.type === 'image') return { icon: 'image', bg: 'rgba(37,99,235,0.12)', color: '#2563eb', label: 'รูป' };
-      if (v.type === 'link') return { icon: 'link-2', bg: 'rgba(79,70,229,0.12)', color: '#4f46e5', label: 'ลิงก์' };
-      const titleLower = String(v.title || '').toLowerCase();
-      if (titleLower.endsWith('.pdf')) return { icon: 'file-text', bg: 'rgba(190,18,60,0.12)', color: '#be123c', label: 'PDF' };
-      return { icon: 'file-text', bg: 'rgba(15,37,68,0.10)', color: '#0f2544', label: 'ไฟล์' };
-    };
-
     return `
       <section class="nx-card nx-widget-card">
         <div class="nx-card-head">
@@ -738,11 +726,22 @@ NEXUS.MOD_HOME = {
         ` : `
           <div class="nx-hairline-list">
             ${list.map(v => {
-              const tm = getVaultTypeMeta(v);
+              const tm = this._getVaultTypeMeta(v);
+              const thumb = this._resolveVaultThumb(v);
               return `
                 <button type="button" class="nx-list-row" data-home-vault="${esc(v.id)}">
-                  <span class="nx-row-ico" style="background:${tm.bg};color:${tm.color};">
+                  <span class="nx-row-thumb" style="background:${tm.bg};color:${tm.color};">
                     <i data-lucide="${tm.icon}"></i>
+                    ${thumb ? `
+                      <img
+                        src="${esc(thumb.src)}"
+                        alt=""
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                        data-nx-preview-img="1"
+                        style="${thumb.isFavicon ? 'object-fit:contain;padding:8px;background:#ffffff;' : (thumb.isPhoto ? 'object-position:center center;' : 'object-position:center top;')}"
+                      />
+                    ` : ''}
                   </span>
                   <div class="nx-row-body">
                     <div class="nx-row-title">${v.pinned ? '📌 ' : ''}${esc(v.title || 'ไม่มีชื่อ')}</div>
@@ -777,22 +776,150 @@ NEXUS.MOD_HOME = {
           <div class="nx-empty-mini">ยังไม่มีเว็บไซต์ในศูนย์รวมระบบ</div>
         ` : `
           <div class="nx-portal-grid">
-            ${list.map(pt => `
-              <button type="button" class="nx-portal-chip" data-home-portal="${esc(pt.id)}">
-                <span class="nx-portal-ico" style="background:${esc(pt.color || '#0f2544')};">
-                  <i data-lucide="${esc(pt.icon || 'globe')}"></i>
-                </span>
-                <div class="nx-portal-body">
-                  <div class="nx-portal-title">${pt.pinned ? '📌 ' : ''}${esc(pt.title)}</div>
-                  <div class="nx-portal-cat">${esc(pt.category || 'ระบบงาน')}</div>
-                </div>
-                <i data-lucide="arrow-up-right" class="nx-portal-arrow"></i>
-              </button>
-            `).join('')}
+            ${list.map(pt => {
+              const favUrl = this._resolveFaviconUrl(pt.faviconUrl || pt.logoUrl, pt.url);
+              return `
+                <button type="button" class="nx-portal-chip" data-home-portal="${esc(pt.id)}">
+                  <span class="nx-portal-ico ${favUrl ? 'has-favicon' : ''}" style="background:${esc(pt.color || '#0f2544')};">
+                    <i data-lucide="${esc(pt.icon || 'globe')}"></i>
+                    ${favUrl ? `
+                      <img
+                        class="nx-portal-fav-img"
+                        src="${esc(favUrl)}"
+                        alt=""
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                        data-nx-preview-img="1"
+                      />
+                    ` : ''}
+                  </span>
+                  <div class="nx-portal-body">
+                    <div class="nx-portal-title">${pt.pinned ? '📌 ' : ''}${esc(pt.title)}</div>
+                    <div class="nx-portal-cat">${esc(pt.category || 'ระบบงาน')}</div>
+                  </div>
+                  <i data-lucide="arrow-up-right" class="nx-portal-arrow"></i>
+                </button>
+              `;
+            }).join('')}
           </div>
         `}
       </section>
     `;
+  },
+
+  /**
+   * ตรวจสถานะภาพตัวอย่างจิ๋วและ Favicon บนหน้าแรก: แสดงแบบ Fade-in เมื่อโหลดสำเร็จ และลบออกให้เหลือไอคอนหากโหลดไม่ขึ้น
+   */
+  _hydrateHomePreviewImages(scope) {
+    if (!scope) return;
+    scope.querySelectorAll('img[data-nx-preview-img]').forEach(img => {
+      const markOk = () => {
+        if (img.naturalWidth > 1 && img.naturalHeight > 1) {
+          img.classList.add('is-loaded');
+        } else {
+          img.remove();
+        }
+      };
+
+      if (img.complete) {
+        markOk();
+      } else {
+        img.addEventListener('load', markOk, { once: true });
+        img.addEventListener('error', () => img.remove(), { once: true });
+      }
+    });
+  },
+
+  _getVaultTypeMeta(v) {
+    const titleLower = String(v.title || v.fileName || '').toLowerCase();
+    const mimeLower = String(v.mimeType || '').toLowerCase();
+    const urlLower = String(v.url || v.fileUrl || '').toLowerCase();
+
+    if (v.type === 'image' || mimeLower.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(titleLower)) {
+      return { icon: 'image', bg: 'rgba(37,99,235,0.12)', color: '#2563eb', label: 'รูป' };
+    }
+    if (mimeLower === 'application/pdf' || titleLower.endsWith('.pdf')) {
+      return { icon: 'file-text', bg: 'rgba(190,18,60,0.12)', color: '#be123c', label: 'PDF' };
+    }
+    if (/\.(xlsx?|csv)$/i.test(titleLower) || mimeLower.includes('sheet') || mimeLower.includes('excel') || urlLower.includes('docs.google.com/spreadsheets')) {
+      return { icon: 'file-spreadsheet', bg: 'rgba(21,128,61,0.12)', color: '#15803d', label: 'ชีต' };
+    }
+    if (/\.(docx?)$/i.test(titleLower) || mimeLower.includes('word') || urlLower.includes('docs.google.com/document')) {
+      return { icon: 'file-text', bg: 'rgba(29,78,216,0.12)', color: '#1d4ed8', label: 'DOC' };
+    }
+    if (v.type === 'link') {
+      return { icon: 'link-2', bg: 'rgba(79,70,229,0.12)', color: '#4f46e5', label: 'ลิงก์' };
+    }
+    if (v.type === 'note') {
+      return { icon: 'sticky-note', bg: 'rgba(15,118,110,0.12)', color: '#0f766e', label: 'บันทึก' };
+    }
+    return { icon: 'file-text', bg: 'rgba(15,37,68,0.10)', color: '#0f2544', label: 'ไฟล์' };
+  },
+
+  _extractDriveFileId(v) {
+    if (!v) return '';
+    const directId = String(v.driveFileId || v.fileId || '').trim();
+    if (/^[a-zA-Z0-9_-]{15,}$/.test(directId)) return directId;
+
+    const candidates = [v.thumbnailUrl, v.previewUrl, v.downloadUrl, v.fileUrl, v.driveUrl, v.url];
+    for (const raw of candidates) {
+      const s = String(raw || '').trim();
+      if (!s) continue;
+      if (!/drive\.google\.com|docs\.google\.com|googleusercontent\.com/i.test(s)) continue;
+      const m1 = s.match(/\/(?:file|document|spreadsheets|presentation)\/d\/([a-zA-Z0-9_-]{15,})/);
+      if (m1) return m1[1];
+      const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+      if (m2) return m2[1];
+    }
+    return '';
+  },
+
+  _resolveVaultThumb(v) {
+    if (!v) return null;
+    const isPhoto = v.type === 'image' || String(v.mimeType || '').toLowerCase().startsWith('image/');
+
+    if (v.thumbnailUrl && /^https?:\/\//i.test(v.thumbnailUrl)) {
+      return { src: v.thumbnailUrl, isPhoto, isFavicon: false };
+    }
+
+    const driveId = this._extractDriveFileId(v);
+    if (driveId) {
+      return {
+        src: `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=w240`,
+        isPhoto,
+        isFavicon: false
+      };
+    }
+
+    const rawUrl = String(v.url || v.fileUrl || '').trim();
+    if (isPhoto && /^https?:\/\//i.test(rawUrl)) {
+      return { src: rawUrl, isPhoto: true, isFavicon: false };
+    }
+
+    if (v.type === 'link' && /^https?:\/\//i.test(rawUrl)) {
+      const fav = this._resolveFaviconUrl('', rawUrl);
+      if (fav) return { src: fav, isPhoto: false, isFavicon: true };
+    }
+
+    return null;
+  },
+
+  _resolveFaviconUrl(customUrl, pageUrl) {
+    if (customUrl && /^https?:\/\//i.test(String(customUrl).trim())) {
+      return String(customUrl).trim();
+    }
+    const raw = String(pageUrl || '').trim();
+    if (!/^https?:\/\//i.test(raw)) return '';
+    try {
+      const u = new URL(raw);
+      const host = String(u.hostname || '').toLowerCase();
+      if (!host || host === 'localhost' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) {
+        return '';
+      }
+      return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`;
+    } catch (e) {
+      return '';
+    }
   },
 
   /* ==================== 6. โหลดปฏิทินวันนี้ & คำนวณมิติข้อมูล ==================== */
@@ -846,7 +973,7 @@ NEXUS.MOD_HOME = {
       const st = this._parseHmToMin(ev.startTime);
       const en = this._parseHmToMin(ev.endTime);
       if (st != null && en != null && nowMin >= st && nowMin < en) {
-        return { text: `กำลังดำเนินการ`, stateClass: 'dot-live' };
+        return { text: 'กำลังดำเนินการ', stateClass: 'dot-live' };
       }
       if (st != null && st > nowMin && !nextTimed) {
         nextTimed = ev;
@@ -1088,7 +1215,6 @@ NEXUS.MOD_HOME = {
     const btnDateCard = container.querySelector('#btnHomeDateCard');
     if (btnDateCard) btnDateCard.addEventListener('click', () => NEXUS.APP.navigate('calendar'));
 
-    // ปุ่มการ์ด KPI 4 ช่อง
     const btnKpiEvents = container.querySelector('#btnKpiEvents');
     const btnKpiTasks = container.querySelector('#btnKpiTasks');
     const btnKpiFree = container.querySelector('#btnKpiFree');
@@ -1109,7 +1235,6 @@ NEXUS.MOD_HOME = {
       });
     }
 
-    // ผูกเหตุการณ์การ์ดปฏิทินวันนี้
     const calSec = container.querySelector('#homeTodayCalSection');
     if (calSec) this._bindTodayCalendarEvents(calSec, todayEvents);
 
@@ -1506,7 +1631,6 @@ NEXUS.MOD_HOME = {
     const isComplete = total > 0 && pendingCount === 0;
     const isImp = NEXUS.AUTH.isImpersonating();
 
-    // อัปเดตการ์ด KPI 2 (งานที่ต้องทำ + แถบความคืบหน้า) และป้ายแจ้งเตือนด้านบน
     const kpiTaskNum = document.getElementById('kpiTasksNum');
     if (kpiTaskNum) kpiTaskNum.textContent = String(pendingCount);
 
