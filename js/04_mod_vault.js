@@ -1,6 +1,7 @@
 /**
- * js/04_mod_vault.js (v7.4 — Visual Preview Cards for Images, Files & Web Links)
+ * js/04_mod_vault.js (v7.6 — Fix base64Data/fileName Upload + Visual Preview Cards)
  * โมดูลคลังเอกสารและลิงก์ (Smart Vault)
+ * - แก้ไขโครงสร้าง payload.file ส่งครบทั้ง fileName/name และ base64Data/base64 ให้ตรงกับ 03_Service_Vault.gs
  * - แสดงภาพตัวอย่างทันทีบนการ์ด: รูปภาพจริง, หน้าแรกไฟล์เอกสาร (PDF/Docs/Sheets), ภาพหน้าจอเว็บ + โลโก้เว็บจริง
  * - คงการทำงานเมื่อกดเปิดดูเหมือนเดิมทุกประการ (Preview Drawer, Lightbox, Copy, QR Bridge, Pin, Edit, Delete)
  * - โฟกัสเฉพาะ 3 ประเภท: ไฟล์เอกสาร (file), รูปภาพ (image) และลิงก์เว็บ/Drive (link)
@@ -796,11 +797,14 @@ NEXUS.MOD_VAULT = {
     try {
       if (mode === 'upload' && this._selectedFile) {
         NEXUS.UI.showLoading('กำลังอัปโหลดไฟล์ขึ้น Google Drive...');
-        const base64 = await NEXUS.UI.readFileAsBase64(this._selectedFile);
+        const rawBase64 = await NEXUS.UI.readFileAsBase64(this._selectedFile);
+        const cleanBase64 = String(rawBase64 || '').replace(/^data:[^;]+;base64,/, '');
         payload.file = {
           name: this._selectedFile.name,
+          fileName: this._selectedFile.name,
           mimeType: this._selectedFile.type || 'application/octet-stream',
-          base64
+          base64: cleanBase64,
+          base64Data: cleanBase64
         };
       } else {
         NEXUS.UI.showLoading(isEdit ? 'กำลังบันทึกการแก้ไข...' : 'กำลังบันทึกรายการลงคลัง...');
