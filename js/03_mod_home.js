@@ -1,7 +1,7 @@
 /**
- * js/03_mod_home.js (v8.2 — Executive Categorized Portal Hub + Unified Command Hero + Agile Checklist)
+ * js/03_mod_home.js (v8.3 — Single-Line Portal Header + Executive Categorized Portal Hub + Unified Command Hero)
  * หน้าแรกโฉมผู้บริหาร NEXUS (Command Center)
- * - [อัปเกรด v8.2] ศูนย์รวมระบบงานด่วนโฉมใหม่: แยกกลุ่มตามหมวดหมู่ชัดเจน + แท็บกรองหมวดไม่กระพริบ + ไอคอน Squircle ไล่เฉด (แก้ปัญหาโลโก้ G ซ้ำกัน) + อ่านชื่อเต็ม 2 บรรทัด + ปุ่มก๊อปลิงก์/QR บนการ์ด
+ * - [อัปเกรด v8.3] ปรับหัวการ์ด "ศูนย์รวมระบบงานด่วน" ให้เรียงบรรทัดเดียวกันสวยงามบนทุกขนาดหน้าจอ (ไม่ตัดคำลงแนวตั้งบนมือถือ) + แท็บหมวดหมู่เรียงแถวเดียวเลื่อนแนวนอนได้
  * - Unified Command Hero: รวม Status Pills (ปฏิทิน+เวลาว่าง | งานค้างด่วน | เรดาร์ PIN PDPA-Safe) + Natural Omnibox ในกล่องเดียว
  * - การ์ดวันที่ 2 ภาษาเต็มความกว้าง (Signature Calendar Plaque: ไทย + อังกฤษ + Live Sync Pill)
  * - ปฏิทินวันนี้แบบ Vertical Time-Rail พร้อมไฮไลต์นัดปัจจุบัน/ถัดไป + อัปเดตเฉพาะจุดไม่กระพริบ
@@ -70,14 +70,14 @@ NEXUS.MOD_HOME = {
   /* ==================== 0. Scoped CSS (Unified Command Hero + Redesigned Portal Hub) ==================== */
 
   _injectExecutiveStylesOnce() {
-    if (document.getElementById('nxHomeV82Styles')) return;
-    ['nxHomeV8Styles', 'nxHomeV81Styles'].forEach(oldId => {
+    if (document.getElementById('nxHomeV83Styles')) return;
+    ['nxHomeV8Styles', 'nxHomeV81Styles', 'nxHomeV82Styles'].forEach(oldId => {
       const el = document.getElementById(oldId);
       if (el) el.remove();
     });
 
     const style = document.createElement('style');
-    style.id = 'nxHomeV82Styles';
+    style.id = 'nxHomeV83Styles';
     style.textContent = `
       /* ==================== Unified Command Hero ==================== */
       .nx-cmd-hero {
@@ -251,44 +251,44 @@ NEXUS.MOD_HOME = {
         gap: 4px;
         padding: 2px;
         border-radius: 99px;
-        background: var(--bg-subtle, #f1f5f9);
-        border: 1px solid var(--border-color, #e2e8f0);
+      /* ==================== Redesigned Portal Hub (v8.2 / v8.3) ==================== */
+      #homePortalSection .nx-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: nowrap;
       }
-      .nx-omni-mode-btn {
-        border: none;
-        background: transparent;
-        color: var(--text-secondary, #475569);
-        font-size: 0.72rem;
-        font-weight: 600;
-        padding: 4px 9px;
-        border-radius: 99px;
-        cursor: pointer;
-        transition: all 0.15s ease;
+      #homePortalSection .nx-card-title-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+      #homePortalSection .nx-title-ico,
+      #homePortalSection .nx-count-pill {
+        flex-shrink: 0;
+      }
+      #homePortalSection .nx-card-title {
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin: 0;
+        line-height: 1.3;
       }
-      .nx-omni-mode-btn.active { background: var(--navy-800, #0f2544); color: #ffffff; }
-      .nx-omni-examples {
+      #homePortalSection .nx-head-actions {
         display: flex;
         align-items: center;
         gap: 6px;
-        flex-wrap: wrap;
-        margin-top: 9px;
-        padding-top: 8px;
-        border-top: 1px dashed var(--border-color, #e2e8f0);
+        flex-shrink: 0;
+        white-space: nowrap;
       }
-      .nx-omni-ex-btn {
-        border: 1px solid var(--border-color, #e2e8f0);
-        background: var(--bg-subtle, #f8fafc);
-        color: var(--text-secondary, #475569);
-        font-size: 0.72rem;
-        padding: 3px 9px;
-        border-radius: 99px;
-        cursor: pointer;
-        transition: border-color 0.15s ease, color 0.15s ease;
+      #homePortalSection .nx-soft-btn,
+      #homePortalSection .nx-link-btn {
+        white-space: nowrap;
+        flex-shrink: 0;
       }
-      .nx-omni-ex-btn:hover { border-color: var(--gold-500, #d97706); color: var(--text-primary, #0f172a); }
-
-      /* ==================== Redesigned Portal Hub (v8.2) ==================== */
       .nx-pt-filter-bar {
         display: flex;
         align-items: center;
@@ -567,6 +567,28 @@ NEXUS.MOD_HOME = {
         .nx-omnibox-form { flex-direction: column; align-items: stretch; }
         .nx-pt-grid { grid-template-columns: 1fr; gap: 9px; }
         .nx-pt-quick-acts { opacity: 1; }
+      }
+      @media (max-width: 540px) {
+        #homePortalSection .nx-card-head { gap: 6px; }
+        #homePortalSection .nx-card-title-group { gap: 6px; }
+        #homePortalSection .nx-card-title { font-size: 0.94rem; }
+        #homePortalSection .nx-pt-add-lbl,
+        #homePortalSection .nx-pt-all-prefix { display: none; }
+        #homePortalSection #btnHomeCardAddPortal {
+          padding: 0;
+          width: 30px;
+          height: 30px;
+          justify-content: center;
+          border-radius: 99px;
+        }
+        .nx-pt-filter-bar {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+          scrollbar-width: none;
+        }
+        .nx-pt-filter-bar::-webkit-scrollbar { display: none; }
+        .nx-pt-tab { flex-shrink: 0; }
       }
     `;
     document.head.appendChild(style);
@@ -2235,11 +2257,11 @@ NEXUS.MOD_HOME = {
         <div class="nx-head-actions">
           ${!isImp ? `
             <button type="button" id="btnHomeCardAddPortal" class="nx-soft-btn" title="เพิ่มเว็บไซต์หรือระบบงานใหม่">
-              <i data-lucide="plus"></i> เพิ่มระบบ
+              <i data-lucide="plus"></i><span class="nx-pt-add-lbl"> เพิ่มระบบ</span>
             </button>
           ` : ''}
           <button type="button" class="nx-link-btn" data-home-nav="portal">
-            จัดการทั้งหมด <i data-lucide="chevron-right"></i>
+            <span class="nx-pt-all-prefix">จัดการ</span>ทั้งหมด <i data-lucide="chevron-right"></i>
           </button>
         </div>
       </div>
