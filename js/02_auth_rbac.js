@@ -1,5 +1,5 @@
 /**
- * js/02_auth_rbac.js
+ * js/02_auth_rbac.js (v8.0 — รองรับเมนูและสิทธิ์ Stats Hub)
  * ระบบยืนยันตัวตน (Auth), ตรวจสิทธิ์แบบเลือกเปิด-ปิดรายแอปและรายหน้า (Page Access Control),
  * แก้ไขโปรไฟล์ และโหมดจำลองมุมมองผู้ใช้ (Impersonation)
  */
@@ -25,6 +25,14 @@ NEXUS.RBAC = {
       icon: 'folder-kanban',
       gradient: 'linear-gradient(135deg, #1d4ed8 0%, #0f2544 100%)',
       desc: 'เก็บไฟล์-ลิงก์ พร้อมจัดการหมวดหมู่และพรีวิวในแอป'
+    },
+    {
+      key: 'stats',
+      label: 'สถิติและข้อมูล',
+      shortLabel: 'สถิติ',
+      icon: 'bar-chart-3',
+      gradient: 'linear-gradient(135deg, #15803d 0%, #0f2544 100%)',
+      desc: 'คลังเก็บไฟล์ Excel, ลิงก์ Dashboard และ Site แยกตามปีและหมวดหมู่ พร้อม QR Code'
     },
     {
       key: 'multidrive',
@@ -182,7 +190,7 @@ NEXUS.RBAC = {
     const perms = user.permissions || {};
     const perm = perms[appKey];
 
-    // รองรับข้อมูลบัญชีเดิมที่ยังไม่มีคีย์ของหน้าใหม่ (multidrive / portal / notes)
+    // รองรับข้อมูลบัญชีเดิมที่ยังไม่มีคีย์ของหน้าใหม่ (stats / multidrive / portal / notes)
     if (perm === undefined) {
       return user.rolePreset === 'admin';
     }
@@ -508,6 +516,7 @@ NEXUS.AUTH = {
     NEXUS.STATE.currentUser = null;
     NEXUS.STATE.impersonatedUser = null;
     NEXUS.STATE.vaultItems = [];
+    NEXUS.STATE.statsItems = [];
     NEXUS.STATE.portfolioItems = [];
     NEXUS.STATE.portalItems = [];
     NEXUS.STATE.notesItems = [];
@@ -515,6 +524,10 @@ NEXUS.AUTH = {
 
     if (NEXUS.MOD_PIN && typeof NEXUS.MOD_PIN.lock === 'function') {
       NEXUS.MOD_PIN.lock();
+    }
+    if (NEXUS.MOD_STATS) {
+      NEXUS.MOD_STATS._loaded = false;
+      NEXUS.MOD_STATS._items = [];
     }
     if (NEXUS.MOD_PORTAL) {
       NEXUS.MOD_PORTAL._loaded = false;
