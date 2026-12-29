@@ -1,5 +1,5 @@
 /**
- * js/12b_qr_engine_pro.js (v10.0 — NEXUS Multi-QR APEX Engine — Full Complete Edition)
+ * js/12b_qr_engine_pro.js (v10.1 — NEXUS Multi-QR APEX Engine — Full-Label Poster Cropper)
  * เครื่องยนต์ถอดรหัส QR Code & Barcode ระดับโปรสำหรับ NEXUS (ทำงานคู่กับ js/12_mod_qr_bridge.js)
  * ความสามารถครบชุด:
  *   1. Tri-Core + Web Worker 60 FPS:
@@ -910,6 +910,7 @@ NEXUS.QR_ENGINE = {
 
   /**
    * ตัดภาพบริเวณเหนือตัว QR บนโปสเตอร์ (Spatial Label Crop) เพื่อแสดงป้ายชื่อภาษาไทยคู่กับแต่ละ QR ทันที 0 วินาที
+   * [อัปเกรด v10.1] ขยายระยะครอปสูง-กว้างขึ้นและตัดขอบขาวว่างๆ เหนือตัว QR ออก เพื่อให้อ่านครบทุกบรรทัดไม่แหว่ง
    */
   cropPosterLabelAbove(srcCanvas, box) {
     if (!srcCanvas || !box || box.w < 30 || box.h < 30) return '';
@@ -917,26 +918,28 @@ NEXUS.QR_ENGINE = {
       const cw = srcCanvas.width;
       const ch = srcCanvas.height;
 
-      // กรอบเหนือตัว QR สูงประมาณ 0.85× ของความสูง QR และกว้างกว่าตัว QR ข้างละ 18%
-      const padX = Math.round(box.w * 0.18);
-      const cropH = Math.round(box.h * 0.92);
-      const sy = Math.max(0, box.y - cropH - Math.round(box.h * 0.08));
-      const actualH = Math.min(cropH, box.y - sy);
+      // ขยายขอบซ้าย-ขวาข้างละ 30% และตัดขอบขาวว่างๆ เหนือตัว QR ออก ~18% เพื่อให้ได้ข้อความป้ายชื่อเต็มทุกบรรทัด
+      const padX = Math.round(box.w * 0.30);
+      const bottomTrim = Math.round(box.h * 0.18);
+      const bottomY = (box.y - bottomTrim) >= 24 ? (box.y - bottomTrim) : box.y;
+      const cropH = Math.round(box.h * 1.38);
+      const sy = Math.max(0, bottomY - cropH);
+      const actualH = Math.min(cropH, bottomY - sy);
       if (actualH < 24) return '';
 
       const sx = Math.max(0, box.x - padX);
       const sw = Math.min(cw - sx, box.w + padX * 2);
       if (sw < 40) return '';
 
-      const outW = Math.min(340, sw);
-      const outH = Math.max(24, Math.round(actualH * (outW / sw)));
+      const outW = Math.min(560, sw);
+      const outH = Math.max(32, Math.round(actualH * (outW / sw)));
 
       const c = document.createElement('canvas');
       c.width = outW;
       c.height = outH;
       const ctx = c.getContext('2d');
       ctx.drawImage(srcCanvas, sx, sy, sw, actualH, 0, 0, outW, outH);
-      return c.toDataURL('image/jpeg', 0.82);
+      return c.toDataURL('image/jpeg', 0.88);
     } catch (e) {
       return '';
     }
