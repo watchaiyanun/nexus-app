@@ -1117,6 +1117,47 @@ NEXUS.MOD_STATS = {
       });
     }
 
+    // ผูกปุ่มเลือกปี พ.ศ. และห้วงเวลาด่วน
+    document.querySelectorAll('#globalModalBody [data-st-quick-year]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (yearInp) yearInp.value = btn.getAttribute('data-st-quick-year') || '';
+      });
+    });
+
+    document.querySelectorAll('#globalModalBody [data-st-quick-period]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (periodInp) periodInp.value = btn.getAttribute('data-st-quick-period') || '';
+      });
+    });
+
+    // ผูกปุ่มเลือกหมวดหมู่แบบ Dynamic (แตะเลือก 1 คลิก หรือกด "+ หมวดหมู่ใหม่" พิมพ์เพิ่ม)
+    const catChips = document.querySelectorAll('#stCatChipGroup [data-st-cat-chip]');
+    catChips.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const selected = btn.getAttribute('data-st-cat-chip') || '';
+        if (catValInp) catValInp.value = selected;
+        catChips.forEach(b => b.classList.toggle('active', b === btn));
+        if (btnCatNew) btnCatNew.classList.remove('active');
+        if (catNewWrap) catNewWrap.classList.add('hidden');
+      });
+    });
+
+    if (btnCatNew) {
+      btnCatNew.addEventListener('click', () => {
+        catChips.forEach(b => b.classList.remove('active'));
+        btnCatNew.classList.add('active');
+        if (catNewWrap) catNewWrap.classList.remove('hidden');
+        if (catValInp && catNewInp) catValInp.value = catNewInp.value.trim();
+        if (catNewInp) catNewInp.focus();
+      });
+    }
+
+    if (catNewInp) {
+      catNewInp.addEventListener('input', () => {
+        if (catValInp) catValInp.value = catNewInp.value.trim();
+      });
+    }
+
     // วาดรายการ Draft Resources
     const renderDraftList = () => {
       if (draftCountEl) draftCountEl.textContent = String(draftResources.length);
@@ -1307,7 +1348,11 @@ NEXUS.MOD_STATS = {
           return NEXUS.UI.toast('ขนาดไฟล์อัปโหลดรวมในรอบเดียวเกิน 22 MB กรุณาบันทึกชุดแรกก่อนแล้วค่อยกดแก้ไขเพิ่มไฟล์ถัดไป', 'error');
         }
 
-        const category = (catValInp ? catValInp.value : '').trim() || 'ทั่วไป';
+        const isNewCatOpen = Boolean(catNewWrap && !catNewWrap.classList.contains('hidden'));
+        const rawCat = isNewCatOpen && catNewInp
+          ? catNewInp.value.trim()
+          : (catValInp ? catValInp.value.trim() : '');
+        const category = rawCat || 'ทั่วไป';
         const periodYear = (yearInp ? yearInp.value : '').trim();
         const periodLabel = (periodInp ? periodInp.value : '').trim();
         const summary = ((document.getElementById('stSummary') || {}).value || '').trim();
@@ -1402,6 +1447,144 @@ NEXUS.MOD_STATS = {
       };
       reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ที่เลือกได้'));
       reader.readAsDataURL(file);
+    });
+  },
+
+  /* ==================== 6. ปักหมุด, ลบ และคัดลอกชุดข้อมูลส่ง LINE ==================== */
+
+  async _togglePin(item) {
+    try {
+      NEXUS.UI.showLoading('กำลังอัปเดตสถานะปักหมุด...');
+      const nextPinned = !item.pinned;
+      const res = await NEXUS.API.call('stats_toggle_pin', { id: item.id, pinned: nextPinned });
+      item.pinned = nextPinned;
+      if (res && res.updatedAt) item.updatedAt = res.updatedAt;
+      this._sortItems();
+      NEXUS.STATE.statsItems = this._items;
+      if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
+      if (NEXUS.STATE.activeTab === 'stats') this.render();
+      NEXUS.UI.toast(nextPinned ? 'ปักหมุดชุดสถิติไว้ด้านบนแล้ว' : 'ยกเลิกปักหมุดแล้ว', 'success');
+    } catch (err) {
+      NEXUS.UI.toast(err.message || 'อัปเดตปักหมุดไม่สำเร็จ', 'error');
+    } finally {
+      NEXUS.UI.hideLoading();
+    }
+  },
+
+  _confirmDelete(item) {
+    const esc = NEXUS.UI.escapeHtml;
+    const resCnt = Array.isArray(item.resources) ? item.resources.length : 0;
+    const bodyHtml = `
+      <p>ต้องการลบชุดสถิติ <strong>"${esc(item.title || 'ชุดข้อมูลสถิติ')}"</strong> ออกจากคลังใช่หรือไม่?</p>
+      <p class="text-xs text-muted" style="margin-top:6px;">
+        ข้อมูลจะถูกลบออกจากชีต Stats_Hub ถาวร${resCnt > 0 ? ' (และไฟล์ที่อัปโหลดในชุดนี้จะถูกย้ายลงถังขยะ Drive)' : ''}
+      </p>
+    `;
+    const footerHtml = `
+      <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ยกเลิก</button>
+      <button type="button" id="btnStConfirmDel" class="btn btn-maroon">
+        <i data-lucide="trash-2"></i> ยืนยันการลบ
+      </button>
+    `;
+
+    NEXUS.UI.openModal('ยืนยันการลบชุดสถิติ', bodyHtml, footerHtml);
+
+    const btn = document.getElementById('btnStConfirmDel');
+    if (btn) {
+      btn.addEventListener('click', async () => {
+        try {
+          NEXUS.UI.showLoading('กำลังลบชุดสถิติ...');
+          await NEXUS.API.call('stats_delete', { id: item.id });
+          this._items = this._items.filter(x => x.id !== item.id);
+          NEXUS.STATE.statsItems = this._items;
+          if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
+          NEXUS.UI.closeModal();
+          this.render();
+          NEXUS.UI.toast('ลบชุดสถิติเรียบร้อยแล้ว', 'success');
+        } catch (err) {
+          NEXUS.UI.toast(err.message || 'ลบชุดสถิติไม่สำเร็จ', 'error');
+        } finally {
+          NEXUS.UI.hideLoading();
+        }
+      });
+    }
+  },
+
+  _copyPackForLine(item) {
+    if (!item) return;
+    const resources = Array.isArray(item.resources) ? item.resources : [];
+    const periodParts = [item.periodYear ? `ปี ${item.periodYear}` : '', item.periodLabel || ''].filter(Boolean);
+    const header = `📊 ${item.title || 'ชุดข้อมูลสถิติ'}${periodParts.length ? ` (${periodParts.join(' • ')})` : ''}`;
+    const lines = [header];
+
+    if (item.category) lines.push(`หมวดหมู่: ${item.category}`);
+    if (item.summary) lines.push(item.summary);
+
+    const shareUrl = this._resolvePackShareUrl(item);
+    if (shareUrl) {
+      lines.push('', '🔗 ลิงก์รวมทั้งชุด:', shareUrl);
+    }
+
+    if (resources.length > 0) {
+      lines.push('', `รายการไฟล์และลิงก์ (${resources.length}):`);
+      resources.forEach((r, idx) => {
+        const km = this.KIND_META[r.kind] || this.KIND_META.link;
+        lines.push(`${idx + 1}. [${km.short}] ${r.label || r.fileName || 'รายการข้อมูล'}`);
+        if (r.downloadUrl) lines.push(`   ⬇ โหลดไฟล์: ${r.downloadUrl}`);
+        else if (r.url) lines.push(`   🔗 เปิดดู: ${r.url}`);
+      });
+    }
+
+    NEXUS.UI.copyText(lines.join('\n'), 'คัดลอกชุดข้อมูลพร้อมส่ง LINE แล้ว');
+  },
+
+  /* ==================== 7. Event Binding & Helpers ==================== */
+
+  _bindEvents(el) {
+    const btnSync = el.querySelector('#btnStSync');
+    const btnRetry = el.querySelector('#btnStRetry');
+    const btnAdd = el.querySelector('#btnStAdd');
+
+    if (btnSync) btnSync.addEventListener('click', () => this.loadStats(false));
+    if (btnRetry) btnRetry.addEventListener('click', () => this.loadStats(false));
+    if (btnAdd) btnAdd.addEventListener('click', () => this.openFormModal(null));
+
+    const searchInp = el.querySelector('#stSearchInput');
+    if (searchInp) {
+      searchInp.addEventListener('input', (e) => {
+        this._searchQuery = String(e.target.value || '').trim();
+        this._refreshCollectionOnly();
+      });
+    }
+
+    el.querySelectorAll('[data-st-kind]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this._filterKind = btn.getAttribute('data-st-kind') || 'all';
+        el.querySelectorAll('[data-st-kind]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-st-kind') === this._filterKind);
+        });
+        this._refreshCollectionOnly();
+      });
+    });
+
+    el.querySelectorAll('#stYearPills [data-st-year]').forEach(pill => {
+      pill.addEventListener('click', () => {
+        this._filterYear = pill.getAttribute('data-st-year') || 'all';
+        el.querySelectorAll('#stYearPills [data-st-year]').forEach(p => {
+          p.classList.toggle('active', p.getAttribute('data-st-year') === this._filterYear);
+        });
+        this._refreshCollectionOnly();
+      });
+    });
+
+    el.querySelectorAll('#stCatPills [data-st-cat]').forEach(pill => {
+      pill.addEventListener('click', () => {
+        this._filterCategory = pill.getAttribute('data-st-cat') || 'all';
+        el.querySelectorAll('#stCatPills [data-st-cat]').forEach(p => {
+          p.classList.toggle('active', p.getAttribute('data-st-cat') === this._filterCategory);
+        });
+        this._refreshCollectionOnly();
+      });
     });
   },
 
