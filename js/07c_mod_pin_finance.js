@@ -1,12 +1,12 @@
 /**
- * js/07c_mod_pin_finance.js (v8.0 — Modular Split 3/3: Police Salary Auto-Credit, Smart Bills & Installments)
+ * js/07c_mod_pin_finance.js (v8.1 — Police Salary Auto-Credit, Smart Bills & Finance Bot Test)
  * ส่วนขยายของ NEXUS.MOD_PIN (ต้องโหลดต่อจาก js/07_mod_pin.js ใน index.html)
  * ประกอบด้วย:
  *   1. โครงสร้างสลิปเงินเดือนตำรวจ (รายรับประจำ + รายการหักหน้าสลิป -> คำนวณรับสุทธิอัตโนมัติ)
  *   2. กลไกบวกเงินเดือนเข้าอัตโนมัติเมื่อถึงวันจ่ายตามประกาศกรมบัญชีกลาง (เชื่อม NEXUS.PAYDAY)
  *   3. ระบบจัดการบิลและผ่อนชำระ 3 ประเภท: ผ่อนเป็นงวด (นับงวด+คำนวณเดือนที่หมดอัตโนมัติ), บิลประจำเดือน และรายจ่ายด่วน
  *   4. โหมดปิดตาซ่อนตัวเลข (Privacy Masking), ตัวกรองช่องทางแบบ Dynamic, คำนวณงบใช้จ่ายเฉลี่ยต่อวัน
- *   5. หน้าตั้งค่าบอทแจ้งเตือนการเงินส่วนตัว (Telegram / LINE DM) พร้อมเก็บโครงสร้างลง Personal_Settings สำหรับเฟส 3
+ *   5. หน้าตั้งค่าบอทแจ้งเตือนการเงินส่วนตัว (Telegram / LINE DM) พร้อมปุ่มทดสอบส่งแจ้งเตือนทันที (เชื่อม 16_Service_FinanceBot.gs)
  */
 window.NEXUS = window.NEXUS || {};
 NEXUS.MOD_PIN = NEXUS.MOD_PIN || {};
@@ -17,6 +17,7 @@ Object.assign(NEXUS.MOD_PIN, {
   _finHideNumbers: false,   // โหมดปิดตาซ่อนตัวเลข (Privacy Mode)
   _finChannelFilter: 'all', // ตัวกรองช่องทางชำระเงินแบบ Dynamic
   _finSaving: false,
+  _finTestingBot: false,
   _finAutoCreditedYm: '',   // กันการแจ้งเตือนซ้ำในเซสชันเดียวกัน
 
   FIN_SETTINGS_KEY: 'pin_finance_v1',
@@ -40,9 +41,11 @@ Object.assign(NEXUS.MOD_PIN, {
   /* ==================== 0. Scoped CSS ==================== */
 
   _injectFinanceStylesOnce() {
-    if (document.getElementById('nxPinFinanceV80Styles')) return;
+    if (document.getElementById('nxPinFinanceV81Styles')) return;
+    const oldStyle = document.getElementById('nxPinFinanceV80Styles');
+    if (oldStyle) oldStyle.remove();
     const style = document.createElement('style');
-    style.id = 'nxPinFinanceV80Styles';
+    style.id = 'nxPinFinanceV81Styles';
     style.textContent = `
       .fin-wrap { display: flex; flex-direction: column; gap: 14px; }
 
@@ -334,6 +337,67 @@ Object.assign(NEXUS.MOD_PIN, {
         background: var(--gold-500, #d97706);
         color: #ffffff;
       }
+
+      /* ปุ่มทดสอบส่งแจ้งเตือนเข้าบอทส่วนตัว & กล่องสถานะ */
+      .fin-inline-test-btn {
+        border: 1px solid var(--border-strong, #cbd5e1);
+        background: var(--bg-subtle, #f8fafc);
+        color: var(--navy-800, #0f2544);
+        font-size: 0.7rem;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 99px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-left: 4px;
+        vertical-align: middle;
+        transition: all 0.14s ease;
+      }
+      .fin-inline-test-btn:hover:not(:disabled) {
+        border-color: var(--gold-500, #d97706);
+        background: var(--gold-50, #fffbeb);
+        color: var(--gold-600, #b45309);
+      }
+      .fin-inline-test-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+      [data-theme="dark"] .fin-inline-test-btn { color: #fde68a; border-color: rgba(251, 191, 36, 0.35); }
+
+      .fin-bot-test-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding-top: 8px;
+        border-top: 1px dashed var(--border-color, #cbd5e1);
+      }
+      .fin-bot-test-status {
+        font-size: 0.78rem;
+        line-height: 1.45;
+        padding: 8px 11px;
+        border-radius: 9px;
+        border: 1px solid var(--border-color, #e2e8f0);
+        background: var(--bg-surface, #ffffff);
+      }
+      .fin-bot-test-status.is-ok {
+        border-color: rgba(22, 163, 74, 0.38);
+        background: rgba(22, 163, 74, 0.09);
+        color: #15803d;
+      }
+      .fin-bot-test-status.is-warn {
+        border-color: rgba(217, 119, 6, 0.42);
+        background: rgba(217, 119, 6, 0.10);
+        color: #b45309;
+      }
+      .fin-bot-test-status.is-err {
+        border-color: rgba(220, 38, 38, 0.38);
+        background: rgba(220, 38, 38, 0.09);
+        color: #b91c1c;
+      }
+      [data-theme="dark"] .fin-bot-test-status.is-ok { color: #4ade80; }
+      [data-theme="dark"] .fin-bot-test-status.is-warn { color: #fbbf24; }
+      [data-theme="dark"] .fin-bot-test-status.is-err { color: #fda4af; }
 
       @media (max-width: 760px) {
         .fin-kpi-grid { grid-template-columns: 1fr; }
@@ -679,6 +743,9 @@ Object.assign(NEXUS.MOD_PIN, {
             </div>
             <div class="fin-kpi-sub">
               🤖 บอทเตือนส่วนตัว: <strong>${botOn ? `เปิด (${esc(this._finBotChannelLabel(this._finData.botPrefs.channel))})` : 'ปิดอยู่'}</strong>
+              <button type="button" id="btnFinQuickTestBot" class="fin-inline-test-btn" title="ทดสอบส่งสรุปการเงินเข้าแชตส่วนตัวทันที">
+                <i data-lucide="send" style="width:11px;height:11px;"></i> ทดสอบส่ง
+              </button>
             </div>
           </div>
         </div>
@@ -965,6 +1032,11 @@ Object.assign(NEXUS.MOD_PIN, {
     bind('#btnFinAddIncome', () => this.openFinanceQuickEntryModal('income'));
     bind('#btnFinCreditSalaryNow', () => this._creditSalaryManually(ym));
     bind('#btnFinAdjustMonthSalary', () => this._openAdjustMonthSalaryModal(ym));
+    bind('#btnFinQuickTestBot', () => {
+      const btn = el.querySelector('#btnFinQuickTestBot');
+      const ch = (this._finData && this._finData.botPrefs && this._finData.botPrefs.channel) || 'telegram';
+      this._testSendFinanceBotAlert(ch, btn, null);
+    });
 
     // ตัวกรองช่องทางชำระเงินแบบ Dynamic
     el.querySelectorAll('#finChannelPills [data-fin-ch]').forEach(pill => {
@@ -1272,7 +1344,16 @@ Object.assign(NEXUS.MOD_PIN, {
               <span>เตือนซ้ำเช้าวันครบกำหนดบิล</span>
             </label>
           </div>
-          <span class="text-xs text-muted">การตั้งค่านี้ซิงก์ลง Google Sheets เพื่อใช้กับระบบบอทแจ้งเตือนอัตโนมัติ (ปลอดภัย ไม่ส่งเข้ากลุ่มแชต)</span>
+
+          <div class="fin-bot-test-bar">
+            <span class="text-xs text-muted" style="flex:1;min-width:190px;">
+              บันทึกค่าล่าสุดลง Google Sheets และส่งสรุปเข้าแชตส่วนตัว (DM เท่านั้น ไม่ส่งเข้ากลุ่ม)
+            </span>
+            <button type="button" id="btnFinTestBotAlert" class="btn btn-gold btn-sm" style="white-space:nowrap;">
+              <i data-lucide="send"></i> ทดสอบส่งแจ้งเตือนเข้าบอทตอนนี้
+            </button>
+          </div>
+          <div id="finBotTestStatus" class="fin-bot-test-status hidden" role="status"></div>
         </div>
       </form>
     `;
@@ -1377,7 +1458,7 @@ Object.assign(NEXUS.MOD_PIN, {
 
     renderSlipRows();
 
-    const saveSettings = async () => {
+    const applyDraftToFinanceData = () => {
       this._finData.salaryConfig = {
         autoCreditEnabled: Boolean((document.getElementById('finAutoCreditChk') || {}).checked),
         incomes: draftIncomes
@@ -1392,15 +1473,22 @@ Object.assign(NEXUS.MOD_PIN, {
         this._finData.salaryConfig.incomes = [{ id: 'inc_base', label: 'เงินเดือนพื้นฐาน', amount: 0 }];
       }
 
+      const preDaysEl = document.getElementById('finBotPreDays');
+      const rawPreDays = preDaysEl ? Number(preDaysEl.value) : 3;
+
       this._finData.botPrefs = {
         enabled: Boolean((document.getElementById('finBotEnabled') || {}).checked),
         channel: (document.getElementById('finBotChannel') || {}).value || 'telegram',
         notifyPayday: Boolean((document.getElementById('finBotPayday') || {}).checked),
-        notifyPreDueDays: Number((document.getElementById('finBotPreDays') || {}).value || 3),
+        notifyPreDueDays: Number.isFinite(rawPreDays) ? rawPreDays : 3,
         notifyDueToday: Boolean((document.getElementById('finBotDueToday') || {}).checked)
       };
 
       this._checkAutoCreditCurrentSalary();
+    };
+
+    const saveSettings = async () => {
+      applyDraftToFinanceData();
       NEXUS.UI.showLoading('กำลังบันทึกสลิปเงินเดือนและการตั้งค่า...');
       try {
         await this._saveFinanceData();
@@ -1412,10 +1500,91 @@ Object.assign(NEXUS.MOD_PIN, {
       }
     };
 
+    const btnTestBot = document.getElementById('btnFinTestBotAlert');
+    if (btnTestBot) {
+      btnTestBot.addEventListener('click', async () => {
+        if (this._finTestingBot) return;
+        const statusEl = document.getElementById('finBotTestStatus');
+        applyDraftToFinanceData();
+        const selectedChannel = (this._finData.botPrefs && this._finData.botPrefs.channel) || 'telegram';
+
+        if (statusEl) {
+          statusEl.className = 'fin-bot-test-status';
+          statusEl.textContent = 'กำลังบันทึกค่าล่าสุดและส่งข้อความทดสอบเข้าบอท...';
+          statusEl.classList.remove('hidden');
+        }
+
+        // บันทึกค่าสลิปและการตั้งค่าบอทล่าสุดขึ้น Google Sheets ก่อน เพื่อให้ฝั่ง Apps Script คำนวณจากยอดปัจจุบันทันที
+        await this._saveFinanceData(true);
+        await this._testSendFinanceBotAlert(selectedChannel, btnTestBot, statusEl);
+      });
+    }
+
     const form = document.getElementById('finSettingsForm');
     if (form) form.addEventListener('submit', (e) => { e.preventDefault(); saveSettings(); });
     const btnSave = document.getElementById('btnFinSaveSettings');
     if (btnSave) btnSave.addEventListener('click', saveSettings);
+  },
+
+  /**
+   * เรียก API finance_test_alert (16_Service_FinanceBot.gs) เพื่อทดสอบส่งข้อความการเงินเข้าแชตส่วนตัว
+   */
+  async _testSendFinanceBotAlert(channel, btnEl = null, statusEl = null) {
+    if (this._finTestingBot) return;
+    if (NEXUS.AUTH && typeof NEXUS.AUTH.isImpersonating === 'function' && NEXUS.AUTH.isImpersonating()) {
+      return NEXUS.UI.toast('ไม่สามารถทดสอบส่งแจ้งเตือนการเงินในโหมดจำลองมุมมองได้', 'error');
+    }
+
+    const esc = NEXUS.UI.escapeHtml;
+    const origHtml = btnEl ? btnEl.innerHTML : '';
+    const targetChannel = ['telegram', 'line', 'both'].includes(channel) ? channel : 'telegram';
+    this._finTestingBot = true;
+
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = `<i data-lucide="loader-2"></i> กำลังส่งทดสอบ...`;
+      if (window.lucide) window.lucide.createIcons({ nodes: [btnEl] });
+    }
+
+    try {
+      NEXUS.UI.showLoading(`กำลังส่งข้อความทดสอบเข้า ${this._finBotChannelLabel(targetChannel)}...`);
+      const res = await this.callApi('finance_test_alert', { channel: targetChannel });
+      const sentList = Array.isArray(res && res.sentChannels) ? res.sentChannels : [];
+      const warnings = Array.isArray(res && res.warnings) ? res.warnings : [];
+      const sentLabel = sentList.length > 0 ? sentList.join(' + ') : this._finBotChannelLabel(targetChannel);
+
+      if (warnings.length > 0) {
+        if (statusEl) {
+          statusEl.className = 'fin-bot-test-status is-warn';
+          statusEl.innerHTML = `✅ ส่งสำเร็จทาง <strong>${esc(sentLabel)}</strong> แล้ว • ⚠️ บางช่องทางแจ้งเตือน: ${esc(warnings.join(' | '))}`;
+          statusEl.classList.remove('hidden');
+        }
+        NEXUS.UI.toast(`ส่งทดสอบเข้า ${sentLabel} สำเร็จ (มีคำเตือนบางช่องทาง)`, 'warning');
+      } else {
+        if (statusEl) {
+          statusEl.className = 'fin-bot-test-status is-ok';
+          statusEl.innerHTML = `✅ ส่งข้อความทดสอบเข้า <strong>${esc(sentLabel)} (แชตส่วนตัว)</strong> เรียบร้อยแล้ว กรุณาตรวจสอบแชตของคุณ`;
+          statusEl.classList.remove('hidden');
+        }
+        NEXUS.UI.toast(`ส่งสรุปการเงินทดสอบเข้า ${sentLabel} แล้ว`, 'success');
+      }
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      if (statusEl) {
+        statusEl.className = 'fin-bot-test-status is-err';
+        statusEl.innerHTML = `❌ ส่งทดสอบไม่สำเร็จ: ${esc(msg)}`;
+        statusEl.classList.remove('hidden');
+      }
+      NEXUS.UI.toast(msg || 'ทดสอบส่งแจ้งเตือนไม่สำเร็จ', 'error');
+    } finally {
+      this._finTestingBot = false;
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.innerHTML = origHtml;
+        if (window.lucide) window.lucide.createIcons({ nodes: [btnEl] });
+      }
+      NEXUS.UI.hideLoading();
+    }
   },
 
   /* ==================== 6. Modal เพิ่ม / แก้ไข บิลประจำเดือน & รายการผ่อนชำระ ==================== */
