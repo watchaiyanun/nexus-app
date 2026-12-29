@@ -438,6 +438,37 @@ NEXUS.APP = {
     admin_console: 'ศูนย์ผู้ดูแลระบบ'
   },
 
+  async init() {
+    if (this._initialized) return;
+    this._initialized = true;
+
+    this._initTelegramMiniApp();
+    this._captureDeepLinkFromUrl();
+    this._initTheme();
+    this._patchRbacForCalendar();
+    this._patchMobileBottomNav();
+    this._hookSpotlightForCalendar();
+    this._bindGlobalControls();
+    this._bindGlobalStickySearch();
+    this._bindStickyScrollState();
+    this._bindModalAndDrawerDismiss();
+    this._checkBootDiagnostics();
+
+    try {
+      if (NEXUS.AUTH && typeof NEXUS.AUTH.init === 'function') {
+        NEXUS.AUTH.init();
+        const hasSession = await NEXUS.AUTH.checkSession();
+        if (hasSession) {
+          await this.onLoginSuccess();
+        }
+      }
+    } finally {
+      this._releaseBootAuthGuard();
+    }
+
+    if (window.lucide) window.lucide.createIcons();
+  },
+
   _initTelegramMiniApp() {
     try {
       const tgWebApp = window.Telegram && window.Telegram.WebApp;
@@ -2104,6 +2135,39 @@ NEXUS.APP = {
         (this.HERO_SUBTITLES && this.HERO_SUBTITLES[key]) ||
         (meta && meta.label) ||
         'Executive Command Center';
+    }
+  },
+
+  /* ==================== 9. Theme Switcher ==================== */
+
+  _initTheme() {
+    const saved = localStorage.getItem('nexus_theme') || 'light';
+    this._applyTheme(saved);
+  },
+
+  toggleTheme() {
+    const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    const next = current === 'dark' ? 'light' : 'dark';
+    this._applyTheme(next);
+    localStorage.setItem('nexus_theme', next);
+    NEXUS.UI.toast(next === 'dark' ? 'เปิดโหมดมืด (War Room Mode)' : 'กลับสู่โหมดสว่าง (Clean Light)', 'info');
+  },
+
+  _applyTheme(mode) {
+    const isDark = mode === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+
+    const btn = document.getElementById('btnThemeToggle');
+    if (btn) {
+      btn.setAttribute('title', isDark ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด (War Room)');
+      btn.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}"></i>`;
+      if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+    }
+
+    const sideBtn = document.getElementById('btnSidebarTheme') || document.getElementById('btnThemeToggleSidebar');
+    if (sideBtn) {
+      sideBtn.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}"></i><span>${isDark ? 'โหมดสว่าง (Light)' : 'โหมด War Room'}</span>`;
+      if (window.lucide) window.lucide.createIcons({ nodes: [sideBtn] });
     }
   },
 
