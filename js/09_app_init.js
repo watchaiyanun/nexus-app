@@ -1,7 +1,10 @@
 /**
- * js/09_app_init.js (v8.0 — Stats Hub Integration + Express Deep-Link Router + Telegram Mini App)
+ * js/09_app_init.js (v8.1 — Brand Home Click + Dynamic Hero Subtitle + Split Home Diagnostics)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * - [ใหม่] เชื่อมต่อโมดูลคลังสถิติและข้อมูล (stats / js/23_mod_stats.js) เข้า Router, Preload Sync, Local Cache, Live Search และคำสั่ง /stats
+ * - [ใหม่] ผูกคลิก/คีย์บอร์ดโลโก้ NEXUS มุมซ้ายบน (#btnHeroBrandHome) กลับหน้าแรกหรือเลื่อนขึ้นบนสุด
+ * - [ใหม่] อัปเดตชื่อหน้าปัจจุบันบนหัวแอป Navy & Gold (#heroPageSubtitle) และหยุดนาฬิกา Date Hub ทันทีเมื่อปิด Modal
+ * - [ใหม่] ตรวจสุขภาพไฟล์หน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js, js/03c_mod_home_datehub.js)
+ * - เชื่อมต่อโมดูลคลังสถิติและข้อมูล (stats / js/23_mod_stats.js) เข้า Router, Preload Sync, Local Cache, Live Search และคำสั่ง /stats
  * - รองรับ Deep Link จาก Telegram Mini App (#personal_pin?certDoc=...&purpose=...) จดจำคำสั่งข้ามหน้าล็อกอินและหน้าปลดล็อก PIN
  * - ควบคุมแถบค้นหากลางล็อกติดด้านบนทุกหน้า + กล่องผลลัพธ์สดแบบลอย (Live Dropdown) + ปุ่มสแกน QR เปิดกล้องทันที
  * - จัดการหัวแอป Executive Navy & Gold (หน้าแรก) และ Subpage Topbar (หน้าย่อย) ไม่ซ้ำซ้อน
@@ -258,6 +261,10 @@ NEXUS.UI = Object.assign(
     },
 
     closeModal() {
+      // หยุดตัวจับเวลานาฬิกาสดของหน้าต่าง Smart Date Hub ทันทีเมื่อปิด Modal
+      if (NEXUS.MOD_HOME && typeof NEXUS.MOD_HOME._stopDateHubClock === 'function') {
+        NEXUS.MOD_HOME._stopDateHubClock();
+      }
       const backdrop = document.getElementById('globalModalBackdrop');
       if (backdrop) {
         backdrop.classList.add('hidden');
@@ -416,35 +423,19 @@ NEXUS.APP = {
     admin_console: 'แอดมิน'
   },
 
-  async init() {
-    if (this._initialized) return;
-    this._initialized = true;
-
-    this._initTelegramMiniApp();
-    this._captureDeepLinkFromUrl();
-    this._initTheme();
-    this._patchRbacForCalendar();
-    this._patchMobileBottomNav();
-    this._hookSpotlightForCalendar();
-    this._bindGlobalControls();
-    this._bindGlobalStickySearch();
-    this._bindStickyScrollState();
-    this._bindModalAndDrawerDismiss();
-    this._checkBootDiagnostics();
-
-    try {
-      if (NEXUS.AUTH && typeof NEXUS.AUTH.init === 'function') {
-        NEXUS.AUTH.init();
-        const hasSession = await NEXUS.AUTH.checkSession();
-        if (hasSession) {
-          await this.onLoginSuccess();
-        }
-      }
-    } finally {
-      this._releaseBootAuthGuard();
-    }
-
-    if (window.lucide) window.lucide.createIcons();
+  // ชื่อรองกระชับสำหรับแสดงใต้โลโก้ NEXUS บนหัวแอป Navy & Gold (#heroPageSubtitle) ตามหน้าที่เปิดอยู่
+  HERO_SUBTITLES: {
+    home: 'Executive Command Center',
+    calendar: 'ปฏิทิน • Google Calendar',
+    vault: 'คลังเอกสาร • Smart Vault',
+    stats: 'คลังสถิติ • Stats Hub',
+    multidrive: 'Multi-Drive',
+    portal: 'ศูนย์รวมระบบ • Web Portal',
+    notes: 'สมุดโน้ต • Smart Notes',
+    portfolio: 'แฟ้มประวัติผลงาน',
+    tools: 'เครื่องมือด่วน',
+    personal_pin: 'คลังลับ PIN',
+    admin_console: 'ศูนย์ผู้ดูแลระบบ'
   },
 
   _initTelegramMiniApp() {
@@ -2098,41 +2089,21 @@ NEXUS.APP = {
   },
 
   _updateHeaderTitle(tab) {
-    const meta = NEXUS.RBAC.getAppMeta(tab);
+    const key = String(tab || 'home').trim();
+    const meta = NEXUS.RBAC && typeof NEXUS.RBAC.getAppMeta === 'function'
+      ? NEXUS.RBAC.getAppMeta(key)
+      : null;
+
     const titleEl = document.getElementById('headerPageTitle') || document.getElementById('pageTitle');
     if (titleEl && meta) titleEl.textContent = meta.label;
-  },
 
-  /* ==================== 9. Theme Switcher ==================== */
-
-  _initTheme() {
-    const saved = localStorage.getItem('nexus_theme') || 'light';
-    this._applyTheme(saved);
-  },
-
-  toggleTheme() {
-    const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-    const next = current === 'dark' ? 'light' : 'dark';
-    this._applyTheme(next);
-    localStorage.setItem('nexus_theme', next);
-    NEXUS.UI.toast(next === 'dark' ? 'เปิดโหมดมืด (War Room Mode)' : 'กลับสู่โหมดสว่าง (Clean Light)', 'info');
-  },
-
-  _applyTheme(mode) {
-    const isDark = mode === 'dark';
-    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-
-    const btn = document.getElementById('btnThemeToggle');
-    if (btn) {
-      btn.setAttribute('title', isDark ? 'สลับเป็นโหมดสว่าง' : 'สลับเป็นโหมดมืด (War Room)');
-      btn.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}"></i>`;
-      if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
-    }
-
-    const sideBtn = document.getElementById('btnSidebarTheme') || document.getElementById('btnThemeToggleSidebar');
-    if (sideBtn) {
-      sideBtn.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}"></i><span>${isDark ? 'โหมดสว่าง (Light)' : 'โหมด War Room'}</span>`;
-      if (window.lucide) window.lucide.createIcons({ nodes: [sideBtn] });
+    // อัปเดตข้อความรองใต้โลโก้ NEXUS ให้ตรงกับหน้าปัจจุบัน
+    const heroSubEl = document.getElementById('heroPageSubtitle');
+    if (heroSubEl) {
+      heroSubEl.textContent =
+        (this.HERO_SUBTITLES && this.HERO_SUBTITLES[key]) ||
+        (meta && meta.label) ||
+        'Executive Command Center';
     }
   },
 
@@ -2146,6 +2117,40 @@ NEXUS.APP = {
     document.querySelectorAll('#btnGlobalRefresh, #btnHeroSync, #btnSyncAll').forEach(btn => {
       btn.addEventListener('click', () => this.syncAllData(false));
     });
+
+    // คลิก/กดคีย์บอร์ดที่โลโก้ NEXUS มุมซ้ายบน เพื่อกลับหน้าแรก หรือเลื่อนขึ้นบนสุดหากอยู่หน้าแรกอยู่แล้ว
+    const btnHeroBrandHome = document.getElementById('btnHeroBrandHome');
+    if (btnHeroBrandHome) {
+      btnHeroBrandHome.setAttribute('role', 'button');
+      btnHeroBrandHome.setAttribute('tabindex', '0');
+
+      const goHomeOrTop = () => {
+        try {
+          if (!NEXUS.AUTH || !NEXUS.AUTH.getActiveUser()) return;
+          if (NEXUS.STATE.activeTab === 'home') {
+            this._closeMobileSidebar();
+            this.closeSearchDropdown();
+            const mainWrap = this._getMainContainer();
+            if (mainWrap && typeof mainWrap.scrollTo === 'function') {
+              mainWrap.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } else {
+            this.navigate('home');
+          }
+        } catch (err) {
+          console.warn('btnHeroBrandHome:', err);
+        }
+      };
+
+      btnHeroBrandHome.addEventListener('click', goHomeOrTop);
+      btnHeroBrandHome.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          goHomeOrTop();
+        }
+      });
+    }
 
     const btnHeroNotif = document.getElementById('btnHeroNotif');
     if (btnHeroNotif) {
@@ -2359,6 +2364,14 @@ NEXUS.APP = {
         failedFiles.push(c.file);
       }
     });
+
+    // ตรวจไฟล์ส่วนขยายหน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js และ js/03c_mod_home_datehub.js)
+    if ((!NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME._renderPortalHomeCard !== 'function') && !failedFiles.includes('js/03b_mod_home_widgets.js')) {
+      failedFiles.push('js/03b_mod_home_widgets.js');
+    }
+    if ((!NEXUS.PAYDAY || !NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME.openDateHubModal !== 'function') && !failedFiles.includes('js/03c_mod_home_datehub.js')) {
+      failedFiles.push('js/03c_mod_home_datehub.js');
+    }
 
     if (failedFiles.length === 0) {
       banner.classList.add('hidden');
