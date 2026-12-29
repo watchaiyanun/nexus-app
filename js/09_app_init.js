@@ -1,8 +1,8 @@
 /**
- * js/09_app_init.js (v8.4 — Fix Boot Diagnostic Block + Phase 4 GP7 Career & A4 Builder + Quick /gp7 Command)
+ * js/09_app_init.js (v8.5 — Multi-QR ULTRA Engine Diagnostics + Phase 4 GP7 Career & A4 Builder)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * - [ใหม่] ตรวจสุขภาพไฟล์ประวัติ ก.พ.7 และตัวจัดเล่ม A4 (js/07d_mod_pin_career.js, js/07e_mod_pin_career_a4.js)
- * - [ใหม่] เพิ่มคำสั่งด่วน /gp7 ทั้งในแถบค้นหากลางและ Spotlight เพื่อสลับเข้าแท็บ ก.พ.7 & อบรม (ยังคงล็อกด้วย PIN ตามมาตรฐาน PDPA)
+ * - [ใหม่] ตรวจสุขภาพไฟล์เครื่องยนต์ Multi-QR ULTRA (js/12b_qr_engine_pro.js) และอัปเดตคำสั่งด่วน /qr
+ * - ตรวจสุขภาพไฟล์ประวัติ ก.พ.7 และตัวจัดเล่ม A4 (js/07d_mod_pin_career.js, js/07e_mod_pin_career_a4.js)
  * - ตรวจสุขภาพไฟล์คลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js, js/07c_mod_pin_finance.js) และคำสั่งด่วน /finance
  * - ผูกคลิก/คีย์บอร์ดโลโก้ NEXUS มุมซ้ายบน (#btnHeroBrandHome) กลับหน้าแรกหรือเลื่อนขึ้นบนสุด
  * - อัปเดตชื่อหน้าปัจจุบันบนหัวแอป Navy & Gold (#heroPageSubtitle) และหยุดนาฬิกา Date Hub ทันทีเมื่อปิด Modal
@@ -876,12 +876,12 @@ NEXUS.APP = {
     }
     slashCommands.push({
       group: 'คำสั่งด่วน',
-      title: '/qr — สแกน QR Code ด้วยกล้อง',
-      sub: 'เปิดกล้อง QR ↔ Web Bridge ทันที',
+      title: '/qr — สแกน Multi-QR ULTRA (จับหลายโค้ดพร้อมกัน + AR)',
+      sub: 'เปิดกล้อง Full HD สแกนพร้อมกัน 3–16 QR โปสเตอร์ / ตรวจลิงก์ปลอม / แผ่นรวม A4',
       icon: 'scan-line',
       bg: '#c2410c',
-      badge: 'QR',
-      keywords: '/qr /scan สแกน คิวอาร์โค้ด กล้อง',
+      badge: 'QR ULTRA',
+      keywords: '/qr /scan สแกน คิวอาร์โค้ด กล้อง โปสเตอร์ multi บาร์โค้ด',
       run: () => this.openInstantQrScanner()
     });
     slashCommands.push({
@@ -2511,6 +2511,11 @@ NEXUS.APP = {
     }
     if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openCareerA4BuilderModal !== 'function') && !failedFiles.includes('js/07e_mod_pin_career_a4.js')) {
       failedFiles.push('js/07e_mod_pin_career_a4.js');
+    }
+
+    // ตรวจไฟล์เครื่องยนต์ Multi-QR ULTRA ที่แยกใหม่ (js/12b_qr_engine_pro.js)
+    if ((!NEXUS.QR_ENGINE || typeof NEXUS.QR_ENGINE.scanCanvas !== 'function') && !failedFiles.includes('js/12b_qr_engine_pro.js')) {
+      failedFiles.push('js/12b_qr_engine_pro.js');
     }
 
     if (failedFiles.length === 0) {
