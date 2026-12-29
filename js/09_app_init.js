@@ -1,11 +1,11 @@
 /**
- * js/09_app_init.js (v8.1 — Brand Home Click + Dynamic Hero Subtitle + Split Home Diagnostics)
+ * js/09_app_init.js (v8.2 — Split PIN Wallet Diagnostics & Quick /finance Command)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * - [ใหม่] ผูกคลิก/คีย์บอร์ดโลโก้ NEXUS มุมซ้ายบน (#btnHeroBrandHome) กลับหน้าแรกหรือเลื่อนขึ้นบนสุด
- * - [ใหม่] อัปเดตชื่อหน้าปัจจุบันบนหัวแอป Navy & Gold (#heroPageSubtitle) และหยุดนาฬิกา Date Hub ทันทีเมื่อปิด Modal
- * - [ใหม่] ตรวจสุขภาพไฟล์หน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js, js/03c_mod_home_datehub.js)
- * - เชื่อมต่อโมดูลคลังสถิติและข้อมูล (stats / js/23_mod_stats.js) เข้า Router, Preload Sync, Local Cache, Live Search และคำสั่ง /stats
- * - รองรับ Deep Link จาก Telegram Mini App (#personal_pin?certDoc=...&purpose=...) จดจำคำสั่งข้ามหน้าล็อกอินและหน้าปลดล็อก PIN
+ * - [ใหม่] ตรวจสุขภาพไฟล์คลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js, js/07c_mod_pin_finance.js)
+ * - [ใหม่] เพิ่มคำสั่งด่วน /finance ในแถบค้นหากลาง เพื่อสลับเข้าแท็บการเงิน & บิล (ยังคงล็อกด้วย PIN ตามมาตรฐาน PDPA)
+ * - ผูกคลิก/คีย์บอร์ดโลโก้ NEXUS มุมซ้ายบน (#btnHeroBrandHome) กลับหน้าแรกหรือเลื่อนขึ้นบนสุด
+ * - อัปเดตชื่อหน้าปัจจุบันบนหัวแอป Navy & Gold (#heroPageSubtitle) และหยุดนาฬิกา Date Hub ทันทีเมื่อปิด Modal
+ * - ตรวจสุขภาพไฟล์หน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js, js/03c_mod_home_datehub.js)
  * - ควบคุมแถบค้นหากลางล็อกติดด้านบนทุกหน้า + กล่องผลลัพธ์สดแบบลอย (Live Dropdown) + ปุ่มสแกน QR เปิดกล้องทันที
  * - จัดการหัวแอป Executive Navy & Gold (หน้าแรก) และ Subpage Topbar (หน้าย่อย) ไม่ซ้ำซ้อน
  * - ทำงานร่วมกับ Pre-Paint Script ใน index.html (Anti-Flicker Boot Guard + Smart SWR Diff)
@@ -434,7 +434,7 @@ NEXUS.APP = {
     notes: 'สมุดโน้ต • Smart Notes',
     portfolio: 'แฟ้มประวัติผลงาน',
     tools: 'เครื่องมือด่วน',
-    personal_pin: 'คลังลับ PIN',
+    personal_pin: 'คลังลับ PIN • บัตร การเงิน & ก.พ.7',
     admin_console: 'ศูนย์ผู้ดูแลระบบ'
   },
 
@@ -805,6 +805,7 @@ NEXUS.APP = {
     const canNotes = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('notes');
     const canVault = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('vault');
     const canStats = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('stats');
+    const canPin = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('personal_pin');
 
     const slashCommands = [];
     if (canCalendar) {
@@ -842,6 +843,21 @@ NEXUS.APP = {
         badge: 'สถิติ',
         keywords: '/stats /data สถิติ excel dashboard site ข้อมูล',
         run: () => this.navigate('stats')
+      });
+    }
+    if (canPin && !(NEXUS.AUTH && NEXUS.AUTH.isImpersonating())) {
+      slashCommands.push({
+        group: 'คำสั่งด่วน',
+        title: '/finance — เปิดแท็บการเงิน & บิลในคลังลับ PIN',
+        sub: 'เช็กเงินเดือนเข้าอัตโนมัติ บิลประจำเดือน และรายการผ่อน (ต้องปลดล็อก PIN)',
+        icon: 'banknote',
+        bg: '#0f766e',
+        badge: 'คลังลับ',
+        keywords: '/finance /bill /salary การเงิน เงินเดือน บิล ผ่อน',
+        run: () => {
+          if (NEXUS.MOD_PIN) NEXUS.MOD_PIN._activeMainTab = 'finance';
+          this.navigate('personal_pin');
+        }
       });
     }
     slashCommands.push({
@@ -2435,6 +2451,14 @@ NEXUS.APP = {
     }
     if ((!NEXUS.PAYDAY || !NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME.openDateHubModal !== 'function') && !failedFiles.includes('js/03c_mod_home_datehub.js')) {
       failedFiles.push('js/03c_mod_home_datehub.js');
+    }
+
+    // ตรวจไฟล์ส่วนขยายคลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js และ js/07c_mod_pin_finance.js)
+    if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openDocPreview !== 'function' || typeof NEXUS.MOD_PIN.openFormModal !== 'function') && !failedFiles.includes('js/07b_mod_pin_forms.js')) {
+      failedFiles.push('js/07b_mod_pin_forms.js');
+    }
+    if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN._renderFinanceTabHtml !== 'function') && !failedFiles.includes('js/07c_mod_pin_finance.js')) {
+      failedFiles.push('js/07c_mod_pin_finance.js');
     }
 
     if (failedFiles.length === 0) {
