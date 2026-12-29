@@ -11,7 +11,7 @@
  *   3. Auto Low-Light Brightness Estimator (estimateBrightness): วัดความสว่างเฟรมเพื่อเตือนเปิดไฟฉายเมื่อห้องมืด
  *   4. Spatial Grid Sorter + Spatial Poster Label Cropper + Zero-Trust Quishing Cyber Shield + Deep Payload Parser
  */
-window.NEXUS = window.NEXUS || {};
+window.NEXUS = window.NEXUS || {}; 
 
 NEXUS.QR_ENGINE = {
   _nativeDetector: null,
