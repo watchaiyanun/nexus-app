@@ -1,14 +1,13 @@
 /**
- * js/03_mod_home.js (v8.1 — Unified Command Hero + Natural Omnibox + Agile Checklist Suite)
+ * js/03_mod_home.js (v8.2 — Executive Categorized Portal Hub + Unified Command Hero + Agile Checklist)
  * หน้าแรกโฉมผู้บริหาร NEXUS (Command Center)
- * - [ใหม่] Unified Command Hero: ยุบ Briefing Strip + KPI + Natural Omnibox เป็นกล่องบัญชาการเดียวไร้ความซ้ำซ้อน
- *   • แถวบน: Status Pills บรรทัดเดียว (ปฏิทิน + เวลาว่าง | งานค้างด่วน | เรดาร์ PIN PDPA-Safe)
- *   • แถวล่าง: Natural Omnibox สั่งงานภาษาคนบรรทัดเดียวลง Google Calendar + Checklist ทันที (ซ่อนตัวอย่างอัตโนมัติเมื่อไม่ได้โฟกัส)
+ * - [อัปเกรด v8.2] ศูนย์รวมระบบงานด่วนโฉมใหม่: แยกกลุ่มตามหมวดหมู่ชัดเจน + แท็บกรองหมวดไม่กระพริบ + ไอคอน Squircle ไล่เฉด (แก้ปัญหาโลโก้ G ซ้ำกัน) + อ่านชื่อเต็ม 2 บรรทัด + ปุ่มก๊อปลิงก์/QR บนการ์ด
+ * - Unified Command Hero: รวม Status Pills (ปฏิทิน+เวลาว่าง | งานค้างด่วน | เรดาร์ PIN PDPA-Safe) + Natural Omnibox ในกล่องเดียว
  * - การ์ดวันที่ 2 ภาษาเต็มความกว้าง (Signature Calendar Plaque: ไทย + อังกฤษ + Live Sync Pill)
  * - ปฏิทินวันนี้แบบ Vertical Time-Rail พร้อมไฮไลต์นัดปัจจุบัน/ถัดไป + อัปเดตเฉพาะจุดไม่กระพริบ
  * - เครื่องมือโปรดแบบ Floating 2.5D Glossy Squircles (4x2 ปรับแต่งได้สูงสุด 12 รายการ)
  * - Quick Capture (Segmented Control) + Agile Checklist (แก้ด่วนในบรรทัด, ระดับความสำคัญ, วันส่ง, โยนเข้า Calendar, สรุป LINE, Undo)
- * - สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด (ภาพตัวอย่างจิ๋ว) และศูนย์รวมระบบงานด่วน (โลโก้จริงของเว็บ)
+ * - สมุดโน้ตล่าสุด และคลังเอกสารล่าสุด (ภาพตัวอย่างจิ๋ว)
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -35,6 +34,9 @@ NEXUS.MOD_HOME = {
   _walletRadarFetching: false,
   _walletRadarFetchedKey: '',
   _walletRadarUnsupported: false,
+
+  // สถานะแท็บหมวดหมู่ของวิดเจ็ต "ศูนย์รวมระบบงานด่วน"
+  _portalCatFilter: 'all',
 
   TH_DAYS_FULL: ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'],
   TH_MONTHS_FULL: [
@@ -65,16 +67,19 @@ NEXUS.MOD_HOME = {
     'app:personal_pin'
   ],
 
-  /* ==================== 0. Scoped CSS สำหรับ Unified Command Hero ==================== */
+  /* ==================== 0. Scoped CSS (Unified Command Hero + Redesigned Portal Hub) ==================== */
 
   _injectExecutiveStylesOnce() {
-    if (document.getElementById('nxHomeV81Styles')) return;
-    const oldStyle = document.getElementById('nxHomeV8Styles');
-    if (oldStyle) oldStyle.remove();
+    if (document.getElementById('nxHomeV82Styles')) return;
+    ['nxHomeV8Styles', 'nxHomeV81Styles'].forEach(oldId => {
+      const el = document.getElementById(oldId);
+      if (el) el.remove();
+    });
 
     const style = document.createElement('style');
-    style.id = 'nxHomeV81Styles';
+    style.id = 'nxHomeV82Styles';
     style.textContent = `
+      /* ==================== Unified Command Hero ==================== */
       .nx-cmd-hero {
         border-radius: var(--radius-md, 18px);
         background: var(--bg-surface, #ffffff);
@@ -95,7 +100,6 @@ NEXUS.MOD_HOME = {
         background: linear-gradient(90deg, #0f2544 0%, #2563eb 48%, #d97706 100%);
       }
 
-      /* Top Status Pills Row */
       .nx-hero-pills {
         display: flex;
         align-items: center;
@@ -132,11 +136,7 @@ NEXUS.MOD_HOME = {
         flex-shrink: 0;
       }
       .nx-hero-pill-ico svg { width: 15px; height: 15px; }
-      .nx-hero-pill-main {
-        font-weight: 700;
-        white-space: nowrap;
-        flex-shrink: 0;
-      }
+      .nx-hero-pill-main { font-weight: 700; white-space: nowrap; flex-shrink: 0; }
       .nx-hero-pill-detail {
         color: var(--text-secondary, #475569);
         white-space: nowrap;
@@ -144,21 +144,12 @@ NEXUS.MOD_HOME = {
         text-overflow: ellipsis;
         max-width: 240px;
       }
-      .nx-hero-pill-sep {
-        color: var(--text-muted, #94a3b8);
-        flex-shrink: 0;
-      }
-      .nx-hero-pill-chev {
-        width: 13px;
-        height: 13px;
-        color: var(--text-muted, #94a3b8);
-        flex-shrink: 0;
-      }
+      .nx-hero-pill-sep { color: var(--text-muted, #94a3b8); flex-shrink: 0; }
+      .nx-hero-pill-chev { width: 13px; height: 13px; color: var(--text-muted, #94a3b8); flex-shrink: 0; }
       .nx-hero-pill.pill-live .nx-hero-pill-main { color: #15803d; }
       [data-theme="dark"] .nx-hero-pill.pill-live .nx-hero-pill-main { color: #4ade80; }
       .nx-hero-pill.pill-pin-right { margin-left: auto; }
 
-      /* Subtle Divider inside Hero */
       .nx-hero-divider {
         height: 1px;
         background: var(--border-color, #e2e8f0);
@@ -166,12 +157,7 @@ NEXUS.MOD_HOME = {
         opacity: 0.85;
       }
 
-      /* Clean Single-Border Omnibox */
-      .nx-omnibox-form {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
+      .nx-omnibox-form { display: flex; align-items: center; gap: 8px; }
       .nx-omnibox-input-wrap {
         flex: 1;
         min-width: 0;
@@ -206,9 +192,7 @@ NEXUS.MOD_HOME = {
         min-height: 0 !important;
         font-family: inherit;
       }
-      #homeOmniboxCard input.nx-omnibox-input::placeholder {
-        color: var(--text-muted, #94a3b8);
-      }
+      #homeOmniboxCard input.nx-omnibox-input::placeholder { color: var(--text-muted, #94a3b8); }
       .nx-omni-ex-toggle {
         border: none;
         background: transparent;
@@ -228,7 +212,6 @@ NEXUS.MOD_HOME = {
         color: var(--text-primary, #0f172a);
       }
 
-      /* Live Parse Preview & Examples Drawer */
       .nx-omnibox-preview {
         margin-top: 9px;
         padding-top: 9px;
@@ -239,12 +222,7 @@ NEXUS.MOD_HOME = {
         flex-wrap: wrap;
         gap: 8px;
       }
-      .nx-omni-chips {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 6px;
-      }
+      .nx-omni-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
       .nx-omni-chip {
         display: inline-flex;
         align-items: center;
@@ -288,10 +266,7 @@ NEXUS.MOD_HOME = {
         transition: all 0.15s ease;
         white-space: nowrap;
       }
-      .nx-omni-mode-btn.active {
-        background: var(--navy-800, #0f2544);
-        color: #ffffff;
-      }
+      .nx-omni-mode-btn.active { background: var(--navy-800, #0f2544); color: #ffffff; }
       .nx-omni-examples {
         display: flex;
         align-items: center;
@@ -311,10 +286,268 @@ NEXUS.MOD_HOME = {
         cursor: pointer;
         transition: border-color 0.15s ease, color 0.15s ease;
       }
-      .nx-omni-ex-btn:hover {
-        border-color: var(--gold-500, #d97706);
+      .nx-omni-ex-btn:hover { border-color: var(--gold-500, #d97706); color: var(--text-primary, #0f172a); }
+
+      /* ==================== Redesigned Portal Hub (v8.2) ==================== */
+      .nx-pt-filter-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--border-color, #e2e8f0);
+      }
+      .nx-pt-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 12px;
+        border-radius: 99px;
+        border: 1px solid var(--border-color, #e2e8f0);
+        background: var(--bg-subtle, #f8fafc);
+        color: var(--text-secondary, #475569);
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .nx-pt-tab:hover {
+        border-color: var(--navy-600, #1e3a8a);
         color: var(--text-primary, #0f172a);
       }
+      .nx-pt-tab.active {
+        background: var(--navy-800, #0f2544);
+        border-color: var(--navy-800, #0f2544);
+        color: #ffffff;
+        box-shadow: 0 3px 10px rgba(15, 37, 68, 0.2);
+      }
+      .nx-pt-tab-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 99px;
+        flex-shrink: 0;
+      }
+      .nx-pt-tab.active .nx-pt-tab-dot {
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.45);
+      }
+      .nx-pt-tab-cnt {
+        font-size: 0.7rem;
+        padding: 1px 6px;
+        border-radius: 99px;
+        background: rgba(15, 23, 42, 0.08);
+        color: inherit;
+      }
+      .nx-pt-tab.active .nx-pt-tab-cnt {
+        background: rgba(255, 255, 255, 0.2);
+        color: #ffffff;
+      }
+
+      .nx-pt-groups-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .nx-pt-group-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 9px;
+      }
+      .nx-pt-group-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        padding: 3px 10px;
+        border-radius: 99px;
+        background: var(--grp-bg, rgba(37, 99, 235, 0.1));
+        color: var(--grp-color, #1d4ed8);
+      }
+      .nx-pt-group-badge svg { width: 13px; height: 13px; }
+      .nx-pt-group-line {
+        flex: 1;
+        height: 1px;
+        background: linear-gradient(90deg, var(--border-color, #e2e8f0) 0%, transparent 100%);
+      }
+
+      .nx-pt-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+        gap: 11px;
+      }
+      .nx-pt-card {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 13px;
+        border-radius: 14px;
+        background: var(--bg-surface, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        text-align: left;
+        cursor: pointer;
+        overflow: hidden;
+        transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+      }
+      .nx-pt-card::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 10px;
+        bottom: 10px;
+        width: 3.5px;
+        border-radius: 0 4px 4px 0;
+        background: var(--pt-accent, #1d4ed8);
+        opacity: 0.85;
+        transition: top 0.16s ease, bottom 0.16s ease, opacity 0.16s ease;
+      }
+      .nx-pt-card:hover {
+        transform: translateY(-2px);
+        border-color: var(--pt-accent, #1d4ed8);
+        box-shadow: 0 10px 24px rgba(15, 37, 68, 0.09);
+      }
+      .nx-pt-card:hover::before {
+        top: 0;
+        bottom: 0;
+        opacity: 1;
+      }
+      .nx-pt-card:focus-visible {
+        outline: 2px solid var(--gold-500, #d97706);
+        outline-offset: 2px;
+      }
+      [data-theme="dark"] .nx-pt-card {
+        background: rgba(30, 41, 59, 0.55);
+      }
+      [data-theme="dark"] .nx-pt-card:hover {
+        background: rgba(30, 41, 59, 0.92);
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+      }
+
+      /* Vibrant 2.5D Icon Tile */
+      .nx-pt-tile {
+        position: relative;
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: #ffffff;
+        background: var(--pt-grad, linear-gradient(145deg, #1d4ed8 0%, #0f2544 100%));
+        box-shadow: 0 6px 14px -4px var(--pt-glow, rgba(29, 78, 216, 0.45)), inset 0 1px 1px rgba(255, 255, 255, 0.35);
+        overflow: hidden;
+      }
+      .nx-pt-tile svg { width: 20px; height: 20px; position: relative; z-index: 1; }
+      .nx-pt-tile.has-real-fav {
+        background: #ffffff;
+        border: 1px solid var(--border-color, #e2e8f0);
+        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.07);
+      }
+      .nx-pt-tile-img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        padding: 7px;
+        background: #ffffff;
+        opacity: 0;
+        transition: opacity 0.18s ease;
+        z-index: 2;
+      }
+      .nx-pt-tile-img.is-loaded { opacity: 1; }
+
+      .nx-pt-body {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .nx-pt-title-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 5px;
+      }
+      .nx-pt-title {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: var(--text-primary, #0f172a);
+        line-height: 1.32;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
+      }
+      .nx-pt-pin {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--gold-500, #d97706);
+        flex-shrink: 0;
+        margin-top: 2px;
+      }
+      .nx-pt-pin svg { width: 13px; height: 13px; fill: rgba(217, 119, 6, 0.22); }
+      .nx-pt-sub {
+        font-size: 0.74rem;
+        color: var(--text-muted, #64748b);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Right Action Cluster on Portal Card */
+      .nx-pt-right {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+      .nx-pt-launch-arrow {
+        width: 16px;
+        height: 16px;
+        color: var(--text-muted, #94a3b8);
+        transition: transform 0.16s ease, color 0.16s ease;
+      }
+      .nx-pt-card:hover .nx-pt-launch-arrow {
+        color: var(--pt-accent, #1d4ed8);
+        transform: translate(2px, -2px);
+      }
+      .nx-pt-quick-acts {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        opacity: 0.55;
+        transition: opacity 0.15s ease;
+      }
+      .nx-pt-card:hover .nx-pt-quick-acts { opacity: 1; }
+      .nx-pt-mini-btn {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text-muted, #64748b);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+      }
+      .nx-pt-mini-btn:hover {
+        background: var(--bg-subtle, #f1f5f9);
+        border-color: var(--border-color, #cbd5e1);
+        color: var(--text-primary, #0f172a);
+      }
+      .nx-pt-mini-btn svg { width: 13px; height: 13px; }
 
       @keyframes nxPulseHighlight {
         0% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.45); }
@@ -332,6 +565,8 @@ NEXUS.MOD_HOME = {
         .nx-hero-pill.pill-pin-right { margin-left: 0; }
         .nx-hero-pill-detail { max-width: none; flex: 1; }
         .nx-omnibox-form { flex-direction: column; align-items: stretch; }
+        .nx-pt-grid { grid-template-columns: 1fr; gap: 9px; }
+        .nx-pt-quick-acts { opacity: 1; }
       }
     `;
     document.head.appendChild(style);
@@ -462,8 +697,8 @@ NEXUS.MOD_HOME = {
             </div>
           ` : ''}
 
-          <!-- ==================== 7. ศูนย์รวมระบบงานด่วน (App Chips + Real Favicons) ==================== -->
-          ${canPortal ? this._renderPortalHomeCard(allPortal) : ''}
+          <!-- ==================== 7. ศูนย์รวมระบบงานด่วน (v8.2 Categorized Executive Portal Hub) ==================== -->
+          ${canPortal ? this._renderPortalHomeCard(allPortal, isImp) : ''}
         </div>
       </div>
     `;
@@ -485,7 +720,6 @@ NEXUS.MOD_HOME = {
 
     return `
       <section class="nx-cmd-hero" id="homeOmniboxCard">
-        <!-- แถวบน: Status Pills สรุป 30 วินาที (รวมปฏิทิน+เวลาว่าง | งานค้างด่วน | PIN PDPA-Safe) -->
         <div class="nx-hero-pills" id="homeCommandHeroPills">
           ${this._renderCommandHeroPillsInnerHtml({ canCalendar, canChecklist, canPin, isImp, todayEvents, todayStats, allChecklist })}
         </div>
@@ -493,7 +727,6 @@ NEXUS.MOD_HOME = {
         ${showOmnibox ? `
           <div class="nx-hero-divider"></div>
 
-          <!-- แถวล่าง: Natural Omnibox (ขอบชั้นเดียวสะอาดตา + ซ่อนตัวอย่างอัตโนมัติ) -->
           <form id="homeOmniboxForm" class="nx-omnibox-form" autocomplete="off">
             <div class="nx-omnibox-input-wrap">
               <i data-lucide="terminal" style="width:16px;height:16px;color:var(--gold-500);flex-shrink:0;"></i>
@@ -547,7 +780,6 @@ NEXUS.MOD_HOME = {
     const esc = NEXUS.UI.escapeHtml;
     const pills = [];
 
-    // 1. Pill ปฏิทินวันนี้ + นัดถัดไป + เวลาว่าง (ยุบ 3 การ์ดซ้ำเหลือ 1 Pill)
     if (canCalendar) {
       const nextDetail = this._getDetailedNextEvent(todayEvents);
       const freeHrs = Number(todayStats && todayStats.freeHours != null ? todayStats.freeHours : 8.5);
@@ -586,7 +818,6 @@ NEXUS.MOD_HOME = {
       `);
     }
 
-    // 2. Pill งานค้าง + งานด่วน (ยุบ 2 การ์ดซ้ำเหลือ 1 Pill)
     if (canChecklist) {
       const todayYmd = this._todayYmd();
       const sortedPending = this._sortChecklistItems((allChecklist || []).filter(x => !x.done));
@@ -640,7 +871,6 @@ NEXUS.MOD_HOME = {
       `);
     }
 
-    // 3. Pill เรดาร์เอกสารใกล้หมดอายุ (PDPA-Safe — กระชับเมื่อปกติ, เด่นชัดเมื่อมีเอกสารใกล้หมดอายุ)
     if (canPin && !isImp) {
       const radar = this._getWalletExpirySummary();
       let accent = '#64748b';
@@ -748,7 +978,6 @@ NEXUS.MOD_HOME = {
     if (window.lucide) window.lucide.createIcons({ nodes: [pillsHost] });
   },
 
-  // Alias เพื่อความเข้ากันได้ย้อนหลัง
   _updateBriefingStripDom() {
     this._updateCommandHeroStatusDom();
   },
@@ -901,7 +1130,6 @@ NEXUS.MOD_HOME = {
   _renderOmniboxPreviewHtml(parsed, { canCalendar, canChecklist }) {
     const esc = NEXUS.UI.escapeHtml;
 
-    // เมื่อช่องพิมพ์ว่าง -> ซ่อนแถวตัวอย่างเพื่อความคลีน จะโชว์เฉพาะเมื่อคลิกโฟกัสหรือกดปุ่ม "ตัวอย่าง"
     if (!parsed.raw.trim()) {
       if (!this._omniShowExamples) return '';
       const examples = [
@@ -978,7 +1206,6 @@ NEXUS.MOD_HOME = {
 
     let s = raw;
 
-    // 1. ระดับความสำคัญ (!ด่วนมาก, !ด่วน, !สำคัญ)
     if (/(?:^|\s)(?:!ด่วนมาก|!ด่วน|!urgent|!1)(?=\s|$)/i.test(s)) {
       out.priority = 'urgent';
       s = s.replace(/(?:^|\s)(?:!ด่วนมาก|!ด่วน|!urgent|!1)(?=\s|$)/gi, ' ');
@@ -987,7 +1214,6 @@ NEXUS.MOD_HOME = {
       s = s.replace(/(?:^|\s)(?:!สำคัญ|!high|!2)(?=\s|$)/gi, ' ');
     }
 
-    // 2. หมวดหมู่ (#ส่วนตัว, #อื่นๆ, #งาน)
     if (/(?:^|\s)#ส่วนตัว(?=\s|$)/.test(s)) {
       out.category = 'personal';
       s = s.replace(/(?:^|\s)#ส่วนตัว(?=\s|$)/g, ' ');
@@ -999,7 +1225,6 @@ NEXUS.MOD_HOME = {
       s = s.replace(/(?:^|\s)#งาน(?=\s|$)/g, ' ');
     }
 
-    // 3. วันที่แบบมี @ นำหน้า (@วันนี้, @พรุ่งนี้, @มะรืน, @YYYY-MM-DD)
     if (/(?:^|\s)@(?:วันนี้|today)(?=\s|$)/i.test(s)) {
       out.dateYmd = this._todayYmd();
       out.dateLabel = 'วันนี้';
@@ -1025,14 +1250,12 @@ NEXUS.MOD_HOME = {
       }
     }
 
-    // 4. สถานที่ (@ห้อง 3 / @สน.พญาไท)
     const locMatch = s.match(/(?:^|\s)@(.+?)(?=\s+(?:วันนี้|พรุ่งนี้|มะรืน|วัน(?:จันทร์|อังคาร|พุธ|พฤหัส(?:บดี)?|ศุกร์|เสาร์|อาทิตย์)|\d{1,2}[:.]\d{2})|$)/);
     if (locMatch) {
       out.location = locMatch[1].trim();
       s = s.replace(locMatch[0], ' ');
     }
 
-    // 5. วันที่แบบภาษาธรรมชาติ
     if (!out.hasExplicitDate) {
       if (/(?:^|\s)(?:วันนี้|today)(?=\s|$)/i.test(s)) {
         out.dateYmd = this._todayYmd();
@@ -1087,7 +1310,6 @@ NEXUS.MOD_HOME = {
       }
     }
 
-    // 6. เวลา (14:00-15:30 / 14:00 / 14.30 น. / บ่าย 2 / 10 โมงครึ่ง)
     const tmRange = s.match(/(?:^|\s)(\d{1,2})[:.](\d{2})\s*[-–ถึง]+\s*(\d{1,2})[:.](\d{2})(?:\s*น\.?)?(?=\s|$)/);
     const tmSingle = !tmRange ? s.match(/(?:^|\s)(?:เวลา\s*)?(\d{1,2})[:.](\d{2})(?:\s*น\.?)?(?=\s|$)/) : null;
     const tmThaiSpoken = (!tmRange && !tmSingle)
@@ -1229,7 +1451,6 @@ NEXUS.MOD_HOME = {
     }
 
     if (previewHost) {
-      // กัน blur ก่อนคลิกตัวอย่างหรือปุ่มโหมด
       previewHost.addEventListener('mousedown', (e) => {
         if (e.target.closest('[data-omni-example], [data-omni-mode]')) {
           e.preventDefault();
@@ -1643,7 +1864,7 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  /* ==================== 4. Agile Interactive Checklist (ชุดคล่องตัว 6 ฟีเจอร์) ==================== */
+  /* ==================== 4. Agile Interactive Checklist ==================== */
 
   _renderInteractiveChecklistWidget(items, isImp, canCalendar) {
     const total = items.length;
@@ -1858,7 +2079,7 @@ NEXUS.MOD_HOME = {
     return rowsHtml + moreHtml;
   },
 
-  /* ==================== 5. สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด, ศูนย์รวมระบบ ==================== */
+  /* ==================== 5. สมุดโน้ตล่าสุด, คลังเอกสารล่าสุด, และศูนย์รวมระบบงานด่วนโฉมใหม่ (v8.2) ==================== */
 
   _renderNotesHomeCard(allNotes, isImp) {
     const esc = NEXUS.UI.escapeHtml;
@@ -1959,54 +2180,347 @@ NEXUS.MOD_HOME = {
     `;
   },
 
-  _renderPortalHomeCard(allPortal) {
+  /* -------------------- 5.1 ศูนย์รวมระบบงานด่วนโฉมใหม่ (แยกหมวดหมู่ + ไอคอนสวยไม่ซ้ำ + อ่านชื่อเต็ม) -------------------- */
+
+  _renderPortalHomeCard(allPortal, isImp = false) {
+    return `
+      <section class="nx-card" id="homePortalSection">
+        ${this._renderPortalHomeCardInnerHtml(allPortal, isImp)}
+      </section>
+    `;
+  },
+
+  _renderPortalHomeCardInnerHtml(allPortal, isImp) {
     const esc = NEXUS.UI.escapeHtml;
-    const list = allPortal.slice(0, 6);
+    const list = Array.isArray(allPortal) ? allPortal : [];
+
+    // จัดกลุ่มรายการตามหมวดหมู่ (เก็บเฉพาะหมวดที่มีข้อมูลจริง)
+    const catMap = new Map();
+    list.forEach(pt => {
+      const cat = String(pt.category || 'ระบบงานทั่วไป').trim() || 'ระบบงานทั่วไป';
+      if (!catMap.has(cat)) catMap.set(cat, []);
+      catMap.get(cat).push(pt);
+    });
+
+    const categories = Array.from(catMap.keys()).sort((a, b) => {
+      // ให้ Dashboard ขึ้นก่อน ตามด้วย Site แล้วเรียงตามตัวอักษร
+      const rankOf = (s) => {
+        const l = s.toLowerCase();
+        if (l.includes('dashboard') || l.includes('แดชบอร์ด') || l.includes('รายงาน')) return 0;
+        if (l.includes('site') || l.includes('เว็บ')) return 1;
+        return 2;
+      };
+      const ra = rankOf(a);
+      const rb = rankOf(b);
+      if (ra !== rb) return ra - rb;
+      return a.localeCompare(b, 'th');
+    });
+
+    if (this._portalCatFilter !== 'all' && !catMap.has(this._portalCatFilter)) {
+      this._portalCatFilter = 'all';
+    }
+
+    const canQr = NEXUS.RBAC && NEXUS.RBAC.canAccessTool('qr_bridge');
+    const activeGroups = this._portalCatFilter === 'all'
+      ? categories
+      : [this._portalCatFilter];
 
     return `
-      <section class="nx-card">
-        <div class="nx-card-head">
-          <div class="nx-card-title-group">
-            <span class="nx-title-ico ico-indigo"><i data-lucide="globe"></i></span>
-            <h3 class="nx-card-title">ศูนย์รวมระบบงานด่วน</h3>
-            <span class="nx-count-pill">${allPortal.length}</span>
-          </div>
-          <button type="button" class="nx-link-btn" data-home-nav="portal">ทั้งหมด <i data-lucide="chevron-right"></i></button>
+      <div class="nx-card-head">
+        <div class="nx-card-title-group">
+          <span class="nx-title-ico ico-indigo"><i data-lucide="globe"></i></span>
+          <h3 class="nx-card-title">ศูนย์รวมระบบงานด่วน</h3>
+          <span class="nx-count-pill">${list.length}</span>
         </div>
+        <div class="nx-head-actions">
+          ${!isImp ? `
+            <button type="button" id="btnHomeCardAddPortal" class="nx-soft-btn" title="เพิ่มเว็บไซต์หรือระบบงานใหม่">
+              <i data-lucide="plus"></i> เพิ่มระบบ
+            </button>
+          ` : ''}
+          <button type="button" class="nx-link-btn" data-home-nav="portal">
+            จัดการทั้งหมด <i data-lucide="chevron-right"></i>
+          </button>
+        </div>
+      </div>
 
-        ${list.length === 0 ? `
-          <div class="nx-empty-mini">ยังไม่มีเว็บไซต์ในศูนย์รวมระบบ</div>
-        ` : `
-          <div class="nx-portal-grid">
-            ${list.map(pt => {
-              const favUrl = this._resolveFaviconUrl(pt.faviconUrl || pt.logoUrl, pt.url);
+      ${list.length === 0 ? `
+        <div class="nx-empty-mini">ยังไม่มีเว็บไซต์ในศูนย์รวมระบบ</div>
+      ` : `
+        <!-- แถบแท็บเลือกหมวดหมู่ (แสดงเมื่อมีมากกว่า 1 หมวดหมู่) -->
+        ${categories.length > 1 ? `
+          <div class="nx-pt-filter-bar" id="homePortalCatTabs" role="tablist" aria-label="กรองหมวดหมู่ระบบงาน">
+            <button
+              type="button"
+              class="nx-pt-tab ${this._portalCatFilter === 'all' ? 'active' : ''}"
+              data-hpt-cat="all"
+              role="tab"
+              aria-selected="${this._portalCatFilter === 'all' ? 'true' : 'false'}"
+            >
+              <span>ทั้งหมด</span>
+              <span class="nx-pt-tab-cnt">${list.length}</span>
+            </button>
+
+            ${categories.map(cat => {
+              const cm = this._getPortalCategoryTheme(cat);
+              const cnt = catMap.get(cat).length;
+              const isAct = this._portalCatFilter === cat;
               return `
-                <button type="button" class="nx-portal-chip" data-home-portal="${esc(pt.id)}">
-                  <span class="nx-portal-ico ${favUrl ? 'has-favicon' : ''}" style="background:${esc(pt.color || '#0f2544')};">
-                    <i data-lucide="${esc(pt.icon || 'globe')}"></i>
-                    ${favUrl ? `
-                      <img
-                        class="nx-portal-fav-img"
-                        src="${esc(favUrl)}"
-                        alt=""
-                        loading="lazy"
-                        referrerpolicy="no-referrer"
-                        data-nx-preview-img="1"
-                      />
-                    ` : ''}
-                  </span>
-                  <div class="nx-portal-body">
-                    <div class="nx-portal-title">${pt.pinned ? '📌 ' : ''}${esc(pt.title)}</div>
-                    <div class="nx-portal-cat">${esc(pt.category || 'ระบบงาน')}</div>
-                  </div>
-                  <i data-lucide="arrow-up-right" class="nx-portal-arrow"></i>
+                <button
+                  type="button"
+                  class="nx-pt-tab ${isAct ? 'active' : ''}"
+                  data-hpt-cat="${esc(cat)}"
+                  role="tab"
+                  aria-selected="${isAct ? 'true' : 'false'}"
+                >
+                  <span class="nx-pt-tab-dot" style="background:${cm.color};"></span>
+                  <span>${esc(cat)}</span>
+                  <span class="nx-pt-tab-cnt">${cnt}</span>
                 </button>
               `;
             }).join('')}
           </div>
-        `}
-      </section>
+        ` : ''}
+
+        <!-- แสดงผลแยกตามหมวดหมู่ชัดเจน -->
+        <div class="nx-pt-groups-stack">
+          ${activeGroups.map(cat => {
+            const groupItems = catMap.get(cat) || [];
+            const cm = this._getPortalCategoryTheme(cat);
+            const showGroupHeader = this._portalCatFilter === 'all' && categories.length > 1;
+
+            return `
+              <div class="nx-pt-group">
+                ${showGroupHeader ? `
+                  <div class="nx-pt-group-head">
+                    <span class="nx-pt-group-badge" style="--grp-bg:${cm.softBg};--grp-color:${cm.color};">
+                      <i data-lucide="${cm.icon}"></i>
+                      <span>${esc(cat)}</span>
+                      <span>(${groupItems.length})</span>
+                    </span>
+                    <span class="nx-pt-group-line" aria-hidden="true"></span>
+                  </div>
+                ` : ''}
+
+                <div class="nx-pt-grid">
+                  ${groupItems.map(pt => this._renderSinglePortalCardHtml(pt, cm, canQr, esc)).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
     `;
+  },
+
+  _renderSinglePortalCardHtml(pt, catTheme, canQr, esc) {
+    const brand = this._resolvePortalVisual(pt, catTheme);
+    const subtitle = String(pt.desc || '').trim() || brand.hostLabel || String(pt.category || 'ระบบงาน');
+
+    return `
+      <div
+        class="nx-pt-card"
+        role="button"
+        tabindex="0"
+        data-home-portal="${esc(pt.id)}"
+        style="--pt-accent:${esc(brand.accent)};--pt-grad:${esc(brand.gradient)};--pt-glow:${esc(brand.glow)};"
+        title="เปิดระบบ: ${esc(pt.title)}${pt.url ? ' (' + esc(pt.url) + ')' : ''}"
+      >
+        <span class="nx-pt-tile ${brand.faviconUrl ? 'has-real-fav' : ''}">
+          <i data-lucide="${esc(brand.icon)}"></i>
+          ${brand.faviconUrl ? `
+            <img
+              class="nx-pt-tile-img"
+              src="${esc(brand.faviconUrl)}"
+              alt=""
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              data-nx-preview-img="1"
+            />
+          ` : ''}
+        </span>
+
+        <div class="nx-pt-body">
+          <div class="nx-pt-title-row">
+            <span class="nx-pt-title">${esc(pt.title || 'ระบบงาน')}</span>
+            ${pt.pinned ? `<span class="nx-pt-pin" title="ปักหมุด"><i data-lucide="pin"></i></span>` : ''}
+          </div>
+          <div class="nx-pt-sub">${esc(subtitle)}</div>
+        </div>
+
+        <div class="nx-pt-right">
+          <i data-lucide="arrow-up-right" class="nx-pt-launch-arrow"></i>
+          ${pt.url ? `
+            <div class="nx-pt-quick-acts">
+              <button type="button" class="nx-pt-mini-btn" data-hpt-copy="${esc(pt.url)}" title="คัดลอกลิงก์ระบบนี้" aria-label="คัดลอกลิงก์">
+                <i data-lucide="copy"></i>
+              </button>
+              ${canQr ? `
+                <button type="button" class="nx-pt-mini-btn" data-hpt-qr="${esc(pt.url)}" title="เปิด QR Code" aria-label="เปิด QR Code">
+                  <i data-lucide="qr-code"></i>
+                </button>
+              ` : ''}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  },
+
+  _getPortalCategoryTheme(catName) {
+    const c = String(catName || '').toLowerCase();
+    if (c.includes('dashboard') || c.includes('แดชบอร์ด') || c.includes('สถิติ') || c.includes('รายงาน')) {
+      return { color: '#1d4ed8', softBg: 'rgba(29, 78, 216, 0.11)', icon: 'bar-chart-3', gradEnd: '#091733' };
+    }
+    if (c.includes('site') || c.includes('เว็บ') || c.includes('knowledge') || c.includes('ความรู้')) {
+      return { color: '#0f766e', softBg: 'rgba(15, 118, 110, 0.11)', icon: 'layout-template', gradEnd: '#064e3b' };
+    }
+    if (c.includes('form') || c.includes('ฟอร์ม') || c.includes('เอกสาร')) {
+      return { color: '#b45309', softBg: 'rgba(180, 83, 9, 0.12)', icon: 'file-spreadsheet', gradEnd: '#78350f' };
+    }
+    if (c.includes('tool') || c.includes('เครื่องมือ') || c.includes('ระบบ')) {
+      return { color: '#4338ca', softBg: 'rgba(67, 56, 202, 0.11)', icon: 'cpu', gradEnd: '#1e1b4b' };
+    }
+    return { color: '#0f2544', softBg: 'rgba(15, 37, 68, 0.10)', icon: 'globe', gradEnd: '#1e3a8a' };
+  },
+
+  _resolvePortalVisual(pt, catTheme) {
+    const customAccent = /^#[0-9a-f]{3,8}$/i.test(String(pt.color || '').trim()) ? String(pt.color).trim() : '';
+    const accent = customAccent || catTheme.color || '#1d4ed8';
+    const gradient = `linear-gradient(145deg, ${accent} 0%, ${catTheme.gradEnd || '#091733'} 135%)`;
+    const glow = `${accent}66`;
+
+    // เลือกไอคอนให้สื่อความหมายตามชื่อเรื่อง/หมวดหมู่ หากผู้ใช้ไม่ได้ตั้งไอคอนเฉพาะไว้
+    let icon = String(pt.icon || '').trim();
+    if (!icon || icon === 'globe') {
+      const titleLower = String(pt.title || '').toLowerCase();
+      if (titleLower.includes('traffic') || titleLower.includes('อุบัติเหตุ') || titleLower.includes('road')) {
+        icon = 'car-front';
+      } else if (titleLower.includes('research') || titleLower.includes('วิจัย')) {
+        icon = 'microscope';
+      } else if (titleLower.includes('knowledge') || titleLower.includes('ความรู้')) {
+        icon = 'book-open';
+      } else if (titleLower.includes('ควบคุม') || titleLower.includes('command')) {
+        icon = 'radar';
+      } else {
+        icon = catTheme.icon || 'globe';
+      }
+    }
+
+    // ตรวจจับโดเมน Google ทั่วไปเพื่อเลี่ยงไอคอนตัว "G" ซ้ำกันทั้งแถว (เว้นแต่ผู้ใช้ใส่ logoUrl เอง)
+    const customLogo = String(pt.faviconUrl || pt.logoUrl || '').trim();
+    const rawUrl = String(pt.url || '').trim();
+    let hostLabel = '';
+    let faviconUrl = '';
+
+    if (/^https?:\/\//i.test(rawUrl)) {
+      try {
+        const u = new URL(rawUrl);
+        const host = String(u.hostname || '').toLowerCase();
+        hostLabel = host.replace(/^www\./, '');
+
+        const isGenericGoogleHost =
+          host === 'sites.google.com' ||
+          host === 'script.google.com' ||
+          host === 'lookerstudio.google.com' ||
+          host === 'datastudio.google.com' ||
+          host === 'docs.google.com' ||
+          host === 'drive.google.com' ||
+          host === 'forms.gle';
+
+        if (/^https?:\/\//i.test(customLogo)) {
+          faviconUrl = customLogo;
+        } else if (!isGenericGoogleHost) {
+          faviconUrl = this._resolveFaviconUrl('', rawUrl);
+        }
+      } catch (e) {}
+    } else if (/^https?:\/\//i.test(customLogo)) {
+      faviconUrl = customLogo;
+    }
+
+    return { accent, gradient, glow, icon, faviconUrl, hostLabel };
+  },
+
+  _bindPortalHomeEvents(scopeEl) {
+    if (!scopeEl) return;
+
+    // ปุ่มเพิ่มระบบใหม่
+    const btnAddPortal = scopeEl.querySelector('#btnHomeCardAddPortal');
+    if (btnAddPortal) {
+      btnAddPortal.addEventListener('click', () => {
+        NEXUS.APP.navigate('portal');
+        setTimeout(() => {
+          if (NEXUS.MOD_PORTAL && typeof NEXUS.MOD_PORTAL.openFormModal === 'function') {
+            NEXUS.MOD_PORTAL.openFormModal(null);
+          }
+        }, 70);
+      });
+    }
+
+    // ปุ่มนำทางไปหน้าศูนย์รวมระบบทั้งหมด
+    scopeEl.querySelectorAll('[data-home-nav]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-home-nav');
+        if (target) NEXUS.APP.navigate(target);
+      });
+    });
+
+    // แท็บกรองหมวดหมู่ (อัปเดตเฉพาะกล่อง ไม่รีเฟรชทั้งหน้า)
+    scopeEl.querySelectorAll('#homePortalCatTabs [data-hpt-cat]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        this._portalCatFilter = tab.getAttribute('data-hpt-cat') || 'all';
+        this._updatePortalHomeCardDom();
+      });
+    });
+
+    // ปุ่มคัดลอกลิงก์บนการ์ด
+    scopeEl.querySelectorAll('[data-hpt-copy]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        NEXUS.UI.copyText(btn.getAttribute('data-hpt-copy'), 'คัดลอกลิงก์ระบบงานแล้ว');
+      });
+    });
+
+    // ปุ่มเปิด QR Code บนการ์ด
+    scopeEl.querySelectorAll('[data-hpt-qr]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const url = btn.getAttribute('data-hpt-qr') || '';
+        if (NEXUS.MOD_QR_BRIDGE) NEXUS.MOD_QR_BRIDGE.open({ url, autoCamera: false });
+      });
+    });
+
+    // คลิกหรือกด Enter บนการ์ดเพื่อเปิดระบบงาน
+    const launchById = (id) => {
+      const item = this._getPortalItems().find(p => p.id === id);
+      if (!item) return;
+      if (NEXUS.MOD_PORTAL && typeof NEXUS.MOD_PORTAL.openPortalItem === 'function') {
+        NEXUS.MOD_PORTAL.openPortalItem(item);
+      } else if (item.url) {
+        window.open(item.url, '_blank', 'noopener,noreferrer');
+      }
+    };
+
+    scopeEl.querySelectorAll('[data-home-portal]').forEach(card => {
+      card.addEventListener('click', () => launchById(card.getAttribute('data-home-portal')));
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          launchById(card.getAttribute('data-home-portal'));
+        }
+      });
+    });
+  },
+
+  _updatePortalHomeCardDom() {
+    const sec = document.getElementById('homePortalSection');
+    if (!sec) return;
+    const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
+    const allPortal = this._getPortalItems();
+    sec.innerHTML = this._renderPortalHomeCardInnerHtml(allPortal, isImp);
+    this._bindPortalHomeEvents(sec);
+    this._hydrateHomePreviewImages(sec);
+    if (window.lucide) window.lucide.createIcons({ nodes: [sec] });
   },
 
   _hydrateHomePreviewImages(scope) {
@@ -2016,15 +2530,23 @@ NEXUS.MOD_HOME = {
         if (img.naturalWidth > 1 && img.naturalHeight > 1) {
           img.classList.add('is-loaded');
         } else {
+          const tile = img.closest('.nx-pt-tile');
+          if (tile) tile.classList.remove('has-real-fav');
           img.remove();
         }
+      };
+
+      const markFail = () => {
+        const tile = img.closest('.nx-pt-tile');
+        if (tile) tile.classList.remove('has-real-fav');
+        img.remove();
       };
 
       if (img.complete) {
         markOk();
       } else {
         img.addEventListener('load', markOk, { once: true });
-        img.addEventListener('error', () => img.remove(), { once: true });
+        img.addEventListener('error', markFail, { once: true });
       }
     });
   },
@@ -2398,7 +2920,6 @@ NEXUS.MOD_HOME = {
     const btnDateCard = container.querySelector('#btnHomeDateCard');
     if (btnDateCard) btnDateCard.addEventListener('click', () => NEXUS.APP.navigate('calendar'));
 
-    // ผูก Unified Command Hero (Status Pills + Natural Omnibox)
     const pillsHost = container.querySelector('#homeCommandHeroPills');
     if (pillsHost) this._bindCommandHeroPillsEvents(pillsHost, todayEvents);
     if (perms && !perms.isImp) this._bindOmniboxEvents(container, perms);
@@ -2433,7 +2954,7 @@ NEXUS.MOD_HOME = {
     }
 
     container.querySelectorAll('[data-home-nav]').forEach(el => {
-      if (el.closest('#homeTodayCalSection')) return;
+      if (el.closest('#homeTodayCalSection') || el.closest('#homePortalSection')) return;
       el.addEventListener('click', () => {
         const target = el.getAttribute('data-home-nav');
         if (!target) return;
@@ -2473,17 +2994,9 @@ NEXUS.MOD_HOME = {
       });
     });
 
-    container.querySelectorAll('[data-home-portal]').forEach(el => {
-      el.addEventListener('click', () => {
-        const item = this._getPortalItems().find(p => p.id === el.getAttribute('data-home-portal'));
-        if (!item) return;
-        if (NEXUS.MOD_PORTAL && typeof NEXUS.MOD_PORTAL.openPortalItem === 'function') {
-          NEXUS.MOD_PORTAL.openPortalItem(item);
-        } else if (item.url) {
-          window.open(item.url, '_blank', 'noopener,noreferrer');
-        }
-      });
-    });
+    // ผูกเหตุการณ์วิดเจ็ต "ศูนย์รวมระบบงานด่วน" โฉมใหม่
+    const portalSec = container.querySelector('#homePortalSection');
+    if (portalSec) this._bindPortalHomeEvents(portalSec);
   },
 
   /* ==================== 9. Quick Capture Logic ==================== */
