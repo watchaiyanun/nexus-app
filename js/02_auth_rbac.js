@@ -1,5 +1,5 @@
 /**
- * js/02_auth_rbac.js (v8.0 — รองรับเมนูและสิทธิ์ Stats Hub)
+ * js/02_auth_rbac.js (v8.1 — Formula A Optimistic Boot User Cache + Background Session Verify)
  * ระบบยืนยันตัวตน (Auth), ตรวจสิทธิ์แบบเลือกเปิด-ปิดรายแอปและรายหน้า (Page Access Control),
  * แก้ไขโปรไฟล์ และโหมดจำลองมุมมองผู้ใช้ (Impersonation)
  */
@@ -349,6 +349,8 @@ NEXUS.RBAC = {
 /* ==================== 2. AUTH: ล็อกอิน, เซสชัน, จำลองมุมมอง และโปรไฟล์ ==================== */
 NEXUS.AUTH = {
   _bound: false,
+  _bootedOptimistically: false,
+  USER_CACHE_KEY: 'nexus_cached_user_v1',
 
   init() {
     if (this._bound) return;
@@ -387,44 +389,142 @@ NEXUS.AUTH = {
     return Boolean(NEXUS.STATE.impersonatedUser);
   },
 
+  getCachedUser() {
+    try {
+      const raw = localStorage.getItem(this.USER_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.userId && parsed.username) return parsed;
+    } catch (e) {}
+    return null;
+  },
+
+  saveCachedUser(user) {
+    if (!user || !user.userId) return;
+    try {
+      localStorage.setItem(this.USER_CACHE_KEY, JSON.stringify(user));
+    } catch (e) {}
+  },
+
+  clearCachedUser() {
+    try {
+      localStorage.removeItem(this.USER_CACHE_KEY);
+    } catch (e) {}
+  },
+
+  /**
+   * ตรวจสอบสถานะการเชื่อมต่อ Google Apps Script บนหน้าจอล็อกอิน
+   */
   async checkApiHealth() {
     const badge = document.getElementById('apiHealthBadge');
     if (!badge) return;
-    badge.className = 'status-pill';
+
     badge.textContent = 'กำลังตรวจสอบการเชื่อมต่อหลังบ้าน...';
+    badge.className = 'status-pill';
 
     try {
-      const res = await fetch(NEXUS.CONFIG.GAS_API_URL, { method: 'GET', redirect: 'follow' });
-      const data = await res.json();
-      if (data && data.ok) {
+      let ok = false;
+      if (NEXUS.API && typeof NEXUS.API.ping === 'function') {
+        const res = await NEXUS.API.ping();
+        ok = Boolean(res && res.ok !== false);
+      } else if (NEXUS.CONFIG && NEXUS.CONFIG.GAS_API_URL) {
+        const resp = await fetch(NEXUS.CONFIG.GAS_API_URL, { method: 'GET', cache: 'no-store' });
+        const data = await resp.json().catch(() => null);
+        ok = Boolean(resp.ok && (!data || data.ok !== false));
+      }
+
+      if (ok) {
+        badge.textContent = '● เชื่อมต่อหลังบ้านพร้อมใช้งาน';
         badge.className = 'status-pill online';
-        badge.textContent = '● เชื่อมต่อหลังบ้าน Google Sheets พร้อมใช้งาน';
       } else {
-        throw new Error('ตอบกลับผิดรูปแบบ');
+        badge.textContent = '● เชื่อมต่อหลังบ้านไม่ได้';
+        badge.className = 'status-pill offline';
       }
     } catch (err) {
+      badge.textContent = '● เชื่อมต่อหลังบ้านไม่ได้';
       badge.className = 'status-pill offline';
-      badge.textContent = '● เชื่อมต่อหลังบ้านไม่ได้ (ตรวจ GAS_API_URL)';
     }
   },
 
-  async checkSession() {
+  async checkSession(options = {}) {
+    this._bootedOptimistically = false;
     const token = NEXUS.API.getToken();
     if (!token) {
+      this.clearCachedUser();
       this.showLoginModal();
       return false;
+    }
+
+    // สูตร A (Optimistic Boot): หากมี Token + ข้อมูลผู้ใช้ใน Cache ให้เปิดหน้าแอปจริงทันทีภายใน ~0.1 วิ
+    // แล้วค่อยตรวจสิทธิ์ auth_me เบื้องหลังผ่าน verifySessionInBackground()
+    if (options && options.allowOptimistic) {
+      const cachedUser = this.getCachedUser();
+      if (cachedUser) {
+        NEXUS.STATE.currentUser = cachedUser;
+        NEXUS.STATE.impersonatedUser = null;
+        this._bootedOptimistically = true;
+        this.hideLoginModal();
+        return true;
+      }
     }
 
     try {
       const res = await NEXUS.API.call('auth_me');
       NEXUS.STATE.currentUser = res.user;
       NEXUS.STATE.impersonatedUser = null;
+      this.saveCachedUser(res.user);
       this.hideLoginModal();
       return true;
     } catch (err) {
       NEXUS.API.setToken('');
+      this.clearCachedUser();
       this.showLoginModal(err.message);
       return false;
+    }
+  },
+
+  /**
+   * ตรวจสอบสิทธิ์ auth_me เบื้องหลังหลังเปิดหน้าแอปแบบ Optimistic Boot
+   * หากเซสชันหมดอายุหรือถูกระงับจริงจะดีดกลับหน้า Login ทันที (แต่ถ้าแค่เน็ตสะดุดชั่วคราวยังใช้งาน Cache ต่อได้)
+   */
+  async verifySessionInBackground() {
+    const token = NEXUS.API.getToken();
+    if (!token) return false;
+
+    try {
+      const res = await NEXUS.API.call('auth_me');
+      if (!res || !res.user) throw new Error('เซสชันหมดอายุหรือไม่มีสิทธิ์เข้าใช้งาน');
+
+      const prevStr = JSON.stringify(NEXUS.STATE.currentUser || {});
+      const nextStr = JSON.stringify(res.user);
+      NEXUS.STATE.currentUser = res.user;
+      this.saveCachedUser(res.user);
+
+      if (prevStr !== nextStr && !this.isImpersonating()) {
+        NEXUS.RBAC.renderUserIdentity();
+        NEXUS.RBAC.renderNavigation();
+      }
+      return true;
+    } catch (err) {
+      const msg = String((err && err.message) || err || '');
+      const isAuthFailure = /UNAUTHORIZED|เซสชันหมดอายุ|ไม่มีสิทธิ์|ระงับ|หมดอายุ/i.test(msg);
+
+      if (isAuthFailure) {
+        NEXUS.API.setToken('');
+        this.clearCachedUser();
+        NEXUS.STATE.currentUser = null;
+        NEXUS.STATE.impersonatedUser = null;
+        if (NEXUS.UI) {
+          NEXUS.UI.closeModal();
+          NEXUS.UI.closePreview();
+        }
+        this.showLoginModal(msg || 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง');
+        return false;
+      }
+
+      // กรณีออฟไลน์หรือเน็ตช้าชั่วคราว คงหน้า Cache ไว้ให้ใช้งานต่อได้
+      console.warn('verifySessionInBackground (network):', msg);
+      return true;
     }
   },
 
@@ -454,6 +554,7 @@ NEXUS.AUTH = {
       NEXUS.API.setToken(res.token);
       NEXUS.STATE.currentUser = res.user;
       NEXUS.STATE.impersonatedUser = null;
+      this.saveCachedUser(res.user);
 
       if (passInput) passInput.value = '';
       this.hideLoginModal();
@@ -513,6 +614,8 @@ NEXUS.AUTH = {
 
   logout() {
     NEXUS.API.setToken('');
+    this.clearCachedUser();
+    this._bootedOptimistically = false;
     NEXUS.STATE.currentUser = null;
     NEXUS.STATE.impersonatedUser = null;
     NEXUS.STATE.vaultItems = [];
@@ -708,6 +811,7 @@ NEXUS.AUTH = {
             newPassword
           });
           NEXUS.STATE.currentUser = res.user;
+          this.saveCachedUser(res.user);
           NEXUS.RBAC.renderUserIdentity();
           if (NEXUS.STATE.activeTab === 'home' && NEXUS.MOD_HOME) {
             NEXUS.MOD_HOME.render();
