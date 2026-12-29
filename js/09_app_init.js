@@ -1,8 +1,9 @@
 /**
- * js/09_app_init.js (v8.2 — Split PIN Wallet Diagnostics & Quick /finance Command)
+ * js/09_app_init.js (v8.3 — Phase 4 GP7 Career & A4 Builder Diagnostics + Quick /gp7 Command)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * - [ใหม่] ตรวจสุขภาพไฟล์คลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js, js/07c_mod_pin_finance.js)
- * - [ใหม่] เพิ่มคำสั่งด่วน /finance ในแถบค้นหากลาง เพื่อสลับเข้าแท็บการเงิน & บิล (ยังคงล็อกด้วย PIN ตามมาตรฐาน PDPA)
+ * - [ใหม่] ตรวจสุขภาพไฟล์ประวัติ ก.พ.7 และตัวจัดเล่ม A4 (js/07d_mod_pin_career.js, js/07e_mod_pin_career_a4.js)
+ * - [ใหม่] เพิ่มคำสั่งด่วน /gp7 ทั้งในแถบค้นหากลางและ Spotlight เพื่อสลับเข้าแท็บ ก.พ.7 & อบรม (ยังคงล็อกด้วย PIN ตามมาตรฐาน PDPA)
+ * - ตรวจสุขภาพไฟล์คลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js, js/07c_mod_pin_finance.js) และคำสั่งด่วน /finance
  * - ผูกคลิก/คีย์บอร์ดโลโก้ NEXUS มุมซ้ายบน (#btnHeroBrandHome) กลับหน้าแรกหรือเลื่อนขึ้นบนสุด
  * - อัปเดตชื่อหน้าปัจจุบันบนหัวแอป Navy & Gold (#heroPageSubtitle) และหยุดนาฬิกา Date Hub ทันทีเมื่อปิด Modal
  * - ตรวจสุขภาพไฟล์หน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js, js/03c_mod_home_datehub.js)
@@ -856,6 +857,19 @@ NEXUS.APP = {
         keywords: '/finance /bill /salary การเงิน เงินเดือน บิล ผ่อน',
         run: () => {
           if (NEXUS.MOD_PIN) NEXUS.MOD_PIN._activeMainTab = 'finance';
+          this.navigate('personal_pin');
+        }
+      });
+      slashCommands.push({
+        group: 'คำสั่งด่วน',
+        title: '/gp7 — เปิดแท็บประวัติ ก.พ.7 • อบรม • เกียรติบัตร (A4)',
+        sub: 'ดูอายุราชการ วันเกษียณ ฝึกอบรม เกียรติบัตร และจัดเล่มพิมพ์ A4 (ต้องปลดล็อก PIN)',
+        icon: 'award',
+        bg: '#b45309',
+        badge: 'คลังลับ',
+        keywords: '/gp7 /career /cv ก.พ.7 กพ7 ประวัติรับราชการ ฝึกอบรม เกียรติบัตร เครื่องราช พิมพ์ a4',
+        run: () => {
+          if (NEXUS.MOD_PIN) NEXUS.MOD_PIN._activeMainTab = 'career';
           this.navigate('personal_pin');
         }
       });
@@ -1729,6 +1743,38 @@ NEXUS.APP = {
     const origBuild = NEXUS.MOD_SPOTLIGHT._buildCommandCatalog.bind(NEXUS.MOD_SPOTLIGHT);
     NEXUS.MOD_SPOTLIGHT._buildCommandCatalog = () => {
       const cmds = origBuild();
+      if (NEXUS.RBAC && NEXUS.RBAC.canAccessApp('personal_pin') && !(NEXUS.AUTH && NEXUS.AUTH.isImpersonating())) {
+        cmds.unshift(
+          {
+            group: 'คลังลับส่วนตัว (PIN Wallet)',
+            cmd: '/gp7',
+            title: 'เปิดแท็บประวัติ ก.พ.7 • อบรม • เกียรติบัตร (จัดเล่ม A4)',
+            subtitle: 'คำนวณอายุราชการ วันเกษียณ เก็บเกียรติบัตร และพิมพ์ CV / แฟ้มผลงาน A4',
+            keywords: '/gp7 /career /cv ก.พ.7 กพ7 ประวัติรับราชการ ฝึกอบรม เกียรติบัตร เครื่องราช a4',
+            icon: 'award',
+            color: '#b45309',
+            badge: '/gp7',
+            run: () => {
+              if (NEXUS.MOD_PIN) NEXUS.MOD_PIN._activeMainTab = 'career';
+              this.navigate('personal_pin');
+            }
+          },
+          {
+            group: 'คลังลับส่วนตัว (PIN Wallet)',
+            cmd: '/finance',
+            title: 'เปิดแท็บการเงินตำรวจ & บิลผ่อนชำระ',
+            subtitle: 'เช็กเงินเดือนเข้าอัตโนมัติ บิลประจำเดือน รายการผ่อน และตั้งค่าบอทเตือน',
+            keywords: '/finance /bill /salary การเงิน เงินเดือน บิล ผ่อน',
+            icon: 'banknote',
+            color: '#0f766e',
+            badge: '/finance',
+            run: () => {
+              if (NEXUS.MOD_PIN) NEXUS.MOD_PIN._activeMainTab = 'finance';
+              this.navigate('personal_pin');
+            }
+          }
+        );
+      }
       if (NEXUS.RBAC && NEXUS.RBAC.canAccessApp('stats')) {
         cmds.unshift({
           group: 'คลังสถิติและข้อมูล (Stats Hub)',
@@ -2447,18 +2493,18 @@ NEXUS.APP = {
 
     // ตรวจไฟล์ส่วนขยายหน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js และ js/03c_mod_home_datehub.js)
     if ((!NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME._renderPortalHomeCard !== 'function') && !failedFiles.includes('js/03b_mod_home_widgets.js')) {
-      failedFiles.push('js/03b_mod_home_widgets.js');
-    }
-    if ((!NEXUS.PAYDAY || !NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME.openDateHubModal !== 'function') && !failedFiles.includes('js/03c_mod_home_datehub.js')) {
-      failedFiles.push('js/03c_mod_home_datehub.js');
-    }
-
-    // ตรวจไฟล์ส่วนขยายคลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js และ js/07c_mod_pin_finance.js)
+    // ตรวจไฟล์ส่วนขยายคลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js, js/07c_mod_pin_finance.js, js/07d_mod_pin_career.js และ js/07e_mod_pin_career_a4.js)
     if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openDocPreview !== 'function' || typeof NEXUS.MOD_PIN.openFormModal !== 'function') && !failedFiles.includes('js/07b_mod_pin_forms.js')) {
       failedFiles.push('js/07b_mod_pin_forms.js');
     }
     if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN._renderFinanceTabHtml !== 'function') && !failedFiles.includes('js/07c_mod_pin_finance.js')) {
       failedFiles.push('js/07c_mod_pin_finance.js');
+    }
+    if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN._renderCareerTabHtml !== 'function') && !failedFiles.includes('js/07d_mod_pin_career.js')) {
+      failedFiles.push('js/07d_mod_pin_career.js');
+    }
+    if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openCareerA4BuilderModal !== 'function') && !failedFiles.includes('js/07e_mod_pin_career_a4.js')) {
+      failedFiles.push('js/07e_mod_pin_career_a4.js');
     }
 
     if (failedFiles.length === 0) {
