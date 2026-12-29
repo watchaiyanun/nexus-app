@@ -1,6 +1,7 @@
 /**
- * js/03_mod_home.js (v8.3 — Single-Line Portal Header + Executive Categorized Portal Hub + Unified Command Hero)
+ * js/03_mod_home.js (v8.4 — Fix Portal Hub CSS + Single-Line Portal Header + Unified Command Hero)
  * หน้าแรกโฉมผู้บริหาร NEXUS (Command Center)
+ * - [แก้ไข v8.4] ซ่อมปีกกาปิด CSS ของ .nx-omni-mode-group ที่ตกหล่น ทำให้สไตล์การ์ดและแท็บหมวดหมู่ของ "ศูนย์รวมระบบงานด่วน" กลับมาแสดงผลครบถ้วน
  * - [อัปเกรด v8.3] ปรับหัวการ์ด "ศูนย์รวมระบบงานด่วน" ให้เรียงบรรทัดเดียวกันสวยงามบนทุกขนาดหน้าจอ (ไม่ตัดคำลงแนวตั้งบนมือถือ) + แท็บหมวดหมู่เรียงแถวเดียวเลื่อนแนวนอนได้
  * - Unified Command Hero: รวม Status Pills (ปฏิทิน+เวลาว่าง | งานค้างด่วน | เรดาร์ PIN PDPA-Safe) + Natural Omnibox ในกล่องเดียว
  * - การ์ดวันที่ 2 ภาษาเต็มความกว้าง (Signature Calendar Plaque: ไทย + อังกฤษ + Live Sync Pill)
@@ -70,14 +71,14 @@ NEXUS.MOD_HOME = {
   /* ==================== 0. Scoped CSS (Unified Command Hero + Redesigned Portal Hub) ==================== */
 
   _injectExecutiveStylesOnce() {
-    if (document.getElementById('nxHomeV83Styles')) return;
-    ['nxHomeV8Styles', 'nxHomeV81Styles', 'nxHomeV82Styles'].forEach(oldId => {
+    if (document.getElementById('nxHomeV84Styles')) return;
+    ['nxHomeV8Styles', 'nxHomeV81Styles', 'nxHomeV82Styles', 'nxHomeV83Styles'].forEach(oldId => {
       const el = document.getElementById(oldId);
       if (el) el.remove();
     });
 
     const style = document.createElement('style');
-    style.id = 'nxHomeV83Styles';
+    style.id = 'nxHomeV84Styles';
     style.textContent = `
       /* ==================== Unified Command Hero ==================== */
       .nx-cmd-hero {
@@ -251,7 +252,50 @@ NEXUS.MOD_HOME = {
         gap: 4px;
         padding: 2px;
         border-radius: 99px;
-      /* ==================== Redesigned Portal Hub (v8.2 / v8.3) ==================== */
+        background: var(--bg-subtle, #f1f5f9);
+        border: 1px solid var(--border-color, #e2e8f0);
+      }
+      .nx-omni-mode-btn {
+        border: none;
+        background: transparent;
+        color: var(--text-secondary, #475569);
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 4px 9px;
+        border-radius: 99px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+      }
+      .nx-omni-mode-btn.active {
+        background: var(--navy-800, #0f2544);
+        color: #ffffff;
+      }
+      .nx-omni-examples {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 9px;
+        padding-top: 8px;
+        border-top: 1px dashed var(--border-color, #e2e8f0);
+      }
+      .nx-omni-ex-btn {
+        border: 1px solid var(--border-color, #e2e8f0);
+        background: var(--bg-subtle, #f8fafc);
+        color: var(--text-secondary, #475569);
+        font-size: 0.72rem;
+        padding: 3px 9px;
+        border-radius: 99px;
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
+      }
+      .nx-omni-ex-btn:hover {
+        border-color: var(--gold-500, #d97706);
+        color: var(--text-primary, #0f172a);
+      }
+
+      /* ==================== Redesigned Portal Hub (v8.2 / v8.4) ==================== */
       #homePortalSection .nx-card-head {
         display: flex;
         align-items: center;
@@ -2257,11 +2301,11 @@ NEXUS.MOD_HOME = {
         <div class="nx-head-actions">
           ${!isImp ? `
             <button type="button" id="btnHomeCardAddPortal" class="nx-soft-btn" title="เพิ่มเว็บไซต์หรือระบบงานใหม่">
-              <i data-lucide="plus"></i><span class="nx-pt-add-lbl"> เพิ่มระบบ</span>
+              <i data-lucide="plus"></i><span class="nx-pt-add-lbl">เพิ่มระบบ</span>
             </button>
           ` : ''}
           <button type="button" class="nx-link-btn" data-home-nav="portal">
-            <span class="nx-pt-all-prefix">จัดการ</span>ทั้งหมด <i data-lucide="chevron-right"></i>
+            <span><span class="nx-pt-all-prefix">จัดการ</span>ทั้งหมด</span> <i data-lucide="chevron-right"></i>
           </button>
         </div>
       </div>
