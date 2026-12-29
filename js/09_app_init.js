@@ -1,6 +1,7 @@
 /**
- * js/09_app_init.js (v7.6 — Express Deep-Link Router + Telegram Mini App + Executive Navy & Gold)
+ * js/09_app_init.js (v8.0 — Stats Hub Integration + Express Deep-Link Router + Telegram Mini App)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
+ * - [ใหม่] เชื่อมต่อโมดูลคลังสถิติและข้อมูล (stats / js/23_mod_stats.js) เข้า Router, Preload Sync, Local Cache, Live Search และคำสั่ง /stats
  * - รองรับ Deep Link จาก Telegram Mini App (#personal_pin?certDoc=...&purpose=...) จดจำคำสั่งข้ามหน้าล็อกอินและหน้าปลดล็อก PIN
  * - ควบคุมแถบค้นหากลางล็อกติดด้านบนทุกหน้า + กล่องผลลัพธ์สดแบบลอย (Live Dropdown) + ปุ่มสแกน QR เปิดกล้องทันที
  * - จัดการหัวแอป Executive Navy & Gold (หน้าแรก) และ Subpage Topbar (หน้าย่อย) ไม่ซ้ำซ้อน
@@ -18,6 +19,7 @@ NEXUS.STATE = Object.assign(
     globalSearchQuery: '',
     pendingDeepLink: null,
     vaultItems: [],
+    statsItems: [],
     portfolioItems: [],
     portalItems: [],
     notesItems: [],
@@ -404,6 +406,7 @@ NEXUS.APP = {
     home: 'หน้าแรก',
     calendar: 'ปฏิทิน',
     vault: 'คลัง',
+    stats: 'สถิติ',
     notes: 'โน้ต',
     tools: 'เครื่องมือ',
     portal: 'ระบบงาน',
@@ -566,7 +569,7 @@ NEXUS.APP = {
       return;
     }
 
-    if (['home', 'vault', 'portfolio', 'portal', 'notes', 'calendar'].includes(currentTab)) {
+    if (['home', 'vault', 'stats', 'portfolio', 'portal', 'notes', 'calendar'].includes(currentTab)) {
       if (!this._isUserBusyEditing()) {
         this.renderActiveModule();
       } else {
@@ -587,6 +590,7 @@ NEXUS.APP = {
     return {
       core: safeStr({
         v: NEXUS.STATE.vaultItems || [],
+        st: NEXUS.STATE.statsItems || [],
         pf: NEXUS.STATE.portfolioItems || [],
         pt: NEXUS.STATE.portalItems || [],
         n: NEXUS.STATE.notesItems || [],
@@ -778,6 +782,7 @@ NEXUS.APP = {
     const canCalendar = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('calendar');
     const canNotes = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('notes');
     const canVault = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('vault');
+    const canStats = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('stats');
 
     const slashCommands = [];
     if (canCalendar) {
@@ -803,6 +808,18 @@ NEXUS.APP = {
           if (NEXUS.MOD_CALENDAR) NEXUS.MOD_CALENDAR.openEventModal(null, { date: NEXUS.MOD_CALENDAR.todayYmd() });
           else this.navigate('calendar');
         }
+      });
+    }
+    if (canStats) {
+      slashCommands.push({
+        group: 'คำสั่งด่วน',
+        title: '/stats — เปิดคลังสถิติและข้อมูล (Stats Hub)',
+        sub: 'ค้นหาไฟล์ Excel, Dashboard, Site และ QR Code',
+        icon: 'bar-chart-3',
+        bg: '#15803d',
+        badge: 'สถิติ',
+        keywords: '/stats /data สถิติ excel dashboard site ข้อมูล',
+        run: () => this.navigate('stats')
       });
     }
     slashCommands.push({
@@ -1022,6 +1039,29 @@ NEXUS.APP = {
             run: () => {
               this.navigate('vault');
               setTimeout(() => { if (NEXUS.MOD_VAULT) NEXUS.MOD_VAULT.openItemPreview(v); }, 70);
+            }
+          });
+        });
+    }
+
+    if (canStats && Array.isArray(NEXUS.STATE.statsItems)) {
+      NEXUS.STATE.statsItems
+        .filter(st => {
+          const resTxt = (Array.isArray(st.resources) ? st.resources : []).map(r => `${r.label || ''} ${r.fileName || ''}`).join(' ');
+          return [st.title, st.category, st.periodYear, st.periodLabel, st.summary, (st.tags || []).join(' '), resTxt].join(' ').toLowerCase().includes(ql);
+        })
+        .slice(0, 4)
+        .forEach(st => {
+          items.push({
+            group: 'คลังสถิติและข้อมูล (Stats Hub)',
+            title: (st.pinned ? '📌 ' : '') + (st.title || 'ชุดข้อมูลสถิติ'),
+            sub: `${st.category || 'สถิติ'}${st.periodYear ? ' • ปี ' + st.periodYear : ''} • ${(st.resources || []).length} รายการ`,
+            icon: 'bar-chart-3',
+            bg: '#15803d',
+            badge: 'สถิติ',
+            run: () => {
+              if (NEXUS.MOD_STATS) NEXUS.MOD_STATS._searchQuery = st.title || '';
+              this.navigate('stats');
             }
           });
         });
@@ -1257,6 +1297,14 @@ NEXUS.APP = {
       if (NEXUS.RBAC.canAccessApp('vault') && Array.isArray(cached.vaultItems)) {
         NEXUS.STATE.vaultItems = cached.vaultItems;
       }
+      if (NEXUS.RBAC.canAccessApp('stats') && Array.isArray(cached.statsItems)) {
+        NEXUS.STATE.statsItems = cached.statsItems;
+        if (NEXUS.MOD_STATS) {
+          NEXUS.MOD_STATS._items = cached.statsItems;
+          NEXUS.MOD_STATS._loaded = true;
+          NEXUS.MOD_STATS._loadedForUserId = uid;
+        }
+      }
       if (NEXUS.RBAC.canAccessApp('portfolio') && Array.isArray(cached.portfolioItems)) {
         NEXUS.STATE.portfolioItems = cached.portfolioItems;
       }
@@ -1302,6 +1350,7 @@ NEXUS.APP = {
       savedAtMs: now.getTime(),
       savedAtIso: now.toISOString(),
       vaultItems: Array.isArray(NEXUS.STATE.vaultItems) ? NEXUS.STATE.vaultItems : [],
+      statsItems: Array.isArray(NEXUS.STATE.statsItems) ? NEXUS.STATE.statsItems : [],
       portfolioItems: Array.isArray(NEXUS.STATE.portfolioItems) ? NEXUS.STATE.portfolioItems : [],
       portalItems: Array.isArray(NEXUS.STATE.portalItems) ? NEXUS.STATE.portalItems : [],
       notesItems: Array.isArray(NEXUS.STATE.notesItems) ? NEXUS.STATE.notesItems : [],
@@ -1382,6 +1431,7 @@ NEXUS.APP = {
     const slot2 = appMap.get('calendar') || appMap.get('notes') || appMap.get('tools') || visibleApps.find(a => a.key !== slot1.key);
     const slot4 =
       appMap.get('vault') ||
+      appMap.get('stats') ||
       appMap.get('notes') ||
       appMap.get('tools') ||
       visibleApps.find(a => a.key !== slot1.key && (!slot2 || a.key !== slot2.key));
@@ -1501,6 +1551,15 @@ NEXUS.APP = {
         bg: 'linear-gradient(135deg,#4338ca,#3730a3)'
       });
     }
+    if (NEXUS.RBAC.canAccessApp('stats') && !isImp) {
+      items.push({
+        key: 'new_stats',
+        label: 'เพิ่มชุดสถิติ',
+        sub: 'Excel / Dash / QR',
+        icon: 'bar-chart-3',
+        bg: 'linear-gradient(135deg,#15803d,#0f2544)'
+      });
+    }
     if (NEXUS.RBAC.canAccessTool('qr_bridge')) {
       items.push({
         key: 'open_qr',
@@ -1605,6 +1664,15 @@ NEXUS.APP = {
       }, 90);
       return;
     }
+    if (key === 'new_stats') {
+      this.navigate('stats');
+      setTimeout(() => {
+        if (NEXUS.MOD_STATS && typeof NEXUS.MOD_STATS.openFormModal === 'function') {
+          NEXUS.MOD_STATS.openFormModal(null);
+        }
+      }, 90);
+      return;
+    }
     if (key === 'open_qr') {
       this.openInstantQrScanner();
       return;
@@ -1623,6 +1691,19 @@ NEXUS.APP = {
     const origBuild = NEXUS.MOD_SPOTLIGHT._buildCommandCatalog.bind(NEXUS.MOD_SPOTLIGHT);
     NEXUS.MOD_SPOTLIGHT._buildCommandCatalog = () => {
       const cmds = origBuild();
+      if (NEXUS.RBAC && NEXUS.RBAC.canAccessApp('stats')) {
+        cmds.unshift({
+          group: 'คลังสถิติและข้อมูล (Stats Hub)',
+          cmd: '/stats',
+          title: 'เปิดคลังสถิติและข้อมูล (Stats Hub)',
+          subtitle: 'รวมไฟล์ Excel, Google Sheets, Dashboard, Site และ QR Code',
+          keywords: '/stats /data สถิติ excel dashboard site ข้อมูล qr',
+          icon: 'bar-chart-3',
+          color: '#15803d',
+          badge: '/stats',
+          run: () => this.navigate('stats')
+        });
+      }
       if (NEXUS.RBAC && NEXUS.RBAC.canAccessApp('calendar')) {
         cmds.unshift(
           {
@@ -1714,6 +1795,28 @@ NEXUS.APP = {
         );
       } else {
         NEXUS.STATE.vaultItems = [];
+      }
+
+      if (NEXUS.RBAC.canAccessApp('stats')) {
+        tasks.push(
+          this._withTimeout(NEXUS.API.call('stats_list'))
+            .then(res => {
+              const items = Array.isArray(res.items) ? res.items : [];
+              NEXUS.STATE.statsItems = items;
+              anySuccess = true;
+              if (NEXUS.MOD_STATS) {
+                NEXUS.MOD_STATS._items = items;
+                if (typeof NEXUS.MOD_STATS._sortItems === 'function') NEXUS.MOD_STATS._sortItems();
+                NEXUS.MOD_STATS._loaded = true;
+                NEXUS.MOD_STATS._errorMsg = '';
+                const activeU = NEXUS.AUTH && NEXUS.AUTH.getActiveUser ? NEXUS.AUTH.getActiveUser() : null;
+                NEXUS.MOD_STATS._loadedForUserId = activeU ? activeU.userId : '';
+              }
+            })
+            .catch(err => { console.warn('stats_list:', err.message); })
+        );
+      } else {
+        NEXUS.STATE.statsItems = [];
       }
 
       if (NEXUS.RBAC.canAccessApp('portfolio')) {
@@ -1928,6 +2031,7 @@ NEXUS.APP = {
       home: { obj: NEXUS.MOD_HOME, file: 'js/03_mod_home.js' },
       calendar: { obj: NEXUS.MOD_CALENDAR, file: 'js/22_mod_calendar.js' },
       vault: { obj: NEXUS.MOD_VAULT, file: 'js/04_mod_vault.js' },
+      stats: { obj: NEXUS.MOD_STATS, file: 'js/23_mod_stats.js' },
       multidrive: { obj: NEXUS.MOD_MULTIDRIVE, file: 'js/10_mod_multidrive.js' },
       portal: { obj: NEXUS.MOD_PORTAL, file: 'js/11_mod_portal.js' },
       notes: { obj: NEXUS.MOD_NOTES, file: 'js/13_mod_notes.js' },
@@ -1989,7 +2093,7 @@ NEXUS.APP = {
 
   _getTabFromHash() {
     const raw = String(window.location.hash || '').replace(/^#/, '').split('?')[0].trim().toLowerCase();
-    const valid = ['home', 'calendar', 'vault', 'multidrive', 'portal', 'notes', 'portfolio', 'tools', 'personal_pin', 'admin_console'];
+    const valid = ['home', 'calendar', 'vault', 'stats', 'multidrive', 'portal', 'notes', 'portfolio', 'tools', 'personal_pin', 'admin_console'];
     return valid.includes(raw) ? raw : 'home';
   },
 
@@ -2246,7 +2350,8 @@ NEXUS.APP = {
       { key: 'MOD_NOTES', file: 'js/13_mod_notes.js' },
       { key: 'MOD_SPOTLIGHT', file: 'js/19_mod_spotlight.js' },
       { key: 'MOD_BIOMETRIC', file: 'js/21_mod_biometric.js' },
-      { key: 'MOD_CALENDAR', file: 'js/22_mod_calendar.js' }
+      { key: 'MOD_CALENDAR', file: 'js/22_mod_calendar.js' },
+      { key: 'MOD_STATS', file: 'js/23_mod_stats.js' }
     ];
 
     checks.forEach(c => {
