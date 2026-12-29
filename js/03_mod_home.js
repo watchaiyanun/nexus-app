@@ -1,10 +1,10 @@
 /**
- * js/03_mod_home.js (v8.0 — Smart Executive Briefing Strip + Natural Omnibox + Agile Checklist Suite)
+ * js/03_mod_home.js (v8.1 — Unified Command Hero + Natural Omnibox + Agile Checklist Suite)
  * หน้าแรกโฉมผู้บริหาร NEXUS (Command Center)
- * - [ใหม่] Smart Executive Briefing Strip: แถบสรุป 30 วินาทีรวม นัดถัดไป (นับถอยหลัง) + งานค้างด่วน + เอกสารใกล้หมดอายุ (PDPA-Safe)
- * - [ใหม่] Natural Omnibox: กล่องสั่งงานภาษาคนบรรทัดเดียวพร้อม Live Preview ส่งลง Google Calendar + Checklist พร้อมกันใน 1 Enter
+ * - [ใหม่] Unified Command Hero: ยุบ Briefing Strip + KPI + Natural Omnibox เป็นกล่องบัญชาการเดียวไร้ความซ้ำซ้อน
+ *   • แถวบน: Status Pills บรรทัดเดียว (ปฏิทิน + เวลาว่าง | งานค้างด่วน | เรดาร์ PIN PDPA-Safe)
+ *   • แถวล่าง: Natural Omnibox สั่งงานภาษาคนบรรทัดเดียวลง Google Calendar + Checklist ทันที (ซ่อนตัวอย่างอัตโนมัติเมื่อไม่ได้โฟกัส)
  * - การ์ดวันที่ 2 ภาษาเต็มความกว้าง (Signature Calendar Plaque: ไทย + อังกฤษ + Live Sync Pill)
- * - การ์ด KPI 4 ช่องพร้อมมิติข้อมูลเสริม (นัดถัดไป / Mini Progress Bar / Capacity Meter / Pin Dots)
  * - ปฏิทินวันนี้แบบ Vertical Time-Rail พร้อมไฮไลต์นัดปัจจุบัน/ถัดไป + อัปเดตเฉพาะจุดไม่กระพริบ
  * - เครื่องมือโปรดแบบ Floating 2.5D Glossy Squircles (4x2 ปรับแต่งได้สูงสุด 12 รายการ)
  * - Quick Capture (Segmented Control) + Agile Checklist (แก้ด่วนในบรรทัด, ระดับความสำคัญ, วันส่ง, โยนเข้า Calendar, สรุป LINE, Undo)
@@ -27,9 +27,10 @@ NEXUS.MOD_HOME = {
   _calTodayFetching: false,
   _calTodayFetchedKey: '',
 
-  // สถานะ Natural Omnibox & PDPA-Safe Wallet Expiry Radar
+  // สถานะ Unified Command Hero (Omnibox + PDPA-Safe Wallet Expiry Radar)
   _omniText: '',
   _omniModeOverride: '',    // '' (auto) | 'both' | 'calendar' | 'checklist'
+  _omniShowExamples: false,
   _omniSubmitting: false,
   _walletRadarFetching: false,
   _walletRadarFetchedKey: '',
@@ -64,128 +65,108 @@ NEXUS.MOD_HOME = {
     'app:personal_pin'
   ],
 
-  /* ==================== 0. Inject Scoped CSS for Executive Briefing & Omnibox ==================== */
+  /* ==================== 0. Scoped CSS สำหรับ Unified Command Hero ==================== */
 
   _injectExecutiveStylesOnce() {
-    if (document.getElementById('nxHomeV8Styles')) return;
+    if (document.getElementById('nxHomeV81Styles')) return;
+    const oldStyle = document.getElementById('nxHomeV8Styles');
+    if (oldStyle) oldStyle.remove();
+
     const style = document.createElement('style');
-    style.id = 'nxHomeV8Styles';
+    style.id = 'nxHomeV81Styles';
     style.textContent = `
-      .nx-brief-strip {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 10px;
-        margin-bottom: 12px;
-      }
-      .nx-brief-item {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 11px 13px;
-        border-radius: var(--radius-md, 14px);
+      .nx-cmd-hero {
+        border-radius: var(--radius-md, 18px);
         background: var(--bg-surface, #ffffff);
         border: 1px solid var(--border-color, #e2e8f0);
-        box-shadow: var(--shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
-        text-align: left;
-        cursor: pointer;
-        transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
-        min-width: 0;
+        box-shadow: var(--shadow-sm, 0 6px 20px rgba(15, 23, 42, 0.06));
+        padding: 13px 15px;
+        margin-bottom: 14px;
         position: relative;
         overflow: hidden;
       }
-      .nx-brief-item::before {
+      .nx-cmd-hero::before {
         content: '';
         position: absolute;
         left: 0;
+        right: 0;
         top: 0;
-        bottom: 0;
-        width: 4px;
-        background: var(--brief-accent, #1d4ed8);
+        height: 3px;
+        background: linear-gradient(90deg, #0f2544 0%, #2563eb 48%, #d97706 100%);
       }
-      .nx-brief-item:hover:not(:disabled) {
+
+      /* Top Status Pills Row */
+      .nx-hero-pills {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .nx-hero-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 11px;
+        border-radius: 99px;
+        background: var(--pill-bg, rgba(15, 37, 68, 0.06));
+        border: 1px solid var(--pill-bd, rgba(15, 37, 68, 0.12));
+        color: var(--text-primary, #0f172a);
+        font-size: 0.8rem;
+        line-height: 1.25;
+        cursor: pointer;
+        max-width: 100%;
+        min-width: 0;
+        transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+      }
+      .nx-hero-pill:hover:not(:disabled) {
         transform: translateY(-1px);
-        box-shadow: var(--shadow-sm, 0 4px 12px rgba(15, 23, 42, 0.08));
-        border-color: var(--brief-accent, #1d4ed8);
+        border-color: var(--pill-accent, #1d4ed8);
+        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.07);
       }
-      .nx-brief-item:disabled {
-        opacity: 0.6;
-        cursor: default;
-      }
-      .nx-brief-ico {
-        width: 34px;
-        height: 34px;
-        border-radius: 10px;
+      .nx-hero-pill:disabled { opacity: 0.6; cursor: default; }
+      .nx-hero-pill-ico {
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        color: var(--pill-accent, #1d4ed8);
         flex-shrink: 0;
-        background: var(--brief-bg, rgba(29, 78, 216, 0.1));
-        color: var(--brief-accent, #1d4ed8);
       }
-      .nx-brief-ico svg { width: 17px; height: 17px; }
-      .nx-brief-body { flex: 1; min-width: 0; }
-      .nx-brief-kicker {
-        font-size: 0.7rem;
+      .nx-hero-pill-ico svg { width: 15px; height: 15px; }
+      .nx-hero-pill-main {
         font-weight: 700;
-        color: var(--text-muted, #64748b);
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        line-height: 1.2;
-      }
-      .nx-brief-main {
-        font-size: 0.84rem;
-        font-weight: 700;
-        color: var(--text-primary, #0f172a);
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        margin-top: 3px;
+        flex-shrink: 0;
       }
-      .nx-brief-sub {
-        font-size: 0.72rem;
+      .nx-hero-pill-detail {
         color: var(--text-secondary, #475569);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
-        margin-top: 1px;
+        max-width: 240px;
       }
-      .nx-brief-badge {
-        font-size: 0.66rem;
-        font-weight: 700;
-        padding: 1px 6px;
-        border-radius: 99px;
-        background: var(--brief-bg, rgba(29, 78, 216, 0.12));
-        color: var(--brief-accent, #1d4ed8);
+      .nx-hero-pill-sep {
+        color: var(--text-muted, #94a3b8);
+        flex-shrink: 0;
+      }
+      .nx-hero-pill-chev {
+        width: 13px;
+        height: 13px;
+        color: var(--text-muted, #94a3b8);
+        flex-shrink: 0;
+      }
+      .nx-hero-pill.pill-live .nx-hero-pill-main { color: #15803d; }
+      [data-theme="dark"] .nx-hero-pill.pill-live .nx-hero-pill-main { color: #4ade80; }
+      .nx-hero-pill.pill-pin-right { margin-left: auto; }
+
+      /* Subtle Divider inside Hero */
+      .nx-hero-divider {
+        height: 1px;
+        background: var(--border-color, #e2e8f0);
+        margin: 11px 0;
+        opacity: 0.85;
       }
 
-      /* Natural Omnibox */
-      .nx-omnibox-card {
-        padding: 13px 15px;
-        border-radius: var(--radius-md, 16px);
-        background: var(--bg-surface, #ffffff);
-        border: 1px solid var(--border-color, #e2e8f0);
-        box-shadow: var(--shadow-sm, 0 4px 14px rgba(15, 23, 42, 0.05));
-        margin-bottom: 14px;
-        position: relative;
-      }
-      .nx-omnibox-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-bottom: 8px;
-        flex-wrap: wrap;
-      }
-      .nx-omnibox-title {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        font-size: 0.82rem;
-        font-weight: 700;
-        color: var(--navy-800, #0f2544);
-      }
-      [data-theme="dark"] .nx-omnibox-title { color: #e2e8f0; }
+      /* Clean Single-Border Omnibox */
       .nx-omnibox-form {
         display: flex;
         align-items: center;
@@ -193,10 +174,11 @@ NEXUS.MOD_HOME = {
       }
       .nx-omnibox-input-wrap {
         flex: 1;
+        min-width: 0;
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 4px 10px 4px 12px;
+        padding: 3px 8px 3px 12px;
         border-radius: 12px;
         background: var(--bg-subtle, #f8fafc);
         border: 1.5px solid var(--border-strong, #cbd5e1);
@@ -207,18 +189,46 @@ NEXUS.MOD_HOME = {
         background: var(--bg-surface, #ffffff);
         box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.14);
       }
-      .nx-omnibox-input {
+      #homeOmniboxCard input.nx-omnibox-input,
+      #homeOmniboxCard input.nx-omnibox-input:focus {
         flex: 1;
         min-width: 0;
-        border: none;
-        outline: none;
-        background: transparent;
+        width: 100%;
+        border: none !important;
+        outline: none !important;
+        box-shadow: none !important;
+        background: transparent !important;
         color: var(--text-primary, #0f172a);
         font-size: 0.92rem;
-        padding: 7px 0;
+        padding: 7px 0 !important;
+        margin: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
         font-family: inherit;
       }
-      .nx-omnibox-input::placeholder { color: var(--text-muted, #94a3b8); }
+      #homeOmniboxCard input.nx-omnibox-input::placeholder {
+        color: var(--text-muted, #94a3b8);
+      }
+      .nx-omni-ex-toggle {
+        border: none;
+        background: transparent;
+        color: var(--text-muted, #64748b);
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 4px 7px;
+        border-radius: 7px;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background 0.14s ease, color 0.14s ease;
+      }
+      .nx-omni-ex-toggle:hover,
+      .nx-omni-ex-toggle.active {
+        background: var(--bg-hover, #e2e8f0);
+        color: var(--text-primary, #0f172a);
+      }
+
+      /* Live Parse Preview & Examples Drawer */
       .nx-omnibox-preview {
         margin-top: 9px;
         padding-top: 9px;
@@ -252,6 +262,11 @@ NEXUS.MOD_HOME = {
       .nx-omni-chip.chip-loc { background: rgba(15, 118, 110, 0.1); color: #0f766e; border-color: rgba(15, 118, 110, 0.25); }
       .nx-omni-chip.chip-urgent { background: rgba(220, 38, 38, 0.12); color: #b91c1c; border-color: rgba(220, 38, 38, 0.3); }
       .nx-omni-chip.chip-high { background: rgba(234, 88, 12, 0.12); color: #c2410c; border-color: rgba(234, 88, 12, 0.3); }
+      [data-theme="dark"] .nx-omni-chip.chip-cal { color: #93c5fd; }
+      [data-theme="dark"] .nx-omni-chip.chip-loc { color: #5eead4; }
+      [data-theme="dark"] .nx-omni-chip.chip-urgent { color: #fca5a5; }
+      [data-theme="dark"] .nx-omni-chip.chip-high { color: #fdba74; }
+
       .nx-omni-mode-group {
         display: inline-flex;
         align-items: center;
@@ -282,7 +297,9 @@ NEXUS.MOD_HOME = {
         align-items: center;
         gap: 6px;
         flex-wrap: wrap;
-        margin-top: 8px;
+        margin-top: 9px;
+        padding-top: 8px;
+        border-top: 1px dashed var(--border-color, #e2e8f0);
       }
       .nx-omni-ex-btn {
         border: 1px solid var(--border-color, #e2e8f0);
@@ -298,6 +315,7 @@ NEXUS.MOD_HOME = {
         border-color: var(--gold-500, #d97706);
         color: var(--text-primary, #0f172a);
       }
+
       @keyframes nxPulseHighlight {
         0% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.45); }
         70% { box-shadow: 0 0 0 10px rgba(217, 119, 6, 0); }
@@ -307,8 +325,12 @@ NEXUS.MOD_HOME = {
         animation: nxPulseHighlight 1.1s ease 2;
         border-color: var(--gold-500, #d97706) !important;
       }
-      @media (max-width: 860px) {
-        .nx-brief-strip { grid-template-columns: 1fr; gap: 8px; }
+
+      @media (max-width: 780px) {
+        .nx-hero-pills { gap: 6px; }
+        .nx-hero-pill { width: 100%; justify-content: flex-start; border-radius: 11px; padding: 7px 11px; }
+        .nx-hero-pill.pill-pin-right { margin-left: 0; }
+        .nx-hero-pill-detail { max-width: none; flex: 1; }
         .nx-omnibox-form { flex-direction: column; align-items: stretch; }
       }
     `;
@@ -347,16 +369,9 @@ NEXUS.MOD_HOME = {
     const allPortal = canPortal ? this._getPortalItems() : [];
     const allChecklist = canChecklist ? this._getChecklist() : [];
 
-    const totalTasks = allChecklist.length;
-    const doneTasks = allChecklist.filter(x => x.done).length;
-    const pendingTasks = totalTasks - doneTasks;
-    const taskPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
-
     const calToday = this._getTodayCalendarData();
     const todayEvents = Array.isArray(calToday.events) ? calToday.events : [];
     const todayStats = calToday.stats || { freeHours: 8.5, totalHours: 0 };
-    const nextEventMeta = this._getNextEventMeta(todayEvents);
-    const freeCapacityPct = this._calcFreeCapacityPct(todayStats);
 
     const dockItems = this._resolveDockItems();
     const captureTargets = this._getAvailableCaptureTargets({ canChecklist, canNotes, canVault, canMiniUtils });
@@ -370,6 +385,8 @@ NEXUS.MOD_HOME = {
     const thaiShortMonth = this.TH_MONTHS_SHORT[now.getMonth()];
     const dayNum = now.getDate();
     const syncLabel = this._getSyncStatusLabel();
+
+    const perms = { canCalendar, canChecklist, canPin, isImp };
 
     el.innerHTML = `
       <div class="nx-home-shell">
@@ -397,80 +414,8 @@ NEXUS.MOD_HOME = {
             </div>
           </button>
 
-          <!-- ==================== 1.1 [ใหม่] Smart Executive Briefing Strip (สรุป 30 วินาที) ==================== -->
-          <div class="nx-brief-strip" id="homeExecutiveBriefingStrip">
-            ${this._renderBriefingStripInnerHtml({ canCalendar, canChecklist, canPin, isImp, todayEvents, allChecklist })}
-          </div>
-
-          <!-- ==================== 1.2 [ใหม่] Natural Omnibox (กล่องสั่งงานภาษาคนบรรทัดเดียว) ==================== -->
-          ${(canCalendar || canChecklist) && !isImp ? this._renderNaturalOmniboxCard({ canCalendar, canChecklist }) : ''}
-
-          <!-- ==================== 2. แถวการ์ดสถิติ 4 ช่องพร้อมมิติข้อมูลเสริม (Precision KPI Metrics) ==================== -->
-          <div class="nx-kpi-grid">
-            <button type="button" class="nx-kpi-card kpi-navy" id="btnKpiEvents" ${!canCalendar ? 'disabled' : ''}>
-              <div class="nx-kpi-top">
-                <span class="nx-kpi-ico"><i data-lucide="calendar-clock"></i></span>
-                <span class="nx-kpi-lbl">นัดหมายวันนี้</span>
-              </div>
-              <div class="nx-kpi-val-row">
-                <strong class="nx-kpi-num" id="kpiEventsNum">${canCalendar ? todayEvents.length : '-'}</strong>
-                <span class="nx-kpi-unit">${canCalendar ? 'รายการ' : ''}</span>
-              </div>
-              <div class="nx-kpi-micro" id="kpiEventsMicro">
-                <span class="nx-kpi-dot ${nextEventMeta.stateClass}"></span>
-                <span>${canCalendar ? esc(nextEventMeta.text) : 'ไม่มีสิทธิ์ใช้งาน'}</span>
-              </div>
-            </button>
-
-            <button type="button" class="nx-kpi-card kpi-emerald" id="btnKpiTasks">
-              <div class="nx-kpi-top">
-                <span class="nx-kpi-ico"><i data-lucide="check-circle-2"></i></span>
-                <span class="nx-kpi-lbl">งานที่ต้องทำ</span>
-              </div>
-              <div class="nx-kpi-val-row">
-                <strong class="nx-kpi-num" id="kpiTasksNum">${pendingTasks}</strong>
-                <span class="nx-kpi-unit">ค้างทำ</span>
-              </div>
-              <div class="nx-kpi-meter-wrap">
-                <div class="nx-kpi-meter-track">
-                  <div class="nx-kpi-meter-fill" id="kpiTasksBar" style="width:${taskPct}%;"></div>
-                </div>
-                <span class="nx-kpi-meter-txt" id="kpiTasksMeta">เสร็จ ${doneTasks}/${totalTasks}</span>
-              </div>
-            </button>
-
-            <button type="button" class="nx-kpi-card kpi-indigo" id="btnKpiFree" ${!canCalendar ? 'disabled' : ''}>
-              <div class="nx-kpi-top">
-                <span class="nx-kpi-ico"><i data-lucide="clock-3"></i></span>
-                <span class="nx-kpi-lbl">เวลาว่างวันนี้</span>
-              </div>
-              <div class="nx-kpi-val-row">
-                <strong class="nx-kpi-num" id="kpiFreeNum">${canCalendar ? todayStats.freeHours : '-'}</strong>
-                <span class="nx-kpi-unit">${canCalendar ? 'ชม.' : ''}</span>
-              </div>
-              <div class="nx-kpi-meter-wrap">
-                <div class="nx-kpi-meter-track">
-                  <div class="nx-kpi-meter-fill" id="kpiFreeBar" style="width:${canCalendar ? freeCapacityPct : 0}%;"></div>
-                </div>
-                <span class="nx-kpi-meter-txt" id="kpiFreeMeta">${canCalendar ? `ว่าง ${freeCapacityPct}%` : '-'}</span>
-              </div>
-            </button>
-
-            <button type="button" class="nx-kpi-card kpi-gold" id="btnKpiFavs" ${isImp ? 'disabled' : ''}>
-              <div class="nx-kpi-top">
-                <span class="nx-kpi-ico"><i data-lucide="sparkles"></i></span>
-                <span class="nx-kpi-lbl">เครื่องมือโปรด</span>
-              </div>
-              <div class="nx-kpi-val-row">
-                <strong class="nx-kpi-num">${dockItems.length}</strong>
-                <span class="nx-kpi-unit">ทางลัด</span>
-              </div>
-              <div class="nx-kpi-dots-row" aria-hidden="true">
-                ${dockItems.slice(0, 6).map(d => `<span class="nx-kpi-pin-dot" style="background:${esc(d.shadowColor || '#0f2544')};"></span>`).join('')}
-                ${dockItems.length > 6 ? `<span class="nx-kpi-pin-more">+${dockItems.length - 6}</span>` : ''}
-              </div>
-            </button>
-          </div>
+          <!-- ==================== 2. Unified Command Hero (Status Pills + Natural Omnibox ในกล่องเดียว) ==================== -->
+          ${this._renderCommandHeroCard({ canCalendar, canChecklist, canPin, isImp, todayEvents, todayStats, allChecklist })}
 
           <!-- ==================== 3. วิดเจ็ต "ปฏิทินวันนี้" (Vertical Time-Rail) ==================== -->
           ${canCalendar ? this._renderTodayCalendarCard(todayEvents, isImp) : ''}
@@ -523,7 +468,7 @@ NEXUS.MOD_HOME = {
       </div>
     `;
 
-    this._bindEvents(el, captureTargets, todayEvents, { canCalendar, canChecklist, canPin, isImp });
+    this._bindEvents(el, captureTargets, todayEvents, perms);
     this._hydrateHomePreviewImages(el);
     if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
       NEXUS.APP.updateGlobalNotifBadge();
@@ -531,144 +476,224 @@ NEXUS.MOD_HOME = {
     if (window.lucide) window.lucide.createIcons({ nodes: [el] });
   },
 
-  /* ==================== 1.1 Smart Executive Briefing Strip ==================== */
+  /* ==================== 1.1 Unified Command Hero (Status Pills + Natural Omnibox) ==================== */
 
-  _renderBriefingStripInnerHtml({ canCalendar, canChecklist, canPin, isImp, todayEvents, allChecklist }) {
+  _renderCommandHeroCard({ canCalendar, canChecklist, canPin, isImp, todayEvents, todayStats, allChecklist }) {
     const esc = NEXUS.UI.escapeHtml;
-
-    // 1. นัดหมายถัดไป
-    const nextDetail = this._getDetailedNextEvent(todayEvents);
-    const calAccent = nextDetail.isLive ? '#16a34a' : (nextDetail.event ? '#1d4ed8' : '#64748b');
-    const calBg = nextDetail.isLive ? 'rgba(22,163,74,0.12)' : (nextDetail.event ? 'rgba(29,78,216,0.10)' : 'rgba(100,116,139,0.10)');
-
-    // 2. งานค้างด่วน / ครบกำหนดวันนี้
-    const todayYmd = this._todayYmd();
-    const pending = (allChecklist || []).filter(x => !x.done);
-    const urgentList = pending.filter(x => x.priority === 'urgent');
-    const dueSoonList = pending.filter(x => x.dueDate && x.dueDate <= todayYmd);
-    const topUrgent = urgentList[0] || dueSoonList[0] || pending[0] || null;
-    const hasHotTask = urgentList.length > 0 || dueSoonList.length > 0;
-    const taskAccent = urgentList.length > 0 ? '#dc2626' : (dueSoonList.length > 0 ? '#d97706' : (pending.length > 0 ? '#0f766e' : '#16a34a'));
-    const taskBg = urgentList.length > 0 ? 'rgba(220,38,38,0.12)' : (dueSoonList.length > 0 ? 'rgba(217,119,6,0.12)' : 'rgba(22,163,74,0.10)');
-
-    let taskMain = 'เคลียร์งานครบแล้ว';
-    let taskSub = 'ไม่มีงานค้างใน Checklist';
-    let taskBadge = '0 งาน';
-    if (urgentList.length > 0) {
-      taskMain = topUrgent.text;
-      taskSub = `ด่วนมาก ${urgentList.length} • ค้างรวม ${pending.length} งาน`;
-      taskBadge = `ด่วน ${urgentList.length}`;
-    } else if (dueSoonList.length > 0) {
-      taskMain = topUrgent.text;
-      taskSub = `ครบกำหนดวันนี้/เลยกำหนด ${dueSoonList.length} งาน`;
-      taskBadge = `ถึงกำหนด ${dueSoonList.length}`;
-    } else if (pending.length > 0) {
-      taskMain = topUrgent.text;
-      taskSub = `ค้างดำเนินการ ${pending.length} รายการ`;
-      taskBadge = `ค้าง ${pending.length}`;
-    }
-
-    // 3. เอกสารใกล้หมดอายุจาก PIN Wallet (PDPA-Safe)
-    const radar = this._getWalletExpirySummary();
-    let pinAccent = '#7f1d1d';
-    let pinBg = 'rgba(127,29,29,0.10)';
-    let pinBadge = 'PDPA-Safe';
-    let pinMain = 'กระเป๋าเอกสารส่วนตัว';
-    let pinSub = 'แตะเพื่อเปิด PIN Wallet';
-
-    if (!canPin || isImp) {
-      pinAccent = '#64748b';
-      pinBg = 'rgba(100,116,139,0.10)';
-      pinMain = 'คลังลับ PIN';
-      pinSub = isImp ? 'ปิดกั้นในโหมดจำลอง' : 'ไม่มีสิทธิ์ใช้งาน';
-    } else if (radar.alerts.length > 0) {
-      const first = radar.alerts[0];
-      const isExpired = first.daysLeft <= 0;
-      pinAccent = isExpired ? '#be123c' : '#d97706';
-      pinBg = isExpired ? 'rgba(190,18,60,0.12)' : 'rgba(217,119,6,0.14)';
-      pinBadge = `${radar.alerts.length} ใบ`;
-      pinMain = `${first.title}${first.suffix ? ' ' + first.suffix : ''}`;
-      pinSub = radar.alerts.length > 1 ? `${first.text} (+อีก ${radar.alerts.length - 1} รายการ)` : first.text;
-    } else if (radar.checked) {
-      pinAccent = '#15803d';
-      pinBg = 'rgba(21,128,61,0.10)';
-      pinBadge = 'ปกติ';
-      pinMain = 'ไม่มีเอกสารใกล้หมดอายุ';
-      pinSub = 'คลังลับ PIN • ทำสำเนาถูกต้อง & OCR';
-    } else if (this._walletRadarFetching) {
-      pinSub = 'กำลังตรวจวันหมดอายุแบบ PDPA-Safe...';
-    } else {
-      pinSub = 'แตะเพื่อเปิดตรวจเอกสาร & ทำสำเนา';
-    }
+    const showOmnibox = (canCalendar || canChecklist) && !isImp;
+    const parsed = showOmnibox ? this._parseOmniboxInput(this._omniText, { canCalendar, canChecklist }) : null;
 
     return `
-      <!-- 1. นัดหมายถัดไป -->
-      <button
-        type="button"
-        class="nx-brief-item"
-        id="btnBriefNextEvent"
-        style="--brief-accent:${calAccent};--brief-bg:${calBg};"
-        ${!canCalendar ? 'disabled' : ''}
-      >
-        <span class="nx-brief-ico"><i data-lucide="calendar-clock"></i></span>
-        <div class="nx-brief-body">
-          <div class="nx-brief-kicker">
-            <span>นัดหมายถัดไป</span>
-            ${canCalendar && nextDetail.badge ? `<span class="nx-brief-badge">${esc(nextDetail.badge)}</span>` : ''}
-          </div>
-          <div class="nx-brief-main">${canCalendar ? esc(nextDetail.title) : 'ไม่มีสิทธิ์ปฏิทิน'}</div>
-          <div class="nx-brief-sub">${canCalendar ? esc(nextDetail.sub) : '-'}</div>
+      <section class="nx-cmd-hero" id="homeOmniboxCard">
+        <!-- แถวบน: Status Pills สรุป 30 วินาที (รวมปฏิทิน+เวลาว่าง | งานค้างด่วน | PIN PDPA-Safe) -->
+        <div class="nx-hero-pills" id="homeCommandHeroPills">
+          ${this._renderCommandHeroPillsInnerHtml({ canCalendar, canChecklist, canPin, isImp, todayEvents, todayStats, allChecklist })}
         </div>
-      </button>
 
-      <!-- 2. งานค้างด่วน -->
-      <button
-        type="button"
-        class="nx-brief-item"
-        id="btnBriefUrgentTask"
-        style="--brief-accent:${taskAccent};--brief-bg:${taskBg};"
-        ${!canChecklist ? 'disabled' : ''}
-      >
-        <span class="nx-brief-ico"><i data-lucide="${hasHotTask ? 'flame' : 'check-circle-2'}"></i></span>
-        <div class="nx-brief-body">
-          <div class="nx-brief-kicker">
-            <span>งานค้างด่วน</span>
-            ${canChecklist ? `<span class="nx-brief-badge">${esc(taskBadge)}</span>` : ''}
-          </div>
-          <div class="nx-brief-main">${canChecklist ? esc(taskMain) : 'ไม่มีสิทธิ์ Checklist'}</div>
-          <div class="nx-brief-sub">${canChecklist ? esc(taskSub) : '-'}</div>
-        </div>
-      </button>
+        ${showOmnibox ? `
+          <div class="nx-hero-divider"></div>
 
-      <!-- 3. เอกสารใกล้หมดอายุ (PIN Wallet PDPA-Safe) -->
-      <button
-        type="button"
-        class="nx-brief-item"
-        id="btnBriefWalletExpiry"
-        style="--brief-accent:${pinAccent};--brief-bg:${pinBg};"
-        ${(!canPin || isImp) ? 'disabled' : ''}
-      >
-        <span class="nx-brief-ico"><i data-lucide="${radar.alerts.length > 0 ? 'shield-alert' : 'wallet-cards'}"></i></span>
-        <div class="nx-brief-body">
-          <div class="nx-brief-kicker">
-            <span>เอกสารใกล้หมดอายุ</span>
-            <span class="nx-brief-badge">${esc(pinBadge)}</span>
+          <!-- แถวล่าง: Natural Omnibox (ขอบชั้นเดียวสะอาดตา + ซ่อนตัวอย่างอัตโนมัติ) -->
+          <form id="homeOmniboxForm" class="nx-omnibox-form" autocomplete="off">
+            <div class="nx-omnibox-input-wrap">
+              <i data-lucide="terminal" style="width:16px;height:16px;color:var(--gold-500);flex-shrink:0;"></i>
+              <input
+                type="text"
+                id="homeOmniboxInput"
+                class="nx-omnibox-input"
+                value="${esc(this._omniText)}"
+                placeholder="สั่งงานด่วน: พรุ่งนี้ 14:00 ประชุมสรุปแผน @ห้อง 3 !ด่วน"
+              />
+              <button
+                type="button"
+                id="btnHomeOmniClear"
+                class="btn-icon-sm ${this._omniText.trim() ? '' : 'hidden'}"
+                title="ล้างข้อความ"
+                style="width:26px;height:26px;flex-shrink:0;"
+              >
+                <i data-lucide="x" style="width:14px;height:14px;"></i>
+              </button>
+              <button
+                type="button"
+                id="btnHomeOmniToggleEx"
+                class="nx-omni-ex-toggle ${this._omniShowExamples && !this._omniText.trim() ? 'active' : ''}"
+                title="ดูตัวอย่างคำสั่งภาษาคน"
+              >
+                ตัวอย่าง
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              id="btnHomeOmniSubmit"
+              class="btn btn-primary btn-sm"
+              style="height:40px;padding:0 16px;flex-shrink:0;border-radius:11px;"
+              ${this._omniSubmitting ? 'disabled' : ''}
+            >
+              <i data-lucide="send"></i>
+              <span id="homeOmniSubmitLabel">${esc(parsed.submitLabel)}</span>
+            </button>
+          </form>
+
+          <div id="homeOmniboxPreviewHost">
+            ${this._renderOmniboxPreviewHtml(parsed, { canCalendar, canChecklist })}
           </div>
-          <div class="nx-brief-main">${esc(pinMain)}</div>
-          <div class="nx-brief-sub">${esc(pinSub)}</div>
-        </div>
-      </button>
+        ` : ''}
+      </section>
     `;
   },
 
-  _bindBriefingStripEvents(scopeEl, todayEvents) {
+  _renderCommandHeroPillsInnerHtml({ canCalendar, canChecklist, canPin, isImp, todayEvents, todayStats, allChecklist }) {
+    const esc = NEXUS.UI.escapeHtml;
+    const pills = [];
+
+    // 1. Pill ปฏิทินวันนี้ + นัดถัดไป + เวลาว่าง (ยุบ 3 การ์ดซ้ำเหลือ 1 Pill)
+    if (canCalendar) {
+      const nextDetail = this._getDetailedNextEvent(todayEvents);
+      const freeHrs = Number(todayStats && todayStats.freeHours != null ? todayStats.freeHours : 8.5);
+      const isLive = nextDetail.isLive;
+      const accent = isLive ? '#16a34a' : (nextDetail.event ? '#1d4ed8' : '#2563eb');
+      const bg = isLive ? 'rgba(22,163,74,0.10)' : 'rgba(37,99,235,0.08)';
+      const bd = isLive ? 'rgba(22,163,74,0.28)' : 'rgba(37,99,235,0.20)';
+
+      let mainTxt = `วันนี้ ${todayEvents.length} นัด`;
+      let detailTxt = `ว่าง ${freeHrs} ชม.`;
+      if (isLive && nextDetail.event) {
+        mainTxt = `กำลังประชุม`;
+        detailTxt = `${nextDetail.event.title} • ว่าง ${freeHrs} ชม.`;
+      } else if (nextDetail.event && nextDetail.isUpcoming) {
+        mainTxt = `${nextDetail.event.startTime} (${nextDetail.badge})`;
+        detailTxt = `${nextDetail.event.title} • ว่าง ${freeHrs} ชม.`;
+      } else if (todayEvents.length > 0) {
+        mainTxt = `วันนี้ ${todayEvents.length} นัด`;
+        detailTxt = `${nextDetail.badge} • ว่าง ${freeHrs} ชม.`;
+      }
+
+      pills.push(`
+        <button
+          type="button"
+          class="nx-hero-pill ${isLive ? 'pill-live' : ''}"
+          id="btnHeroCalPill"
+          style="--pill-accent:${accent};--pill-bg:${bg};--pill-bd:${bd};"
+          title="แตะเพื่อดูนัดหมายหรือเปิดปฏิทิน"
+        >
+          <span class="nx-hero-pill-ico"><i data-lucide="calendar-clock"></i></span>
+          <span class="nx-hero-pill-main">${esc(mainTxt)}</span>
+          <span class="nx-hero-pill-sep">•</span>
+          <span class="nx-hero-pill-detail">${esc(detailTxt)}</span>
+          <i data-lucide="chevron-right" class="nx-hero-pill-chev"></i>
+        </button>
+      `);
+    }
+
+    // 2. Pill งานค้าง + งานด่วน (ยุบ 2 การ์ดซ้ำเหลือ 1 Pill)
+    if (canChecklist) {
+      const todayYmd = this._todayYmd();
+      const sortedPending = this._sortChecklistItems((allChecklist || []).filter(x => !x.done));
+      const urgentCount = sortedPending.filter(x => x.priority === 'urgent').length;
+      const dueCount = sortedPending.filter(x => x.dueDate && x.dueDate <= todayYmd).length;
+      const topTask = sortedPending[0] || null;
+
+      let accent = '#16a34a';
+      let bg = 'rgba(22,163,74,0.09)';
+      let bd = 'rgba(22,163,74,0.22)';
+      let ico = 'check-circle-2';
+      let mainTxt = 'เคลียร์งานครบแล้ว';
+      let detailTxt = `${(allChecklist || []).length} รายการ`;
+
+      if (urgentCount > 0) {
+        accent = '#dc2626';
+        bg = 'rgba(220,38,38,0.09)';
+        bd = 'rgba(220,38,38,0.26)';
+        ico = 'flame';
+        mainTxt = `ด่วน ${urgentCount} / ค้าง ${sortedPending.length}`;
+        detailTxt = topTask ? topTask.text : '';
+      } else if (dueCount > 0) {
+        accent = '#d97706';
+        bg = 'rgba(217,119,6,0.10)';
+        bd = 'rgba(217,119,6,0.26)';
+        ico = 'clock-alert';
+        mainTxt = `ถึงกำหนด ${dueCount} / ค้าง ${sortedPending.length}`;
+        detailTxt = topTask ? topTask.text : '';
+      } else if (sortedPending.length > 0) {
+        accent = '#0f766e';
+        bg = 'rgba(15,118,110,0.09)';
+        bd = 'rgba(15,118,110,0.22)';
+        ico = 'check-circle-2';
+        mainTxt = `งานค้าง ${sortedPending.length}`;
+        detailTxt = topTask ? topTask.text : '';
+      }
+
+      pills.push(`
+        <button
+          type="button"
+          class="nx-hero-pill"
+          id="btnHeroTaskPill"
+          style="--pill-accent:${accent};--pill-bg:${bg};--pill-bd:${bd};"
+          title="แตะเพื่อเลื่อนไปจัดการ Checklist"
+        >
+          <span class="nx-hero-pill-ico"><i data-lucide="${ico}"></i></span>
+          <span class="nx-hero-pill-main">${esc(mainTxt)}</span>
+          ${detailTxt ? `<span class="nx-hero-pill-sep">•</span><span class="nx-hero-pill-detail">${esc(detailTxt)}</span>` : ''}
+          <i data-lucide="chevron-right" class="nx-hero-pill-chev"></i>
+        </button>
+      `);
+    }
+
+    // 3. Pill เรดาร์เอกสารใกล้หมดอายุ (PDPA-Safe — กระชับเมื่อปกติ, เด่นชัดเมื่อมีเอกสารใกล้หมดอายุ)
+    if (canPin && !isImp) {
+      const radar = this._getWalletExpirySummary();
+      let accent = '#64748b';
+      let bg = 'rgba(100,116,139,0.08)';
+      let bd = 'rgba(100,116,139,0.20)';
+      let ico = 'shield-check';
+      let mainTxt = 'PIN ปกติ';
+      let detailTxt = '';
+
+      if (radar.alerts.length > 0) {
+        const first = radar.alerts[0];
+        const isExpired = first.daysLeft <= 0;
+        accent = isExpired ? '#be123c' : '#d97706';
+        bg = isExpired ? 'rgba(190,18,60,0.10)' : 'rgba(217,119,6,0.12)';
+        bd = isExpired ? 'rgba(190,18,60,0.32)' : 'rgba(217,119,6,0.34)';
+        ico = 'shield-alert';
+        mainTxt = `บัตรใกล้หมด ${radar.alerts.length} ใบ`;
+        detailTxt = `${first.title} (${first.text})`;
+      } else if (!radar.checked) {
+        accent = '#7f1d1d';
+        bg = 'rgba(127,29,29,0.07)';
+        bd = 'rgba(127,29,29,0.18)';
+        ico = 'wallet-cards';
+        mainTxt = 'คลังลับ PIN';
+        detailTxt = this._walletRadarFetching ? 'กำลังตรวจ...' : '';
+      }
+
+      pills.push(`
+        <button
+          type="button"
+          class="nx-hero-pill pill-pin-right"
+          id="btnHeroPinPill"
+          style="--pill-accent:${accent};--pill-bg:${bg};--pill-bd:${bd};"
+          title="เปิดกระเป๋าเอกสารส่วนตัว (PIN Wallet)"
+        >
+          <span class="nx-hero-pill-ico"><i data-lucide="${ico}"></i></span>
+          <span class="nx-hero-pill-main">${esc(mainTxt)}</span>
+          ${detailTxt ? `<span class="nx-hero-pill-sep">•</span><span class="nx-hero-pill-detail">${esc(detailTxt)}</span>` : ''}
+        </button>
+      `);
+    }
+
+    return pills.join('');
+  },
+
+  _bindCommandHeroPillsEvents(scopeEl, todayEvents) {
     if (!scopeEl) return;
 
-    const btnEv = scopeEl.querySelector('#btnBriefNextEvent');
-    if (btnEv) {
-      btnEv.addEventListener('click', () => {
+    const btnCal = scopeEl.querySelector('#btnHeroCalPill');
+    if (btnCal) {
+      btnCal.addEventListener('click', () => {
         const nextDetail = this._getDetailedNextEvent(todayEvents || []);
-        if (nextDetail.event && NEXUS.MOD_CALENDAR && typeof NEXUS.MOD_CALENDAR.openEventModal === 'function') {
+        if (nextDetail.event && (nextDetail.isLive || nextDetail.isUpcoming) && NEXUS.MOD_CALENDAR && typeof NEXUS.MOD_CALENDAR.openEventModal === 'function') {
           NEXUS.MOD_CALENDAR.openEventModal(nextDetail.event);
         } else {
           NEXUS.APP.navigate('calendar');
@@ -676,7 +701,7 @@ NEXUS.MOD_HOME = {
       });
     }
 
-    const btnTask = scopeEl.querySelector('#btnBriefUrgentTask');
+    const btnTask = scopeEl.querySelector('#btnHeroTaskPill');
     if (btnTask) {
       btnTask.addEventListener('click', () => {
         this._checklistFilter = 'pending';
@@ -695,7 +720,7 @@ NEXUS.MOD_HOME = {
       });
     }
 
-    const btnPin = scopeEl.querySelector('#btnBriefWalletExpiry');
+    const btnPin = scopeEl.querySelector('#btnHeroPinPill');
     if (btnPin) {
       btnPin.addEventListener('click', () => {
         NEXUS.APP.navigate('personal_pin');
@@ -703,9 +728,9 @@ NEXUS.MOD_HOME = {
     }
   },
 
-  _updateBriefingStripDom() {
-    const strip = document.getElementById('homeExecutiveBriefingStrip');
-    if (!strip || NEXUS.STATE.activeTab !== 'home') return;
+  _updateCommandHeroStatusDom() {
+    const pillsHost = document.getElementById('homeCommandHeroPills');
+    if (!pillsHost || NEXUS.STATE.activeTab !== 'home') return;
 
     const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
     const canCalendar = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('calendar');
@@ -713,13 +738,19 @@ NEXUS.MOD_HOME = {
     const canPin = NEXUS.RBAC && NEXUS.RBAC.canAccessApp('personal_pin');
     const calToday = this._getTodayCalendarData();
     const todayEvents = Array.isArray(calToday.events) ? calToday.events : [];
+    const todayStats = calToday.stats || { freeHours: 8.5, totalHours: 0 };
     const allChecklist = canChecklist ? this._getChecklist() : [];
 
-    strip.innerHTML = this._renderBriefingStripInnerHtml({
-      canCalendar, canChecklist, canPin, isImp, todayEvents, allChecklist
+    pillsHost.innerHTML = this._renderCommandHeroPillsInnerHtml({
+      canCalendar, canChecklist, canPin, isImp, todayEvents, todayStats, allChecklist
     });
-    this._bindBriefingStripEvents(strip, todayEvents);
-    if (window.lucide) window.lucide.createIcons({ nodes: [strip] });
+    this._bindCommandHeroPillsEvents(pillsHost, todayEvents);
+    if (window.lucide) window.lucide.createIcons({ nodes: [pillsHost] });
+  },
+
+  // Alias เพื่อความเข้ากันได้ย้อนหลัง
+  _updateBriefingStripDom() {
+    this._updateCommandHeroStatusDom();
   },
 
   _getDetailedNextEvent(events) {
@@ -727,6 +758,7 @@ NEXUS.MOD_HOME = {
       return {
         event: null,
         isLive: false,
+        isUpcoming: false,
         badge: 'ว่าง',
         title: 'วันนี้ไม่มีนัดหมาย',
         sub: 'แตะเพื่อเปิดปฏิทินหรือลงนัดใหม่'
@@ -749,9 +781,10 @@ NEXUS.MOD_HOME = {
         return {
           event: ev,
           isLive: true,
-          badge: 'กำลังประชุม',
+          isUpcoming: false,
+          badge: `เหลือ ${this._formatMinutesTH(left)}`,
           title: ev.title || 'นัดหมาย',
-          sub: `${ev.startTime}–${ev.endTime} (เหลือ ${this._formatMinutesTH(left)})${ev.location ? ' • ' + ev.location : ''}`
+          sub: `${ev.startTime}–${ev.endTime}${ev.location ? ' • ' + ev.location : ''}`
         };
       }
       if (st != null && st > nowMin && !upcoming) {
@@ -764,6 +797,7 @@ NEXUS.MOD_HOME = {
       return {
         event: ev,
         isLive: false,
+        isUpcoming: true,
         badge: `อีก ${this._formatMinutesTH(upcoming.diff)}`,
         title: ev.title || 'นัดหมาย',
         sub: `${ev.startTime}–${ev.endTime}${ev.location ? ' • ' + ev.location : ''}`
@@ -774,17 +808,18 @@ NEXUS.MOD_HOME = {
       return {
         event: firstAllDay,
         isLive: false,
+        isUpcoming: true,
         badge: 'ทั้งวัน',
         title: firstAllDay.title || 'กิจกรรมทั้งวัน',
         sub: firstAllDay.location || 'กิจกรรมทั้งวันวันนี้'
       };
     }
 
-    const lastEv = events[events.length - 1];
     return {
-      event: lastEv,
+      event: events[events.length - 1],
       isLive: false,
-      badge: 'ครบแล้ว',
+      isUpcoming: false,
+      badge: 'ผ่านครบแล้ว',
       title: 'ผ่านครบทุกนัดวันนี้แล้ว',
       sub: `รวมวันนี้ ${events.length} รายการ`
     };
@@ -801,7 +836,6 @@ NEXUS.MOD_HOME = {
   /* ==================== 1.1.1 PDPA-Safe Wallet Expiry Radar ==================== */
 
   _getWalletExpirySummary() {
-    // 1. หากปลดล็อก PIN Wallet อยู่แล้ว ใช้ข้อมูลสดทันที
     if (NEXUS.MOD_PIN && typeof NEXUS.MOD_PIN.isUnlocked === 'function' && NEXUS.MOD_PIN.isUnlocked() && typeof NEXUS.MOD_PIN._getExpiryAlerts === 'function') {
       const liveAlerts = NEXUS.MOD_PIN._getExpiryAlerts().map(a => ({
         title: a.doc ? a.doc.title : 'เอกสารส่วนตัว',
@@ -813,7 +847,6 @@ NEXUS.MOD_HOME = {
       return { checked: true, alerts: liveAlerts };
     }
 
-    // 2. อ่านจาก STATE ที่ดึงมาจาก wallet_expiry_radar
     if (NEXUS.STATE && NEXUS.STATE.walletExpiryRadar && NEXUS.STATE.walletExpiryRadar.date === this._todayYmd()) {
       return {
         checked: true,
@@ -821,7 +854,6 @@ NEXUS.MOD_HOME = {
       };
     }
 
-    // 3. อ่านแคช PDPA-Safe ของวันนี้ (เก็บเฉพาะชื่อเอกสาร + จำนวนวัน)
     try {
       const raw = localStorage.getItem(this._getCacheKey('wallet_expiry_radar'));
       if (raw) {
@@ -851,11 +883,10 @@ NEXUS.MOD_HOME = {
         NEXUS.STATE.walletExpiryRadar = payload;
         this._saveLocalCache('wallet_expiry_radar', payload);
         this._walletRadarFetching = false;
-        this._updateBriefingStripDom();
+        this._updateCommandHeroStatusDom();
         return;
       }
     } catch (err) {
-      // หากหลังบ้านยังไม่ได้เพิ่ม action wallet_expiry_radar จะเงียบไม่รบกวนผู้ใช้
       const msg = String(err && err.message ? err.message : err);
       if (msg.includes('ไม่พบคำสั่ง') || msg.includes('PIN_REQUIRED')) {
         this._walletRadarUnsupported = true;
@@ -865,68 +896,24 @@ NEXUS.MOD_HOME = {
     }
   },
 
-  /* ==================== 1.2 Natural Omnibox (กล่องสั่งงานภาษาคนบรรทัดเดียว) ==================== */
-
-  _renderNaturalOmniboxCard({ canCalendar, canChecklist }) {
-    const esc = NEXUS.UI.escapeHtml;
-    const parsed = this._parseOmniboxInput(this._omniText, { canCalendar, canChecklist });
-
-    return `
-      <section class="nx-omnibox-card" id="homeOmniboxCard">
-        <div class="nx-omnibox-head">
-          <span class="nx-omnibox-title">
-            <i data-lucide="sparkles" style="width:15px;height:15px;color:var(--gold-500);"></i>
-            <span>สั่งงานด่วนภาษาคน (Natural Omnibox)</span>
-          </span>
-          <span class="text-xs text-muted">พิมพ์บรรทัดเดียวลง <strong>ปฏิทิน + Checklist</strong> ทันที</span>
-        </div>
-
-        <form id="homeOmniboxForm" class="nx-omnibox-form" autocomplete="off">
-          <div class="nx-omnibox-input-wrap">
-            <i data-lucide="terminal" style="width:16px;height:16px;color:var(--gold-500);flex-shrink:0;"></i>
-            <input
-              type="text"
-              id="homeOmniboxInput"
-              class="nx-omnibox-input"
-              value="${esc(this._omniText)}"
-              placeholder="ลองพิมพ์: พรุ่งนี้ 14:00 ประชุมสรุปแผน @ห้อง 3 !ด่วน"
-            />
-            <button
-              type="button"
-              id="btnHomeOmniClear"
-              class="btn-icon-sm ${this._omniText.trim() ? '' : 'hidden'}"
-              title="ล้างข้อความ"
-              style="width:26px;height:26px;"
-            >
-              <i data-lucide="x" style="width:14px;height:14px;"></i>
-            </button>
-          </div>
-          <button type="submit" id="btnHomeOmniSubmit" class="btn btn-primary btn-sm" style="height:40px;padding:0 16px;flex-shrink:0;" ${this._omniSubmitting ? 'disabled' : ''}>
-            <i data-lucide="send"></i>
-            <span id="homeOmniSubmitLabel">${esc(parsed.submitLabel)}</span>
-          </button>
-        </form>
-
-        <div id="homeOmniboxPreviewHost">
-          ${this._renderOmniboxPreviewHtml(parsed, { canCalendar, canChecklist })}
-        </div>
-      </section>
-    `;
-  },
+  /* ==================== 1.2 Natural Omnibox Engine ==================== */
 
   _renderOmniboxPreviewHtml(parsed, { canCalendar, canChecklist }) {
     const esc = NEXUS.UI.escapeHtml;
+
+    // เมื่อช่องพิมพ์ว่าง -> ซ่อนแถวตัวอย่างเพื่อความคลีน จะโชว์เฉพาะเมื่อคลิกโฟกัสหรือกดปุ่ม "ตัวอย่าง"
     if (!parsed.raw.trim()) {
+      if (!this._omniShowExamples) return '';
       const examples = [
-        { label: 'พรุ่งนี้ 14:00 ประชุมสรุปแผน @ห้อง 3 !ด่วน' },
-        { label: 'วันศุกร์ 09:30-11:00 ตรวจเยี่ยมพื้นที่ @สน.พญาไท' },
-        { label: 'ตรวจร่างหนังสือสั่งการ !ด่วน @วันนี้' }
+        'พรุ่งนี้ 14:00 ประชุมสรุปแผน @ห้อง 3 !ด่วน',
+        'วันศุกร์ 09:30-11:00 ตรวจเยี่ยมพื้นที่ @สน.พญาไท',
+        'ตรวจร่างหนังสือสั่งการ !ด่วน @วันนี้'
       ];
       return `
         <div class="nx-omni-examples">
-          <span class="text-xs text-muted">ตัวอย่าง:</span>
+          <span class="text-xs text-muted">ลองแตะตัวอย่าง:</span>
           ${examples.map(ex => `
-            <button type="button" class="nx-omni-ex-btn" data-omni-example="${esc(ex.label)}">${esc(ex.label)}</button>
+            <button type="button" class="nx-omni-ex-btn" data-omni-example="${esc(ex)}">${esc(ex)}</button>
           `).join('')}
         </div>
       `;
@@ -1012,7 +999,7 @@ NEXUS.MOD_HOME = {
       s = s.replace(/(?:^|\s)#งาน(?=\s|$)/g, ' ');
     }
 
-    // 3. วันที่แบบมี @ นำหน้า (@วันนี้, @พรุ่งนี้, @มะรืน, @YYYY-MM-DD) แยกก่อนจับ @สถานที่
+    // 3. วันที่แบบมี @ นำหน้า (@วันนี้, @พรุ่งนี้, @มะรืน, @YYYY-MM-DD)
     if (/(?:^|\s)@(?:วันนี้|today)(?=\s|$)/i.test(s)) {
       out.dateYmd = this._todayYmd();
       out.dateLabel = 'วันนี้';
@@ -1045,7 +1032,7 @@ NEXUS.MOD_HOME = {
       s = s.replace(locMatch[0], ' ');
     }
 
-    // 5. วันที่แบบภาษาธรรมชาติ (วันนี้, พรุ่งนี้, มะรืน, วันจันทร์-อาทิตย์, YYYY-MM-DD, DD/MM/YYYY)
+    // 5. วันที่แบบภาษาธรรมชาติ
     if (!out.hasExplicitDate) {
       if (/(?:^|\s)(?:วันนี้|today)(?=\s|$)/i.test(s)) {
         out.dateYmd = this._todayYmd();
@@ -1152,7 +1139,6 @@ NEXUS.MOD_HOME = {
 
     out.title = s.replace(/\s+/g, ' ').trim();
 
-    // เลือกโหมดอัตโนมัติ (หรือใช้ค่าที่ผู้ใช้กดเลือกเอง)
     let autoMode = 'checklist';
     if ((out.hasTime || out.location) && canCalendar && canChecklist) {
       autoMode = 'both';
@@ -1182,12 +1168,18 @@ NEXUS.MOD_HOME = {
     const form = card.querySelector('#homeOmniboxForm');
     const inp = card.querySelector('#homeOmniboxInput');
     const btnClear = card.querySelector('#btnHomeOmniClear');
+    const btnToggleEx = card.querySelector('#btnHomeOmniToggleEx');
     const previewHost = card.querySelector('#homeOmniboxPreviewHost');
     const submitLabel = card.querySelector('#homeOmniSubmitLabel');
 
     const refreshPreview = () => {
       const parsed = this._parseOmniboxInput(this._omniText, perms);
-      if (btnClear) btnClear.classList.toggle('hidden', !this._omniText.trim());
+      const hasText = Boolean(this._omniText.trim());
+      if (btnClear) btnClear.classList.toggle('hidden', !hasText);
+      if (btnToggleEx) {
+        btnToggleEx.classList.toggle('hidden', hasText);
+        btnToggleEx.classList.toggle('active', this._omniShowExamples && !hasText);
+      }
       if (submitLabel) submitLabel.textContent = parsed.submitLabel;
       if (previewHost) {
         previewHost.innerHTML = this._renderOmniboxPreviewHtml(parsed, perms);
@@ -1196,6 +1188,20 @@ NEXUS.MOD_HOME = {
     };
 
     if (inp) {
+      inp.addEventListener('focus', () => {
+        if (!this._omniText.trim() && !this._omniShowExamples) {
+          this._omniShowExamples = true;
+          refreshPreview();
+        }
+      });
+      inp.addEventListener('blur', () => {
+        setTimeout(() => {
+          if (!this._omniText.trim() && document.activeElement !== inp) {
+            this._omniShowExamples = false;
+            refreshPreview();
+          }
+        }, 160);
+      });
       inp.addEventListener('input', () => {
         this._omniText = inp.value;
         if (!this._omniText.trim()) this._omniModeOverride = '';
@@ -1203,7 +1209,17 @@ NEXUS.MOD_HOME = {
       });
     }
 
+    if (btnToggleEx) {
+      btnToggleEx.addEventListener('mousedown', (e) => e.preventDefault());
+      btnToggleEx.addEventListener('click', () => {
+        this._omniShowExamples = !this._omniShowExamples;
+        refreshPreview();
+        if (this._omniShowExamples && inp) inp.focus();
+      });
+    }
+
     if (btnClear) {
+      btnClear.addEventListener('mousedown', (e) => e.preventDefault());
       btnClear.addEventListener('click', () => {
         this._omniText = '';
         this._omniModeOverride = '';
@@ -1213,6 +1229,12 @@ NEXUS.MOD_HOME = {
     }
 
     if (previewHost) {
+      // กัน blur ก่อนคลิกตัวอย่างหรือปุ่มโหมด
+      previewHost.addEventListener('mousedown', (e) => {
+        if (e.target.closest('[data-omni-example], [data-omni-mode]')) {
+          e.preventDefault();
+        }
+      });
       previewHost.addEventListener('click', (e) => {
         const exBtn = e.target.closest('[data-omni-example]');
         if (exBtn) {
@@ -1327,20 +1349,23 @@ NEXUS.MOD_HOME = {
 
       this._omniText = '';
       this._omniModeOverride = '';
+      this._omniShowExamples = false;
       if (inp) inp.value = '';
       const previewHost = document.getElementById('homeOmniboxPreviewHost');
       const btnClear = document.getElementById('btnHomeOmniClear');
+      const btnToggleEx = document.getElementById('btnHomeOmniToggleEx');
       const submitLabel = document.getElementById('homeOmniSubmitLabel');
       const emptyParsed = this._parseOmniboxInput('', perms);
       if (btnClear) btnClear.classList.add('hidden');
-      if (submitLabel) submitLabel.textContent = emptyParsed.submitLabel;
-      if (previewHost) {
-        previewHost.innerHTML = this._renderOmniboxPreviewHtml(emptyParsed, perms);
-        if (window.lucide) window.lucide.createIcons({ nodes: [previewHost] });
+      if (btnToggleEx) {
+        btnToggleEx.classList.remove('hidden');
+        btnToggleEx.classList.remove('active');
       }
+      if (submitLabel) submitLabel.textContent = emptyParsed.submitLabel;
+      if (previewHost) previewHost.innerHTML = '';
 
       this._haptic();
-      this._updateBriefingStripDom();
+      this._updateCommandHeroStatusDom();
       NEXUS.UI.toast(`บันทึก "${parsed.title}" ลง ${results.join(' + ')} เรียบร้อยแล้ว`, 'success');
     } catch (err) {
       NEXUS.UI.toast(err.message || 'ไม่สามารถบันทึกคำสั่งได้', 'error');
@@ -1516,28 +1541,8 @@ NEXUS.MOD_HOME = {
 
     const calToday = this._getTodayCalendarData();
     const todayEvents = Array.isArray(calToday.events) ? calToday.events : [];
-    const todayStats = calToday.stats || { freeHours: 8.5, totalHours: 0 };
-    const nextEventMeta = this._getNextEventMeta(todayEvents);
-    const freePct = this._calcFreeCapacityPct(todayStats);
 
-    const kpiEvNum = document.getElementById('kpiEventsNum');
-    if (kpiEvNum) kpiEvNum.textContent = String(todayEvents.length);
-
-    const kpiEvMicro = document.getElementById('kpiEventsMicro');
-    if (kpiEvMicro) {
-      kpiEvMicro.innerHTML = `<span class="nx-kpi-dot ${nextEventMeta.stateClass}"></span><span>${NEXUS.UI.escapeHtml(nextEventMeta.text)}</span>`;
-    }
-
-    const kpiFreeNum = document.getElementById('kpiFreeNum');
-    if (kpiFreeNum) kpiFreeNum.textContent = String(todayStats.freeHours);
-
-    const kpiFreeBar = document.getElementById('kpiFreeBar');
-    if (kpiFreeBar) kpiFreeBar.style.width = `${freePct}%`;
-
-    const kpiFreeMeta = document.getElementById('kpiFreeMeta');
-    if (kpiFreeMeta) kpiFreeMeta.textContent = `ว่าง ${freePct}%`;
-
-    this._updateBriefingStripDom();
+    this._updateCommandHeroStatusDom();
 
     if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
       NEXUS.APP.updateGlobalNotifBadge();
@@ -2154,41 +2159,6 @@ NEXUS.MOD_HOME = {
     }
   },
 
-  _getNextEventMeta(events) {
-    if (!Array.isArray(events) || events.length === 0) {
-      return { text: 'ว่างทั้งวัน', stateClass: 'dot-muted' };
-    }
-    const nowMin = this._getNowMinutes();
-    let nextTimed = null;
-
-    for (const ev of events) {
-      if (ev.allDay) continue;
-      const st = this._parseHmToMin(ev.startTime);
-      const en = this._parseHmToMin(ev.endTime);
-      if (st != null && en != null && nowMin >= st && nowMin < en) {
-        return { text: 'กำลังดำเนินการ', stateClass: 'dot-live' };
-      }
-      if (st != null && st > nowMin && !nextTimed) {
-        nextTimed = ev;
-      }
-    }
-
-    if (nextTimed) {
-      return { text: `ถัดไป ${nextTimed.startTime} น.`, stateClass: 'dot-navy' };
-    }
-    if (events.some(e => e.allDay)) {
-      return { text: 'กิจกรรมทั้งวัน', stateClass: 'dot-navy' };
-    }
-    return { text: 'ผ่านครบทุกนัดแล้ว', stateClass: 'dot-done' };
-  },
-
-  _calcFreeCapacityPct(stats) {
-    const free = Number(stats && stats.freeHours != null ? stats.freeHours : 8.5);
-    const busy = Number(stats && stats.totalHours != null ? stats.totalHours : 0);
-    const base = Math.max(8.5, free + busy);
-    return Math.max(0, Math.min(100, Math.round((free / base) * 100)));
-  },
-
   _getNowMinutes() {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -2428,30 +2398,10 @@ NEXUS.MOD_HOME = {
     const btnDateCard = container.querySelector('#btnHomeDateCard');
     if (btnDateCard) btnDateCard.addEventListener('click', () => NEXUS.APP.navigate('calendar'));
 
-    // ผูก Briefing Strip & Natural Omnibox
-    const briefStrip = container.querySelector('#homeExecutiveBriefingStrip');
-    if (briefStrip) this._bindBriefingStripEvents(briefStrip, todayEvents);
-    if (perms) this._bindOmniboxEvents(container, perms);
-
-    const btnKpiEvents = container.querySelector('#btnKpiEvents');
-    const btnKpiTasks = container.querySelector('#btnKpiTasks');
-    const btnKpiFree = container.querySelector('#btnKpiFree');
-    const btnKpiFavs = container.querySelector('#btnKpiFavs');
-
-    if (btnKpiEvents) btnKpiEvents.addEventListener('click', () => NEXUS.APP.navigate('calendar'));
-    if (btnKpiFree) btnKpiFree.addEventListener('click', () => NEXUS.APP.navigate('calendar'));
-    if (btnKpiFavs) btnKpiFavs.addEventListener('click', () => this.openDockCustomizerModal());
-    if (btnKpiTasks) {
-      btnKpiTasks.addEventListener('click', () => {
-        const clCard = document.getElementById('homeChecklistCard');
-        if (clCard) {
-          clCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        } else {
-          if (NEXUS.MOD_TOOLS) NEXUS.MOD_TOOLS._activeTool = 'checklist';
-          NEXUS.APP.navigate('tools');
-        }
-      });
-    }
+    // ผูก Unified Command Hero (Status Pills + Natural Omnibox)
+    const pillsHost = container.querySelector('#homeCommandHeroPills');
+    if (pillsHost) this._bindCommandHeroPillsEvents(pillsHost, todayEvents);
+    if (perms && !perms.isImp) this._bindOmniboxEvents(container, perms);
 
     const calSec = container.querySelector('#homeTodayCalSection');
     if (calSec) this._bindTodayCalendarEvents(calSec, todayEvents);
@@ -3016,6 +2966,7 @@ NEXUS.MOD_HOME = {
       NEXUS.MOD_CALENDAR.openEventModal(null, { date: targetDate, title: item.text });
       setTimeout(() => {
         const titleInput =
+          document.getElementById('cevTitle') ||
           document.getElementById('calEvTitle') ||
           document.getElementById('calEventTitle') ||
           document.querySelector('#globalModalBody input[type="text"]');
@@ -3150,16 +3101,7 @@ NEXUS.MOD_HOME = {
     const isComplete = total > 0 && pendingCount === 0;
     const isImp = NEXUS.AUTH.isImpersonating();
 
-    const kpiTaskNum = document.getElementById('kpiTasksNum');
-    if (kpiTaskNum) kpiTaskNum.textContent = String(pendingCount);
-
-    const kpiTaskBar = document.getElementById('kpiTasksBar');
-    if (kpiTaskBar) kpiTaskBar.style.width = `${pct}%`;
-
-    const kpiTaskMeta = document.getElementById('kpiTasksMeta');
-    if (kpiTaskMeta) kpiTaskMeta.textContent = `เสร็จ ${doneCount}/${total}`;
-
-    this._updateBriefingStripDom();
+    this._updateCommandHeroStatusDom();
 
     if (NEXUS.APP && typeof NEXUS.APP.updateGlobalNotifBadge === 'function') {
       NEXUS.APP.updateGlobalNotifBadge();
