@@ -1,17 +1,12 @@
 /**
- * js/12_mod_qr_bridge.js (v9.0 — NEXUS Multi-QR ULTRA: Cyber-AR Multi-Scanner + 2-Way Web Bridge + A4 Sheet)
- * ยกระดับเครื่องมือสแกน QR Code ของ NEXUS สู่ระดับโปร (ทำงานคู่กับ js/12b_qr_engine_pro.js):
- *   1. Multi-QR AR Scanner (สแกนพร้อมกัน 3–16 โค้ดในช็อตเดียว):
- *      - ตีกรอบ AR นีออนพร้อมหมายเลข #1, #2, #3... ทับบนตัว QR จริง แตะจิ้มที่กรอบ AR เลือกเปิดได้ทันที
- *      - โหมด "จับพร้อมกัน" (Multi-Lock) และ "กวาดสะสม" (Sweep Mode) เดินไล่ส่องบอร์ดหลายป้ายไม่ซ้ำ
- *      - ปุ่มแช่ภาพ & สแกนลึก (Freeze & Deep Rescue), ไฟฉาย (Torch), ซูม (1x–4x Hardware/Digital)
- *      - รองรับอัปโหลดภาพโปสเตอร์, ลากวาง (Drag & Drop) และกด Ctrl+V วางภาพแคปหน้าจอ
- *      - ตัดภาพป้ายชื่อเหนือตัว QR บนโปสเตอร์มาโชว์ในการ์ด (0 วินาที) + ดึงชื่อเว็บจริงอัตโนมัติ (vault_fetch_meta)
- *      - เกราะป้องกันลิงก์มิจฉาชีพ (Quishing Cyber Shield) + แกะ PromptPay / Wi-Fi / vCard / Calendar / Barcode
- *      - จัดการยกชุด: เปิดที่เลือก, ยิงขึ้นจอคอม (Beam-to-PC), เก็บเข้า Smart Vault, ก๊อปส่ง LINE และสร้างแผ่นรวม A4
- *   2. สะพาน 2 ทาง (Link ↔ Branded QR ↔ Live Web Preview) คงความเข้ากันได้กับทุกปุ่มใน NEXUS 100%
- *   3. ตัวสร้างแผ่นรวมหลาย QR ลง A4 (Multi-QR Poster Sheet Builder) พร้อมพิมพ์ PDF และดาวน์โหลดภาพ .PNG
- *   4. ประวัติการสแกนออฟไลน์ (History Vault) ปักหมุดและเรียกดูย้อนหลังได้ทันที
+ * js/12_mod_qr_bridge.js (v9.1 — NEXUS QR Studio: Clean Mobile-First Edition)
+ * ยกเครื่อง UX/UI ให้ใช้งานง่ายด้วยมือเดียว สวยคมชัดบนมือถือและคอมพิวเตอร์ โดยเก็บความสามารถ Tri-Core ครบ 100%
+ * ทำงานคู่กับเครื่องยนต์ js/12b_qr_engine_pro.js (ไม่กระทบ API หรือ Apps Script เดิม):
+ *   1. หัวหน้าต่างบรรทัดเดียว "QR Studio" + จุดสถานะสีเขียว (แตะดูสถานะเครื่องยนต์ Tri-Core)
+ *   2. แถบ Segmented Bar 1 แถว 4 ช่องเท่ากัน (สแกน | สร้าง | รวม A4 | ประวัติ) พร้อมตัวเลขแจ้งเตือนอัปเดตสดตรง 100%
+ *   3. แท็บสแกนแบบ 3 จังหวะ (ก่อนสแกน → กล้องสด AR + แช่ภาพ → การ์ดผลลัพธ์ 3 ชั้นเต็มความกว้าง + แถบ Batch ลอยล่าง)
+ *   4. เมนู "⋯" (Action Sheet) รวบปุ่มเสริมทั้งหมด (พรีวิวเว็บ, ยิงขึ้นคอม, เก็บ Smart Vault, ส่งไปรวม A4, ปักหมุด, ลบ)
+ *   5. แท็บสร้าง QR (พับ/ขยายพรีวิวเว็บได้บนมือถือ), แท็บแผ่นรวม A4 (ดึงจากที่สแกนล่าสุดได้ใน 1 คลิก) และแท็บประวัติจัดกลุ่มตามวัน
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -29,7 +24,8 @@ NEXUS.MOD_QR_BRIDGE = {
   _scanBusy: false,
   _lastScanAt: 0,
   _selectedDeviceId: '',
-  _sweepMode: false,          // false = จับหลายอันในเฟรม | true = กวาดสะสมต่อเนื่อง
+  _availableCams: [],
+  _sweepMode: false,          // false = จับพร้อมกันในภาพเดียว | true = กวาดสะสมต่อเนื่อง
   _frozen: false,
   _torchOn: false,
   _hasTorch: false,
@@ -38,170 +34,343 @@ NEXUS.MOD_QR_BRIDGE = {
   _zoomMax: 4,
   _hasHardwareZoom: false,
   _soundEnabled: true,
+  _showPosterPreview: true,   // พับ/ขยายภาพโปสเตอร์ด้านบนในจังหวะผลลัพธ์
 
   // ผลลัพธ์ Multi-QR ที่ตรวจพบ
-  _detectedItems: [],         // Array จาก NEXUS.QR_ENGINE.scanCanvas
-  _selectedUids: new Set(),   // ชุด uid ที่ติ๊กเลือกสำหรับ Batch Action
+  _detectedItems: [],
+  _selectedUids: new Set(),
   _activeHighlightUid: '',
-  _staticImageCanvas: null,   // เก็บภาพแช่แข็งหรือภาพโปสเตอร์ที่อัปโหลด
+  _staticImageCanvas: null,
   _staticSourceW: 0,
   _staticSourceH: 0,
-  _lastRenderMap: null,       // พิกัดพื้นที่แสดงผลสื่อจริงสำหรับแมปคลิกกรอบ AR
-  _metaTitleCache: {},        // { [url]: title } แคชชื่อเว็บที่ดึงจาก vault_fetch_meta
+  _lastRenderMap: null,
+  _metaTitleCache: {},
   _seenBeepUids: new Set(),
 
-  // สถานะแท็บ 2-Way Bridge
+  // สถานะแท็บ 2: สร้าง QR & พรีวิวเว็บ
   _currentText: '',
+  _currentCaption: '',
   _previewDevice: 'desktop',
+  _bridgePreviewOpen: false,
   _debounceTimer: null,
 
-  // สถานะแท็บ A4 Multi-QR Sheet
+  // สถานะแท็บ 3: แผ่นรวมหลาย QR (A4)
   _sheetTitle: 'ศูนย์รวมลิงก์ QR Code',
   _sheetSub: 'สแกน QR Code เพื่อเข้าถึงเอกสารและระบบงาน',
-  _sheetTheme: 'executive',   // 'executive' | 'bw'
+  _sheetTheme: 'executive',
+  _sheetHeadOpen: false,
   _sheetItems: [
     { label: 'รายการที่ 1', url: '' },
     { label: 'รายการที่ 2', url: '' },
     { label: 'รายการที่ 3', url: '' }
   ],
 
-  /* ==================== 0. Scoped CSS (Cyber-AR Scanner & Action Deck) ==================== */
+  // สถานะแท็บ 4: ประวัติ
+  _historyQuery: '',
+
+  /* ==================== 0. Scoped CSS (Clean Mobile-First & Native Sheet) ==================== */
 
   _injectStylesOnce() {
-    if (document.getElementById('nxQrUltraV90Styles')) return;
-    const style = document.createElement('style');
-    style.id = 'nxQrUltraV90Styles';
-    style.textContent = `
-      .qru-root { display: flex; flex-direction: column; gap: 12px; }
+    const old = document.getElementById('nxQrUltraV90Styles');
+    if (old) old.remove();
+    if (document.getElementById('nxQrStudioV91Styles')) return;
 
-      /* Top Mode Tabs */
-      .qru-nav-bar {
+    const style = document.createElement('style');
+    style.id = 'nxQrStudioV91Styles';
+    style.textContent = `
+      /* Clean Modal Dialog Override (มีผลเฉพาะตอนเปิด QR Studio เท่านั้น) */
+      .qru-dialog-clean .modal-header {
+        padding: 12px 16px;
+        gap: 10px;
+      }
+      .qru-dialog-clean .modal-header h3 {
+        font-size: 1.02rem;
+        margin: 0;
         display: flex;
         align-items: center;
-        justify-content: space-between;
         gap: 8px;
-        flex-wrap: wrap;
-        padding-bottom: 10px;
-        border-bottom: 1px solid var(--border-color, #e2e8f0);
       }
-      .qru-tabs {
-        display: inline-flex;
-        gap: 5px;
-        flex-wrap: wrap;
+      .qru-dialog-clean .modal-body {
+        padding: 12px 14px 16px;
+        overflow-x: hidden;
       }
-      .qru-tab-btn {
+
+      /* Mobile Full-Screen Native Sheet (เลื่อนชั้นเดียวลื่นๆ ไม่มี Double Scrollbar) */
+      @media (max-width: 720px) {
+        .modal-backdrop .qru-dialog-clean {
+          width: 100vw !important;
+          max-width: 100vw !important;
+          height: 100dvh !important;
+          max-height: 100dvh !important;
+          margin: 0 !important;
+          border-radius: 0 !important;
+          display: flex;
+          flex-direction: column;
+        }
+        .qru-dialog-clean .modal-body {
+          flex: 1;
+          overflow-y: auto;
+          -webkit-overflow-scrolling: touch;
+          padding: 10px 12px 24px;
+        }
+      }
+
+      .qru-root {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        position: relative;
+      }
+
+      /* 1-Row 4-Column Segmented Navigation Bar */
+      .qru-seg-nav {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px;
+        padding: 4px;
+        border-radius: 13px;
+        background: var(--bg-subtle, #f1f5f9);
+        border: 1px solid var(--border-color, #e2e8f0);
+      }
+      .qru-seg-tab {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 7px 12px;
+        justify-content: center;
+        gap: 5px;
+        padding: 8px 4px;
         border-radius: 10px;
-        border: 1px solid var(--border-color, #e2e8f0);
-        background: var(--bg-subtle, #f8fafc);
+        border: none;
+        background: transparent;
         color: var(--text-secondary, #475569);
         font-size: 0.8rem;
         font-weight: 700;
         cursor: pointer;
-        transition: all 0.15s ease;
+        white-space: nowrap;
+        min-width: 0;
+        transition: all 0.16s ease;
       }
-      .qru-tab-btn:hover { border-color: var(--navy-700, #1e3a8a); color: var(--text-primary, #0f172a); }
-      .qru-tab-btn.active {
-        background: linear-gradient(135deg, #091733, #0f2544);
-        border-color: #0f2544;
+      .qru-seg-tab svg { width: 14px; height: 14px; flex-shrink: 0; }
+      .qru-seg-tab:hover { color: var(--text-primary, #0f172a); }
+      .qru-seg-tab.active {
+        background: #0f2544;
         color: #ffffff;
-        box-shadow: 0 4px 12px rgba(9, 23, 51, 0.2);
+        box-shadow: 0 3px 10px rgba(15, 37, 68, 0.22);
       }
-      .qru-tab-btn svg { width: 15px; height: 15px; }
-      .qru-engine-pill {
+      .qru-tab-badge {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 4px 10px;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
         border-radius: 99px;
-        font-size: 0.72rem;
-        font-weight: 700;
+        font-size: 0.68rem;
+        font-weight: 800;
+        background: rgba(217, 119, 6, 0.16);
+        color: #b45309;
+      }
+      .qru-seg-tab.active .qru-tab-badge {
+        background: #f59e0b;
+        color: #091733;
+      }
+
+      /* Engine Status Dot (คลิกดูข้อมูลเครื่องยนต์ ไม่กินแถวเพิ่ม) */
+      .qru-head-dot-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 8px;
+        border-radius: 99px;
+        border: 1px solid rgba(22, 163, 74, 0.28);
         background: rgba(22, 163, 74, 0.10);
         color: #15803d;
-        border: 1px solid rgba(22, 163, 74, 0.25);
+        font-size: 0.7rem;
+        font-weight: 700;
+        cursor: pointer;
       }
-      [data-theme="dark"] .qru-engine-pill { color: #4ade80; }
-      .qru-engine-dot {
-        width: 7px; height: 7px; border-radius: 99px; background: #16a34a;
-        box-shadow: 0 0 8px #22c55e;
-      }
-
-      /* Scanner Workspace Layout */
-      .qru-scan-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-        gap: 14px;
-        align-items: start;
+      [data-theme="dark"] .qru-head-dot-btn { color: #4ade80; }
+      .qru-head-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 99px;
+        background: #16a34a;
+        box-shadow: 0 0 6px #22c55e;
       }
 
-      /* Left Viewfinder Stage */
-      .qru-stage-card {
-        border-radius: 15px;
-        background: #071124;
-        border: 1.5px solid #1e3a8a;
-        overflow: hidden;
+      /* ==================== TAB 1: SCAN (3 Clean States) ==================== */
+
+      /* State 1: Initial / Idle Card */
+      .qru-idle-card {
+        border-radius: 16px;
+        padding: 26px 18px 20px;
+        background: linear-gradient(160deg, #091733 0%, #0f2544 65%, #173464 100%);
         color: #ffffff;
+        text-align: center;
         display: flex;
         flex-direction: column;
-        box-shadow: 0 12px 28px rgba(7, 17, 36, 0.28);
+        align-items: center;
+        gap: 12px;
+        border: 1.5px solid rgba(251, 191, 36, 0.28);
+        transition: all 0.16s ease;
       }
-      .qru-stage-hud {
+      .qru-idle-card.dragover {
+        border-color: #fbbf24;
+        box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.25);
+      }
+      .qru-idle-icon {
+        width: 60px;
+        height: 60px;
+        border-radius: 18px;
+        background: linear-gradient(135deg, #2563eb, #d97706);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+      }
+      .qru-idle-icon svg { width: 28px; height: 28px; color: #fff; }
+      .qru-idle-title {
+        font-family: 'Prompt', sans-serif;
+        font-size: 1.08rem;
+        font-weight: 700;
+        line-height: 1.3;
+      }
+      .qru-idle-sub {
+        font-size: 0.8rem;
+        color: #cbd5e1;
+        max-width: 340px;
+        line-height: 1.5;
+        margin: 0;
+      }
+      .qru-idle-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+        width: 100%;
+        max-width: 320px;
+        margin-top: 4px;
+      }
+      .qru-big-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+        min-height: 46px;
+        padding: 10px 16px;
+        border-radius: 12px;
+        font-size: 0.9rem;
+        font-weight: 700;
+        cursor: pointer;
+        border: none;
+        transition: transform 0.12s ease, opacity 0.15s ease;
+      }
+      .qru-big-btn:active { transform: scale(0.985); }
+      .qru-big-btn.primary {
+        background: linear-gradient(135deg, #d97706, #b45309);
+        color: #ffffff;
+        box-shadow: 0 6px 18px rgba(217, 119, 6, 0.35);
+      }
+      .qru-big-btn.secondary {
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.26);
+      }
+      .qru-idle-opts {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 4px;
+      }
+      .qru-ghost-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 11px;
+        border-radius: 99px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.08);
+        color: #e2e8f0;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .qru-ghost-pill svg { width: 13px; height: 13px; }
+
+      /* State 2 & 3: Camera / Poster Viewport */
+      .qru-scan-workspace {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      @media (min-width: 900px) {
+        .qru-scan-workspace.has-results {
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+          align-items: start;
+        }
+      }
+
+      .qru-cam-shell {
+        border-radius: 16px;
+        background: #060e1f;
+        overflow: hidden;
+        border: 1px solid #1e3a8a;
+        display: flex;
+        flex-direction: column;
+      }
+      .qru-cam-topbar {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        flex-wrap: wrap;
-        padding: 9px 12px;
-        background: rgba(15, 37, 68, 0.92);
-        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        padding: 8px 11px;
+        background: rgba(9, 23, 51, 0.94);
+        color: #ffffff;
       }
-      .qru-hud-seg {
+      .qru-cam-status-chip {
         display: inline-flex;
-        gap: 3px;
-        padding: 2px;
-        border-radius: 99px;
-        background: rgba(0, 0, 0, 0.35);
-      }
-      .qru-hud-seg-btn {
-        border: none;
-        background: transparent;
-        color: #cbd5e1;
-        font-size: 0.72rem;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.76rem;
         font-weight: 700;
-        padding: 4px 10px;
-        border-radius: 99px;
+        color: #fde68a;
+      }
+      .qru-cam-mini-acts {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .qru-cam-ico-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         cursor: pointer;
-        transition: all 0.14s ease;
       }
-      .qru-hud-seg-btn.active {
-        background: #d97706;
-        color: #ffffff;
-      }
-      .qru-cam-select {
-        max-width: 170px;
-        padding: 4px 8px;
-        border-radius: 8px;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        background: rgba(0, 0, 0, 0.38);
-        color: #ffffff;
-        font-size: 0.74rem;
-      }
+      .qru-cam-ico-btn.active { background: #16a34a; border-color: #4ade80; }
+      .qru-cam-ico-btn svg { width: 15px; height: 15px; }
 
-      /* Viewport */
       .qru-viewport {
         position: relative;
         width: 100%;
-        min-height: 310px;
-        max-height: 440px;
+        min-height: 240px;
+        max-height: 410px;
         aspect-ratio: 4 / 3;
-        background: radial-gradient(circle at center, #0f2544 0%, #050b18 100%);
+        background: #050b18;
         overflow: hidden;
         display: flex;
         align-items: center;
         justify-content: center;
+      }
+      .qru-viewport.is-compact {
+        min-height: 190px;
+        max-height: 260px;
       }
       .qru-viewport video,
       .qru-viewport #qruStaticCanvas {
@@ -218,157 +387,132 @@ NEXUS.MOD_QR_BRIDGE = {
         z-index: 4;
         cursor: pointer;
       }
-      .qru-idle-overlay {
-        position: absolute;
-        inset: 0;
-        z-index: 5;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-        padding: 20px;
-        gap: 10px;
-        background: radial-gradient(circle at center, rgba(15, 37, 68, 0.75) 0%, rgba(5, 11, 24, 0.94) 100%);
-        transition: background 0.16s ease;
-      }
-      .qru-idle-overlay.dragover {
-        background: rgba(217, 119, 6, 0.24);
-        outline: 2.5px dashed #fbbf24;
-        outline-offset: -10px;
-      }
-      .qru-idle-ico {
-        width: 58px; height: 58px; border-radius: 18px;
-        background: linear-gradient(135deg, #2563eb, #d97706);
-        display: flex; align-items: center; justify-content: center;
-        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.4);
-      }
-      .qru-idle-ico svg { width: 28px; height: 28px; color: #fff; }
-
-      /* Scanning Laser Line (visual cue while live scanning) */
       .qru-laser {
         position: absolute;
-        left: 6%;
-        right: 6%;
+        left: 8%;
+        right: 8%;
         height: 2px;
         background: linear-gradient(90deg, transparent, #38bdf8, #fbbf24, #38bdf8, transparent);
         box-shadow: 0 0 12px #38bdf8;
         z-index: 3;
         pointer-events: none;
-        animation: qruLaserMove 2.3s ease-in-out infinite;
+        animation: qruLaserScan 2.2s ease-in-out infinite;
       }
-      @keyframes qruLaserMove {
-        0%, 100% { top: 12%; opacity: 0.75; }
-        50% { top: 86%; opacity: 1; }
+      @keyframes qruLaserScan {
+        0%, 100% { top: 14%; opacity: 0.7; }
+        50% { top: 84%; opacity: 1; }
       }
 
-      /* Bottom Camera Controls */
-      .qru-stage-controls {
+      /* Bottom Camera Thumb Bar (3 จุดกดง่ายด้วยนิ้วโป้ง) */
+      .qru-cam-thumbbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
         padding: 10px 12px;
         background: rgba(9, 23, 51, 0.96);
         border-top: 1px solid rgba(255, 255, 255, 0.12);
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
       }
-      .qru-ctrl-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 7px;
-        flex-wrap: wrap;
-      }
-      .qru-dark-btn {
+      .qru-thumb-side {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        padding: 6px 11px;
-        border-radius: 9px;
-        border: 1px solid rgba(255, 255, 255, 0.22);
-        background: rgba(255, 255, 255, 0.10);
-        color: #f8fafc;
-        font-size: 0.77rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.14s ease;
+        gap: 6px;
+        min-width: 78px;
       }
-      .qru-dark-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.20); }
-      .qru-dark-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-      .qru-dark-btn.is-gold { background: linear-gradient(135deg, #d97706, #b45309); border-color: #fbbf24; color: #fff; }
-      .qru-dark-btn.is-blue { background: linear-gradient(135deg, #2563eb, #1d4ed8); border-color: #60a5fa; color: #fff; }
-      .qru-dark-btn.is-danger { background: rgba(220, 38, 38, 0.24); border-color: rgba(248, 113, 113, 0.55); color: #fecaca; }
-      .qru-dark-btn.is-active { background: #16a34a; border-color: #4ade80; color: #fff; }
-      .qru-dark-btn svg { width: 14px; height: 14px; }
+      .qru-thumb-side.right { justify-content: flex-end; }
+      .qru-zoom-pill {
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        background: rgba(255, 255, 255, 0.12);
+        color: #ffffff;
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 7px 11px;
+        border-radius: 99px;
+        cursor: pointer;
+      }
+      .qru-capture-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        padding: 10px 18px;
+        border-radius: 99px;
+        border: 2px solid #fde68a;
+        background: linear-gradient(135deg, #d97706, #b45309);
+        color: #ffffff;
+        font-size: 0.84rem;
+        font-weight: 700;
+        cursor: pointer;
+        box-shadow: 0 4px 16px rgba(217, 119, 6, 0.4);
+      }
+      .qru-capture-btn svg { width: 16px; height: 16px; }
+      .qru-close-cam-btn {
+        border: 1px solid rgba(248, 113, 113, 0.45);
+        background: rgba(220, 38, 38, 0.2);
+        color: #fecaca;
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 7px 12px;
+        border-radius: 99px;
+        cursor: pointer;
+      }
 
-      .qru-zoom-bar {
+      /* Poster Action Bar (ใต้ภาพโปสเตอร์ที่สแกนเสร็จแล้ว) */
+      .qru-poster-bar {
         display: flex;
         align-items: center;
-        gap: 8px;
-        font-size: 0.74rem;
-        color: #cbd5e1;
-      }
-      .qru-zoom-bar input[type="range"] {
-        flex: 1;
-        accent-color: #f59e0b;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 8px 11px;
+        background: var(--bg-subtle, #f8fafc);
+        border-top: 1px solid var(--border-color, #e2e8f0);
+        flex-wrap: wrap;
       }
 
-      /* Right Action Deck */
-      .qru-deck-card {
-        border-radius: 15px;
-        background: var(--bg-surface, #ffffff);
-        border: 1px solid var(--border-color, #e2e8f0);
+      /* ==================== STACKED 3-LAYER CARDS (แก้ปัญหาบีบข้อความ 100%) ==================== */
+      .qru-cards-col {
         display: flex;
         flex-direction: column;
-        min-height: 360px;
-        max-height: 560px;
-        overflow: hidden;
+        gap: 10px;
       }
-      .qru-deck-head {
-        padding: 11px 13px;
-        background: var(--bg-subtle, #f8fafc);
-        border-bottom: 1px solid var(--border-color, #e2e8f0);
+      .qru-section-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        flex-wrap: wrap;
       }
-      .qru-deck-list {
-        flex: 1;
-        overflow-y: auto;
-        padding: 10px 11px;
+      .qru-section-head strong {
+        font-size: 0.9rem;
+        color: var(--text-primary, #0f172a);
+      }
+      .qru-stack-card {
+        border-radius: 14px;
+        padding: 12px 13px;
+        background: var(--bg-surface, #ffffff);
+        border: 1.5px solid var(--border-color, #e2e8f0);
+        border-left: 4px solid var(--card-accent, #1d4ed8);
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 8px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      }
+      .qru-stack-card.is-highlighted {
+        border-color: #d97706;
+        box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.16);
+      }
+      .qru-stack-card.is-danger {
+        border-left-color: #dc2626;
+        background: rgba(220, 38, 38, 0.03);
       }
 
-      /* Individual Detected QR Card */
-      .qru-hit-card {
-        border-radius: 12px;
-        padding: 10px 11px;
-        background: var(--bg-subtle, #f8fafc);
-        border: 1.5px solid var(--border-color, #e2e8f0);
-        border-left: 4px solid var(--hit-color, #1d4ed8);
-        display: flex;
-        flex-direction: column;
-        gap: 7px;
-        transition: all 0.16s ease;
-      }
-      .qru-hit-card.is-highlighted {
-        border-color: #d97706;
-        box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.18);
-        background: var(--bg-surface, #ffffff);
-      }
-      .qru-hit-card.is-danger {
-        border-left-color: #dc2626;
-        background: rgba(220, 38, 38, 0.05);
-      }
-      .qru-hit-top {
+      /* Layer 1: Full-width Header (Checkbox/Num + Title + Pin/Badge) */
+      .qru-card-head {
         display: flex;
         align-items: flex-start;
         gap: 8px;
+        width: 100%;
       }
-      .qru-hit-num {
+      .qru-num-badge {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -376,100 +520,247 @@ NEXUS.MOD_QR_BRIDGE = {
         height: 24px;
         padding: 0 6px;
         border-radius: 7px;
-        background: var(--hit-color, #1d4ed8);
+        background: var(--card-accent, #1d4ed8);
         color: #ffffff;
         font-family: 'Prompt', sans-serif;
-        font-size: 0.76rem;
+        font-size: 0.74rem;
         font-weight: 800;
         flex-shrink: 0;
       }
-      .qru-hit-label-crop {
-        border-radius: 8px;
+      .qru-card-title-wrap {
+        flex: 1;
+        min-width: 0;
+      }
+      .qru-card-title {
+        font-size: 0.93rem;
+        font-weight: 700;
+        color: var(--text-primary, #0f172a);
+        line-height: 1.35;
+        word-break: break-word;
+      }
+      .qru-card-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 0.74rem;
+        color: var(--text-muted, #64748b);
+        margin-top: 3px;
+      }
+      .qru-card-url {
+        font-size: 0.74rem;
+        color: var(--text-muted, #64748b);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        white-space: nowrap;
         overflow: hidden;
-        border: 1px solid var(--border-strong, #cbd5e1);
+        text-overflow: ellipsis;
+        display: block;
+        width: 100%;
+      }
+
+      /* Poster Label Crop (กระชับ ไม่กินจอ แตะขยายได้) */
+      .qru-label-crop-box {
+        border-radius: 9px;
+        overflow: hidden;
+        border: 1px solid var(--border-color, #e2e8f0);
         background: #0f172a;
-        max-height: 76px;
+        max-height: 68px;
         display: flex;
         align-items: center;
         justify-content: center;
         cursor: zoom-in;
       }
-      .qru-hit-label-crop img {
+      .qru-label-crop-box img {
         max-width: 100%;
-        max-height: 76px;
+        max-height: 68px;
         object-fit: contain;
         display: block;
       }
-      .qru-hit-title {
-        font-size: 0.88rem;
-        font-weight: 700;
-        color: var(--text-primary, #0f172a);
-        line-height: 1.3;
-        word-break: break-word;
-      }
-      .qru-hit-sub {
-        font-size: 0.73rem;
-        color: var(--text-muted, #64748b);
-        font-family: monospace;
-        word-break: break-all;
-        margin-top: 2px;
-      }
-      .qru-shield-pill {
+
+      /* Security Pills */
+      .qru-sec-pill {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        padding: 2px 7px;
+        padding: 1px 7px;
         border-radius: 99px;
         font-size: 0.68rem;
         font-weight: 700;
       }
-      .qru-shield-pill.lvl-safe { background: rgba(22, 163, 74, 0.12); color: #15803d; }
-      .qru-shield-pill.lvl-warn { background: rgba(217, 119, 6, 0.14); color: #b45309; }
-      .qru-shield-pill.lvl-danger { background: rgba(220, 38, 38, 0.14); color: #b91c1c; }
-      .qru-shield-pill.lvl-info { background: rgba(37, 99, 235, 0.10); color: #1d4ed8; }
-      [data-theme="dark"] .qru-shield-pill.lvl-safe { color: #4ade80; }
-      [data-theme="dark"] .qru-shield-pill.lvl-warn { color: #fbbf24; }
-      [data-theme="dark"] .qru-shield-pill.lvl-danger { color: #fda4af; }
-      [data-theme="dark"] .qru-shield-pill.lvl-info { color: #93c5fd; }
+      .qru-sec-pill.lvl-safe { background: rgba(22, 163, 74, 0.12); color: #15803d; }
+      .qru-sec-pill.lvl-warn { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+      .qru-sec-pill.lvl-danger { background: rgba(220, 38, 38, 0.14); color: #b91c1c; }
+      .qru-sec-pill.lvl-info { background: rgba(37, 99, 235, 0.10); color: #1d4ed8; }
+      [data-theme="dark"] .qru-sec-pill.lvl-safe { color: #4ade80; }
+      [data-theme="dark"] .qru-sec-pill.lvl-warn { color: #fbbf24; }
+      [data-theme="dark"] .qru-sec-pill.lvl-danger { color: #fda4af; }
+      [data-theme="dark"] .qru-sec-pill.lvl-info { color: #93c5fd; }
 
-      .qru-warn-box {
-        font-size: 0.74rem;
-        padding: 6px 9px;
-        border-radius: 8px;
-        background: rgba(220, 38, 38, 0.09);
+      .qru-alert-strip {
+        font-size: 0.75rem;
+        line-height: 1.45;
+        padding: 7px 10px;
+        border-radius: 9px;
+        background: rgba(220, 38, 38, 0.08);
         color: #b91c1c;
-        border: 1px solid rgba(220, 38, 38, 0.28);
+        border: 1px solid rgba(220, 38, 38, 0.25);
       }
-      [data-theme="dark"] .qru-warn-box { color: #fda4af; }
+      .qru-alert-strip.is-warn {
+        background: rgba(217, 119, 6, 0.09);
+        color: #b45309;
+        border-color: rgba(217, 119, 6, 0.28);
+      }
+      [data-theme="dark"] .qru-alert-strip { color: #fda4af; }
+      [data-theme="dark"] .qru-alert-strip.is-warn { color: #fbbf24; }
 
-      .qru-hit-actions {
+      /* Layer 3: Clean 3-Button Footer */
+      .qru-card-foot {
         display: flex;
         align-items: center;
-        gap: 5px;
-        flex-wrap: wrap;
-        padding-top: 4px;
+        gap: 7px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border-color, #e2e8f0);
+      }
+      .qru-card-foot .qru-act-primary {
+        flex: 1.25;
+        justify-content: center;
+        min-height: 36px;
+      }
+      .qru-card-foot .qru-act-copy {
+        flex: 0.95;
+        justify-content: center;
+        min-height: 36px;
+      }
+      .qru-card-foot .qru-act-more {
+        width: 38px;
+        height: 36px;
+        padding: 0;
+        justify-content: center;
+        flex-shrink: 0;
       }
 
-      /* Batch Footer Bar */
-      .qru-batch-bar {
+      /* Sticky Bottom Batch Bar */
+      .qru-sticky-batch {
+        position: sticky;
+        bottom: 0;
+        z-index: 8;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 7px;
         padding: 10px 12px;
-        background: linear-gradient(135deg, rgba(9, 23, 51, 0.06), rgba(217, 119, 6, 0.08));
-        border-top: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 13px;
+        background: #0f2544;
+        color: #ffffff;
+        box-shadow: 0 8px 24px rgba(9, 23, 51, 0.28);
+        margin-top: 4px;
+      }
+      .qru-batch-sel-btn {
+        border: none;
+        background: transparent;
+        color: #fde68a;
+        font-size: 0.78rem;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        padding: 4px 6px;
+        white-space: nowrap;
+      }
+      .qru-batch-acts {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .qru-batch-btn {
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+        font-size: 0.76rem;
+        font-weight: 700;
+        padding: 6px 11px;
+        border-radius: 9px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+      }
+      .qru-batch-btn.gold {
+        background: #d97706;
+        border-color: #f59e0b;
+      }
+      .qru-batch-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .qru-batch-btn svg { width: 14px; height: 14px; }
+
+      /* ==================== TAB 2: CREATE / BRIDGE ==================== */
+      .qru-create-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+      @media (min-width: 900px) {
+        .qru-create-grid {
+          grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+          align-items: start;
+        }
+      }
+      .qru-qr-stage-box {
+        padding: 16px;
+        border-radius: 14px;
+        background: var(--bg-subtle, #f8fafc);
+        border: 1px solid var(--border-color, #e2e8f0);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+      .qru-qr-white-frame {
+        padding: 14px;
+        border-radius: 14px;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        min-width: 204px;
+        min-height: 204px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .qru-collapsible-head {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 11px 13px;
+        border-radius: 12px;
+        border: 1px solid var(--border-color, #e2e8f0);
+        background: var(--bg-subtle, #f8fafc);
+        color: var(--text-primary, #0f172a);
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      /* ==================== TAB 3: A4 SHEET ==================== */
+      .qru-sheet-row {
         display: flex;
         align-items: center;
         gap: 6px;
+        padding: 8px 10px;
+        border-radius: 11px;
+        background: var(--bg-subtle, #f8fafc);
+        border: 1px solid var(--border-color, #e2e8f0);
         flex-wrap: wrap;
       }
-
-      /* Multi-QR A4 Sheet Builder */
-      .qru-sheet-grid {
+      .qru-sheet-preview-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
         gap: 10px;
-        margin-top: 10px;
       }
-      .qru-sheet-preview-tile {
-        padding: 12px 10px;
+      .qru-sheet-tile {
+        padding: 11px 9px;
         border-radius: 12px;
         background: #ffffff;
         border: 1.5px solid #cbd5e1;
@@ -477,24 +768,92 @@ NEXUS.MOD_QR_BRIDGE = {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 7px;
+        gap: 6px;
         text-align: center;
       }
-      .qru-sheet-preview-tile strong {
-        font-size: 0.82rem;
+      .qru-sheet-tile strong {
+        font-size: 0.78rem;
         color: #0f2544;
         line-height: 1.25;
       }
 
-      @media (max-width: 860px) {
-        .qru-scan-grid { grid-template-columns: 1fr; }
-        .qru-deck-card { max-height: none; }
+      /* ==================== TAB 4: HISTORY GROUPING ==================== */
+      .qru-date-group-lbl {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: var(--text-muted, #64748b);
+        margin: 6px 0 4px;
+        padding-left: 2px;
       }
+
+      /* ==================== ACTION SHEET (สำหรับปุ่ม "⋯" ทุกจุด) ==================== */
+      .qru-as-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(9, 23, 51, 0.56);
+        backdrop-filter: blur(3px);
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding: 12px;
+      }
+      @media (min-width: 720px) {
+        .qru-as-backdrop { align-items: center; }
+      }
+      .qru-as-panel {
+        width: 100%;
+        max-width: 420px;
+        border-radius: 18px;
+        background: var(--bg-surface, #ffffff);
+        border: 1px solid var(--border-color, #e2e8f0);
+        box-shadow: 0 18px 46px rgba(9, 23, 51, 0.35);
+        overflow: hidden;
+        animation: qruSheetUp 0.16s ease-out;
+      }
+      @keyframes qruSheetUp {
+        from { opacity: 0; transform: translateY(14px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      .qru-as-head {
+        padding: 13px 15px 10px;
+        border-bottom: 1px solid var(--border-color, #e2e8f0);
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .qru-as-list {
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .qru-as-item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 11px 12px;
+        border-radius: 11px;
+        border: none;
+        background: transparent;
+        color: var(--text-primary, #0f172a);
+        font-size: 0.88rem;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.12s ease;
+      }
+      .qru-as-item:hover:not(:disabled) { background: var(--bg-subtle, #f1f5f9); }
+      .qru-as-item:disabled { opacity: 0.42; cursor: not-allowed; }
+      .qru-as-item.is-danger { color: #dc2626; }
+      .qru-as-item svg { width: 17px; height: 17px; flex-shrink: 0; }
     `;
     document.head.appendChild(style);
   },
 
-  /* ==================== 1. Global Hooks (คงการเชื่อมต่อเดิม 100%) ==================== */
+  /* ==================== 1. Global Hooks (คงการเชื่อมต่อกับทุกหน้าใน NEXUS 100%) ==================== */
 
   initGlobalHooks() {
     if (this._globalBound) return;
@@ -509,7 +868,7 @@ NEXUS.MOD_QR_BRIDGE = {
       this.open({ url: presetUrl, autoCamera });
     });
 
-    // รองรับวางภาพ Ctrl+V เพื่อสแกน Multi-QR ทันทีขณะเปิดหน้าต่างอยู่
+    // รองรับวางภาพ Ctrl+V เพื่อสแกน Multi-QR ทันทีขณะเปิด QR Studio อยู่
     document.addEventListener('paste', (e) => {
       if (!this._isOpen()) return;
       const items = (e.clipboardData && e.clipboardData.items) ? Array.from(e.clipboardData.items) : [];
@@ -518,9 +877,7 @@ NEXUS.MOD_QR_BRIDGE = {
       const file = imgItem.getAsFile();
       if (file) {
         e.preventDefault();
-        if (this._activeTab !== 'scan') {
-          this._switchTab('scan');
-        }
+        if (this._activeTab !== 'scan') this._switchTab('scan');
         this.decodeImageFile(file);
       }
     });
@@ -535,6 +892,9 @@ NEXUS.MOD_QR_BRIDGE = {
     const obs = new MutationObserver(() => {
       if (backdrop.classList.contains('hidden')) {
         this.stopCamera();
+        this._closeActionSheet();
+        const dialog = document.getElementById('globalModalDialog');
+        if (dialog) dialog.classList.remove('qru-dialog-clean', 'modal-xl');
       }
     });
     obs.observe(backdrop, { attributes: true, attributeFilter: ['class'] });
@@ -545,7 +905,7 @@ NEXUS.MOD_QR_BRIDGE = {
     return Boolean(backdrop && !backdrop.classList.contains('hidden') && document.getElementById('qrbRoot'));
   },
 
-  /* ==================== 2. เปิดหน้าต่าง NEXUS Multi-QR ULTRA ==================== */
+  /* ==================== 2. เปิดหน้าต่าง NEXUS QR Studio (v9.1) ==================== */
 
   open(options = {}) {
     this._injectStylesOnce();
@@ -553,10 +913,7 @@ NEXUS.MOD_QR_BRIDGE = {
     const initialVal = String(opts.url || '').trim();
     if (initialVal) this._currentText = initialVal;
 
-    // ตัดสินใจเลือกแท็บเริ่มต้นอัตโนมัติ:
-    // - หากกดสแกนด้วยกล้อง -> แท็บ 'scan'
-    // - หากส่งลิงก์มา (เช่น กดปุ่ม QR จากศูนย์รวมระบบ) -> แท็บ 'bridge' เพื่อโชว์ QR + พรีวิวเว็บทันที
-    // - หากเปิดว่างๆ -> แท็บ 'scan'
+    // เลือกแท็บเริ่มต้นอัตโนมัติตามบริบท
     if (opts.tab && ['scan', 'bridge', 'sheet', 'history'].includes(opts.tab)) {
       this._activeTab = opts.tab;
     } else if (opts.autoCamera) {
@@ -567,19 +924,21 @@ NEXUS.MOD_QR_BRIDGE = {
       this._activeTab = 'scan';
     }
 
-    // เริ่มอุ่นเครื่องยนต์ Tri-Core (Native + WASM) แบบ Non-Blocking
+    // เริ่มอุ่นเครื่องยนต์ Tri-Core เบื้องหลัง
     if (NEXUS.QR_ENGINE && typeof NEXUS.QR_ENGINE.initEngines === 'function') {
-      NEXUS.QR_ENGINE.initEngines({ preloadWasm: true }).then(() => this._updateEngineBadge());
+      NEXUS.QR_ENGINE.initEngines({ preloadWasm: true }).then(() => this._refreshHeaderStatusDot());
     }
 
-    const bodyHtml = this._renderModalShellHtml();
-    NEXUS.UI.openModal('NEXUS Multi-QR ULTRA (สแกนหลายโค้ด AR • ป้องกันลิงก์ปลอม • แผ่นรวม A4)', bodyHtml, '', { large: true, xl: true });
+    // ใช้ชื่อหัวข้อสั้นบรรทัดเดียว แล้วแนบจุดสถานะสีเขียวต่อท้าย
+    NEXUS.UI.openModal('QR Studio', this._renderShellHtml(), '', { large: true, xl: true });
 
     const dialog = document.getElementById('globalModalDialog');
-    if (dialog) dialog.classList.add('modal-xl');
+    if (dialog) dialog.classList.add('modal-xl', 'qru-dialog-clean');
 
+    this._enhanceModalHeaderTitle();
     this._ensureModalCloseObserver();
     this._bindShellEvents();
+    this._syncTabBadges();
     this._renderActiveTabBody();
 
     if (this._activeTab === 'scan' && opts.autoCamera) {
@@ -587,53 +946,85 @@ NEXUS.MOD_QR_BRIDGE = {
     }
   },
 
-  _renderModalShellHtml() {
-    const esc = NEXUS.UI.escapeHtml;
-    const engLabel = NEXUS.QR_ENGINE ? NEXUS.QR_ENGINE.getEngineStatus().label : 'jsQR Standard';
-    const histCount = NEXUS.QR_ENGINE ? NEXUS.QR_ENGINE.getHistory().length : 0;
+  _enhanceModalHeaderTitle() {
+    const titleEl = document.getElementById('globalModalTitle');
+    if (!titleEl) return;
+    titleEl.innerHTML = `
+      <i data-lucide="scan-line" style="width:18px;height:18px;color:var(--navy-800);"></i>
+      <span>QR Studio</span>
+      <button type="button" id="qruHeadEngineBtn" class="qru-head-dot-btn" title="สถานะเครื่องยนต์ถอดรหัส QR">
+        <span class="qru-head-dot"></span>
+        <span>พร้อม</span>
+      </button>
+    `;
+    const btn = document.getElementById('qruHeadEngineBtn');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        const label = NEXUS.QR_ENGINE ? NEXUS.QR_ENGINE.getEngineStatus().label : 'Standard jsQR';
+        NEXUS.UI.toast(`เครื่องยนต์กำลังทำงาน: ${label}`, 'info');
+      });
+    }
+    if (window.lucide) window.lucide.createIcons({ nodes: [titleEl] });
+  },
 
+  _refreshHeaderStatusDot() {
+    const btn = document.getElementById('qruHeadEngineBtn');
+    if (!btn || !NEXUS.QR_ENGINE) return;
+    btn.setAttribute('title', NEXUS.QR_ENGINE.getEngineStatus().label);
+  },
+
+  _renderShellHtml() {
     return `
       <div id="qrbRoot" class="qru-root">
-        <div class="qru-nav-bar">
-          <div class="qru-tabs" id="qruMainTabs" role="tablist">
-            <button type="button" class="qru-tab-btn ${this._activeTab === 'scan' ? 'active' : ''}" data-qru-tab="scan">
-              <i data-lucide="scan-line"></i> สแกน Multi-QR
-              ${this._detectedItems.length > 0 ? `<span class="badge badge-gold" id="qruTabScanBadge" style="font-size:0.68rem;">${this._detectedItems.length}</span>` : `<span class="badge badge-gold hidden" id="qruTabScanBadge" style="font-size:0.68rem;">0</span>`}
-            </button>
-            <button type="button" class="qru-tab-btn ${this._activeTab === 'bridge' ? 'active' : ''}" data-qru-tab="bridge">
-              <i data-lucide="globe"></i> ลิงก์ ↔ QR &amp; พรีวิวเว็บ
-            </button>
-            <button type="button" class="qru-tab-btn ${this._activeTab === 'sheet' ? 'active' : ''}" data-qru-tab="sheet">
-              <i data-lucide="layout-grid"></i> แผ่นรวมหลาย QR (A4)
-            </button>
-            <button type="button" class="qru-tab-btn ${this._activeTab === 'history' ? 'active' : ''}" data-qru-tab="history">
-              <i data-lucide="history"></i> ประวัติ (${histCount})
-            </button>
-          </div>
+        <nav class="qru-seg-nav" id="qruMainTabs" role="tablist">
+          <button type="button" class="qru-seg-tab ${this._activeTab === 'scan' ? 'active' : ''}" data-qru-tab="scan" role="tab">
+            <i data-lucide="scan-line"></i>
+            <span>สแกน</span>
+            <span id="qruTabScanBadge" class="qru-tab-badge hidden">0</span>
+          </button>
 
-          <span class="qru-engine-pill" id="qruEngineBadge" title="เครื่องยนต์ถอดรหัสที่กำลังทำงาน">
-            <span class="qru-engine-dot"></span>
-            <span id="qruEngineText">${esc(engLabel)}</span>
-          </span>
-        </div>
+          <button type="button" class="qru-seg-tab ${this._activeTab === 'bridge' ? 'active' : ''}" data-qru-tab="bridge" role="tab">
+            <i data-lucide="qr-code"></i>
+            <span>สร้าง</span>
+          </button>
+
+          <button type="button" class="qru-seg-tab ${this._activeTab === 'sheet' ? 'active' : ''}" data-qru-tab="sheet" role="tab">
+            <i data-lucide="layout-grid"></i>
+            <span>รวม A4</span>
+          </button>
+
+          <button type="button" class="qru-seg-tab ${this._activeTab === 'history' ? 'active' : ''}" data-qru-tab="history" role="tab">
+            <i data-lucide="history"></i>
+            <span>ประวัติ</span>
+            <span id="qruTabHistBadge" class="qru-tab-badge hidden">0</span>
+          </button>
+        </nav>
 
         <div id="qruTabStage"></div>
       </div>
     `;
   },
 
-  _updateEngineBadge() {
-    const txt = document.getElementById('qruEngineText');
-    if (txt && NEXUS.QR_ENGINE) {
-      txt.textContent = NEXUS.QR_ENGINE.getEngineStatus().label;
+  _syncTabBadges() {
+    const scanBadge = document.getElementById('qruTabScanBadge');
+    const histBadge = document.getElementById('qruTabHistBadge');
+    const scanCnt = this._detectedItems.length;
+    const histCnt = NEXUS.QR_ENGINE ? NEXUS.QR_ENGINE.getHistory().length : 0;
+
+    if (scanBadge) {
+      scanBadge.textContent = String(scanCnt);
+      scanBadge.classList.toggle('hidden', scanCnt === 0);
+    }
+    if (histBadge) {
+      histBadge.textContent = String(histCnt);
+      histBadge.classList.toggle('hidden', histCnt === 0);
     }
   },
 
   _bindShellEvents() {
     document.querySelectorAll('#qruMainTabs [data-qru-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const next = btn.getAttribute('data-qru-tab') || 'scan';
-        this._switchTab(next);
+        this._switchTab(btn.getAttribute('data-qru-tab') || 'scan');
       });
     });
   },
@@ -646,6 +1037,7 @@ NEXUS.MOD_QR_BRIDGE = {
     document.querySelectorAll('#qruMainTabs [data-qru-tab]').forEach(btn => {
       btn.classList.toggle('active', btn.getAttribute('data-qru-tab') === nextTab);
     });
+    this._syncTabBadges();
     this._renderActiveTabBody();
   },
 
@@ -653,234 +1045,193 @@ NEXUS.MOD_QR_BRIDGE = {
     const stage = document.getElementById('qruTabStage');
     if (!stage) return;
 
-    if (this._activeTab === 'scan') {
-      this._renderScanTab(stage);
-    } else if (this._activeTab === 'bridge') {
-      this._renderBridgeTab(stage);
-    } else if (this._activeTab === 'sheet') {
-      this._renderSheetTab(stage);
-    } else {
-      this._renderHistoryTab(stage);
-    }
+    if (this._activeTab === 'scan') this._renderScanTab(stage);
+    else if (this._activeTab === 'bridge') this._renderBridgeTab(stage);
+    else if (this._activeTab === 'sheet') this._renderSheetTab(stage);
+    else this._renderHistoryTab(stage);
+
+    this._syncTabBadges();
     if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
   },
 
-  /* ==================== 3. แท็บที่ 1: Multi-QR ULTRA AR Scanner ==================== */
+  /* ==================== 3. แท็บที่ 1: สแกน (3 จังหวะสะอาดตา) ==================== */
 
   _renderScanTab(stage) {
+    const esc = NEXUS.UI.escapeHtml;
     const hasStatic = Boolean(this._staticImageCanvas);
-    const showIdle = !this._scanning && !hasStatic;
+    const hasResults = this._detectedItems.length > 0;
+    const isIdle = !this._scanning && !hasStatic && !hasResults;
 
-    stage.innerHTML = `
-      <div class="qru-scan-grid">
-        <!-- ฝั่งซ้าย: กล้อง AR / ภาพโปสเตอร์ + แผงควบคุม -->
-        <div class="qru-stage-card">
-          <div class="qru-stage-hud">
-            <div class="qru-hud-seg" id="qruScanModeSeg" title="เลือกระหว่างจับพร้อมกันหลายอันในภาพเดียว หรือเดินกวาดสะสมหลายป้าย">
-              <button type="button" class="qru-hud-seg-btn ${!this._sweepMode ? 'active' : ''}" data-qru-sweep="0">จับพร้อมกัน</button>
-              <button type="button" class="qru-hud-seg-btn ${this._sweepMode ? 'active' : ''}" data-qru-sweep="1">กวาดสะสม</button>
-            </div>
+    // ---------- จังหวะที่ 1: ยังไม่ได้เริ่มสแกน (แสดงแค่ 2 ปุ่มใหญ่เลือกได้ใน 1 วิ) ----------
+    if (isIdle) {
+      stage.innerHTML = `
+        <div class="qru-idle-card" id="qruIdleDropzone">
+          <div class="qru-idle-icon"><i data-lucide="scan-line"></i></div>
+          <div class="qru-idle-title">สแกนได้ทีเดียว 1 ถึง 16 โค้ด</div>
+          <p class="qru-idle-sub">
+            รองรับโปสเตอร์หลาย QR Code, โลโก้ LINE ตรงกลาง, PromptPay, Wi-Fi และบาร์โค้ด
+          </p>
 
-            <div style="display:flex;align-items:center;gap:6px;">
-              <select id="qruCamSelect" class="qru-cam-select ${this._scanning ? '' : 'hidden'}">
-                <option value="">กำลังค้นหากล้อง...</option>
-              </select>
-              <button type="button" id="qruBtnSound" class="qru-dark-btn" style="padding:4px 8px;" title="เปิด/ปิดเสียงติ๊งเมื่อจับ QR ติด">
-                <i data-lucide="${this._soundEnabled ? 'volume-2' : 'volume-x'}"></i>
-              </button>
-            </div>
+          <div class="qru-idle-actions">
+            <button type="button" id="qruIdleCamBtn" class="qru-big-btn primary">
+              <i data-lucide="camera"></i> เปิดกล้องสแกน (แนะนำ)
+            </button>
+            <button type="button" id="qruIdleUploadBtn" class="qru-big-btn secondary">
+              <i data-lucide="image-up"></i> เลือกรูปโปสเตอร์จากเครื่อง
+            </button>
+            <input type="file" id="qruFileInput" accept="image/*" class="hidden" />
           </div>
 
-          <div class="qru-viewport" id="qruViewport">
-            <video id="qruVideo" playsinline muted autoplay class="${this._scanning && !this._frozen ? '' : 'hidden'}"></video>
-            <canvas id="qruStaticCanvas" class="${(this._frozen || hasStatic) ? '' : 'hidden'}"></canvas>
-            <canvas id="qruArCanvas"></canvas>
-            <div id="qruLaserLine" class="qru-laser ${this._scanning && !this._frozen ? '' : 'hidden'}"></div>
-            <canvas id="qruCaptureCanvas" class="hidden"></canvas>
-
-            <div id="qruIdleOverlay" class="qru-idle-overlay ${showIdle ? '' : 'hidden'}">
-              <div class="qru-idle-ico"><i data-lucide="scan-line"></i></div>
-              <div style="font-size:1rem;font-weight:700;">สแกน QR Code พร้อมกันได้ 3–16 โค้ดในช็อตเดียว</div>
-              <p class="text-xs" style="color:#cbd5e1;max-width:340px;margin:0;">
-                รองรับโปสเตอร์หลาย QR (เช่น สมัครรับทุน + เอกสาร + กลุ่ม LINE), QR มีโลโก้ตรงกลาง, PromptPay, Wi-Fi และบาร์โค้ด
-              </p>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px;">
-                <button type="button" id="qruIdleCamBtn" class="qru-dark-btn is-gold" style="padding:9px 16px;font-size:0.84rem;">
-                  <i data-lucide="camera"></i> เปิดกล้องสแกน (Full HD)
-                </button>
-                <button type="button" id="qruIdleUploadBtn" class="qru-dark-btn is-blue" style="padding:9px 16px;font-size:0.84rem;">
-                  <i data-lucide="image-up"></i> เลือกรูปโปสเตอร์
-                </button>
-              </div>
-              <div class="text-xs" style="color:#94a3b8;margin-top:4px;">
-                หรือลากไฟล์รูปมาวางที่นี่ / กด <code style="color:#fde68a;">Ctrl+V</code> เพื่อวางภาพแคปทันที
-              </div>
-            </div>
+          <div class="text-xs" style="color:#94a3b8;">
+            วางภาพแคปด้วย <code style="color:#fde68a;">Ctrl+V</code> หรือลากไฟล์รูปมาวางได้เลย
           </div>
 
-          <!-- แถบควบคุมใต้กล้อง -->
-          <div class="qru-stage-controls">
-            <div id="qruZoomWrap" class="qru-zoom-bar ${this._scanning && !this._frozen ? '' : 'hidden'}">
-              <span>🔍 ซูม</span>
-              <input type="range" id="qruZoomSlider" min="1" max="4" step="0.2" value="${this._zoomLevel}" />
-              <strong id="qruZoomVal" style="min-width:34px;text-align:right;">${this._zoomLevel.toFixed(1)}x</strong>
-            </div>
-
-            <div class="qru-ctrl-row">
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" id="qruBtnCamToggle" class="qru-dark-btn ${this._scanning ? 'is-danger' : 'is-gold'}">
-                  <i data-lucide="${this._scanning ? 'video-off' : 'camera'}"></i>
-                  <span>${this._scanning ? 'ปิดกล้อง' : 'เปิดกล้อง'}</span>
-                </button>
-
-                <button type="button" id="qruBtnUpload" class="qru-dark-btn">
-                  <i data-lucide="image-up"></i> อัปโหลดรูป
-                </button>
-                <input type="file" id="qruFileInput" accept="image/*" class="hidden" />
-
-                <button type="button" id="qruBtnTorch" class="qru-dark-btn ${this._torchOn ? 'is-active' : ''} ${this._hasTorch && this._scanning ? '' : 'hidden'}" title="เปิด/ปิดไฟฉาย">
-                  <i data-lucide="flashlight"></i> ไฟฉาย
-                </button>
-              </div>
-
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" id="qruBtnFreeze" class="qru-dark-btn is-blue ${this._scanning ? '' : 'hidden'}" title="แช่ภาพและสแกนลึก (จับครบทุก QR บนโปสเตอร์แล้วเลือกจิ้มสบายๆ)">
-                  <i data-lucide="${this._frozen ? 'play' : 'snowflake'}"></i>
-                  <span>${this._frozen ? 'สแกนต่อ' : 'แช่ภาพ & สแกนลึก'}</span>
-                </button>
-
-                ${hasStatic && !this._scanning ? `
-                  <button type="button" id="qruBtnRescanDeep" class="qru-dark-btn is-blue" title="รัน Deep Rescue สแกนซ้ำอีกครั้ง">
-                    <i data-lucide="sparkles"></i> สแกนลึกซ้ำ
-                  </button>
-                ` : ''}
-              </div>
-            </div>
-
-            <div id="qruCamStatus" class="text-xs" style="color:#94a3b8;text-align:center;">
-              ${this._scanning
-                ? 'กำลังสแกนสด — ส่องให้เห็น QR ทั้งหมดแล้วแตะกรอบ AR หรือกด "แช่ภาพ & สแกนลึก"'
-                : (hasStatic ? 'แตะที่กรอบสีนีออนบนภาพ หรือเลือกเปิดจากแผงด้านขวาได้เลย' : 'พร้อมสแกนจากกล้อง รูปภาพ หรือวาง Ctrl+V')}
-            </div>
+          <div class="qru-idle-opts">
+            <button type="button" id="qruBtnModeQuick" class="qru-ghost-pill">
+              <i data-lucide="sliders-horizontal"></i>
+              <span>โหมด: ${this._sweepMode ? 'กวาดสะสมหลายป้าย' : 'จับหลายอันพร้อมกัน'}</span>
+            </button>
+            <button type="button" id="qruBtnSoundQuick" class="qru-ghost-pill">
+              <i data-lucide="${this._soundEnabled ? 'volume-2' : 'volume-x'}"></i>
+              <span>เสียง: ${this._soundEnabled ? 'เปิด' : 'ปิด'}</span>
+            </button>
           </div>
         </div>
+      `;
 
-        <!-- ฝั่งขวา: Multi-QR Action Deck -->
-        <div class="qru-deck-card">
-          <div class="qru-deck-head">
-            <div style="display:flex;align-items:center;gap:7px;">
-              <strong class="text-sm" id="qruDeckTitle">ผลลัพธ์ที่ตรวจพบ (${this._detectedItems.length})</strong>
+      this._bindIdleScanEvents(stage);
+      return;
+    }
+
+    // ---------- จังหวะที่ 2 (กล้องสด) & จังหวะที่ 3 (มีผลลัพธ์ / ภาพโปสเตอร์) ----------
+    const showCamShell = this._scanning || (hasStatic && this._showPosterPreview);
+
+    stage.innerHTML = `
+      <div class="qru-scan-workspace ${hasResults ? 'has-results' : ''}">
+        <input type="file" id="qruFileInput" accept="image/*" class="hidden" />
+
+        <!-- ฝั่งกล้อง / ภาพโปสเตอร์ -->
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${showCamShell ? `
+            <div class="qru-cam-shell">
+              <div class="qru-cam-topbar">
+                <span class="qru-cam-status-chip" id="qruCamStatusChip">
+                  ${this._scanning
+                    ? (this._frozen ? `❄️ แช่ภาพแล้ว • พบ ${this._detectedItems.length} โค้ด` : `● กำลังสแกนสด • พบแล้ว ${this._detectedItems.length} อัน`)
+                    : `🖼️ ภาพโปสเตอร์ • พบ ${this._detectedItems.length} โค้ด (แตะที่กรอบสีเขียวได้)`}
+                </span>
+
+                <div class="qru-cam-mini-acts">
+                  ${this._scanning && this._hasTorch ? `
+                    <button type="button" id="qruBtnTorch" class="qru-cam-ico-btn ${this._torchOn ? 'active' : ''}" title="เปิด/ปิดไฟฉาย">
+                      <i data-lucide="flashlight"></i>
+                    </button>
+                  ` : ''}
+                  ${this._scanning && this._availableCams.length > 1 ? `
+                    <button type="button" id="qruBtnSwitchCam" class="qru-cam-ico-btn" title="สลับกล้อง">
+                      <i data-lucide="switch-camera"></i>
+                    </button>
+                  ` : ''}
+                  <button type="button" id="qruBtnSound" class="qru-cam-ico-btn" title="เปิด/ปิดเสียงติ๊ง">
+                    <i data-lucide="${this._soundEnabled ? 'volume-2' : 'volume-x'}"></i>
+                  </button>
+                  ${!this._scanning && hasStatic ? `
+                    <button type="button" id="qruBtnTogglePoster" class="qru-cam-ico-btn" title="ซ่อนภาพเพื่อดูรายการเต็มจอ">
+                      <i data-lucide="chevron-up"></i>
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+
+              <div class="qru-viewport ${hasResults && !this._scanning ? 'is-compact' : ''}" id="qruViewport">
+                <video id="qruVideo" playsinline muted autoplay class="${this._scanning && !this._frozen ? '' : 'hidden'}"></video>
+                <canvas id="qruStaticCanvas" class="${(this._frozen || hasStatic) ? '' : 'hidden'}"></canvas>
+                <canvas id="qruArCanvas"></canvas>
+                <div id="qruLaserLine" class="qru-laser ${this._scanning && !this._frozen ? '' : 'hidden'}"></div>
+                <canvas id="qruCaptureCanvas" class="hidden"></canvas>
+              </div>
+
+              ${this._scanning ? `
+                <!-- แถบนิ้วโป้งสำหรับกล้องสด (3 จุดกดง่าย) -->
+                <div class="qru-cam-thumbbar">
+                  <div class="qru-thumb-side">
+                    <button type="button" id="qruBtnZoomCycle" class="qru-zoom-pill" title="แตะสลับระดับซูม">
+                      🔍 ${this._zoomLevel.toFixed(1)}x
+                    </button>
+                  </div>
+
+                  <button type="button" id="qruBtnFreeze" class="qru-capture-btn">
+                    <i data-lucide="${this._frozen ? 'play' : 'snowflake'}"></i>
+                    <span>${this._frozen ? 'สแกนต่อ' : 'แช่ภาพ & เลือก'}</span>
+                  </button>
+
+                  <div class="qru-thumb-side right">
+                    <button type="button" id="qruBtnStopCam" class="qru-close-cam-btn">ปิดกล้อง</button>
+                  </div>
+                </div>
+              ` : `
+                <!-- แถบเครื่องมือใต้ภาพโปสเตอร์ -->
+                <div class="qru-poster-bar">
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" id="qruBtnCamAgain" class="btn btn-primary btn-sm" style="font-size:0.75rem;">
+                      <i data-lucide="camera"></i> เปิดกล้อง
+                    </button>
+                    <button type="button" id="qruBtnUploadAgain" class="btn btn-outline btn-sm" style="font-size:0.75rem;">
+                      <i data-lucide="image-up"></i> เลือกรูปใหม่
+                    </button>
+                  </div>
+                  <button type="button" id="qruBtnRescanDeep" class="btn btn-ghost btn-sm" style="font-size:0.75rem;">
+                    <i data-lucide="sparkles"></i> สแกนลึกซ้ำ
+                  </button>
+                </div>
+              `}
             </div>
-            <div style="display:flex;align-items:center;gap:5px;">
-              <button type="button" id="qruBtnSelectAll" class="btn btn-outline btn-sm ${this._detectedItems.length ? '' : 'hidden'}" style="font-size:0.72rem;padding:3px 8px;">
-                เลือกทั้งหมด
-              </button>
-              <button type="button" id="qruBtnClearHits" class="btn btn-ghost btn-sm ${this._detectedItems.length ? '' : 'hidden'}" style="font-size:0.72rem;padding:3px 8px;color:var(--danger);">
-                ล้าง
-              </button>
+          ` : `
+            <!-- กรณีพับภาพโปสเตอร์ไว้ -->
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-color);">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" id="qruBtnCamAgain" class="btn btn-primary btn-sm" style="font-size:0.76rem;">
+                  <i data-lucide="camera"></i> สแกนกล้อง
+                </button>
+                <button type="button" id="qruBtnUploadAgain" class="btn btn-outline btn-sm" style="font-size:0.76rem;">
+                  <i data-lucide="image-up"></i> เลือกรูปใหม่
+                </button>
+              </div>
+              ${hasStatic ? `
+                <button type="button" id="qruBtnTogglePoster" class="btn btn-ghost btn-sm" style="font-size:0.76rem;">
+                  <i data-lucide="image"></i> ดูภาพโปสเตอร์
+                </button>
+              ` : ''}
             </div>
-          </div>
+          `}
+        </div>
 
-          <div id="qruDeckList" class="qru-deck-list">
-            ${this._renderDeckListHtml()}
-          </div>
-
-          <div id="qruBatchBar" class="qru-batch-bar ${this._detectedItems.length ? '' : 'hidden'}">
-            ${this._renderBatchBarHtml()}
-          </div>
+        <!-- ฝั่งรายการผลลัพธ์ (Stacked 3-Layer Cards + Sticky Batch Bar) -->
+        <div class="qru-cards-col" id="qruResultsCol">
+          ${this._renderResultsColumnHtml()}
         </div>
       </div>
     `;
 
-    this._bindScanTabEvents(stage);
+    this._bindActiveScanEvents(stage);
 
-    // หากมีภาพโปสเตอร์ค้างอยู่ (เช่น สลับแท็บไปมา) วาดภาพและกรอบ AR กลับคืนทันที
-    if (hasStatic && !this._scanning) {
+    if (hasStatic && !this._scanning && this._showPosterPreview) {
       this._paintStaticCanvasAndAr();
     }
   },
 
-  _bindScanTabEvents(stage) {
+  _bindIdleScanEvents(stage) {
     const fileInp = stage.querySelector('#qruFileInput');
     const triggerUpload = () => { if (fileInp) fileInp.click(); };
 
-    const bind = (sel, fn) => {
-      const el = stage.querySelector(sel);
-      if (el) el.addEventListener('click', fn);
-    };
+    const btnCam = stage.querySelector('#qruIdleCamBtn');
+    const btnUp = stage.querySelector('#qruIdleUploadBtn');
+    const btnMode = stage.querySelector('#qruBtnModeQuick');
+    const btnSound = stage.querySelector('#qruBtnSoundQuick');
+    const dz = stage.querySelector('#qruIdleDropzone');
 
-    bind('#qruIdleCamBtn', () => this.startCamera());
-    bind('#qruIdleUploadBtn', triggerUpload);
-    bind('#qruBtnUpload', triggerUpload);
-
-    bind('#qruBtnCamToggle', () => {
-      if (this._scanning) this.stopCamera();
-      else this.startCamera();
-    });
-
-    bind('#qruBtnFreeze', () => this._toggleFreezeAndDeepScan());
-    bind('#qruBtnTorch', () => this._toggleTorch());
-
-    bind('#qruBtnSound', () => {
-      this._soundEnabled = !this._soundEnabled;
-      const btn = document.getElementById('qruBtnSound');
-      if (btn) {
-        btn.innerHTML = `<i data-lucide="${this._soundEnabled ? 'volume-2' : 'volume-x'}"></i>`;
-        if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
-      }
-      NEXUS.UI.toast(this._soundEnabled ? 'เปิดเสียงติ๊งเมื่อสแกนติดแล้ว' : 'ปิดเสียงสแกนแล้ว', 'info');
-    });
-
-    bind('#qruBtnRescanDeep', async () => {
-      if (!this._staticImageCanvas || !NEXUS.QR_ENGINE) return;
-      NEXUS.UI.showLoading('กำลังสแกนลึก (Tri-Core Deep Rescue)...');
-      try {
-        const items = await NEXUS.QR_ENGINE.scanCanvas(this._staticImageCanvas, {
-          mode: 'deep',
-          maxCodes: 16,
-          extractLabelCrops: true
-        });
-        this._ingestDetectedItems(items, { replace: true, sourceLabel: 'สแกนลึกซ้ำ' });
-        this._paintStaticCanvasAndAr();
-      } finally {
-        NEXUS.UI.hideLoading();
-      }
-    });
-
-    // สลับโหมด จับพร้อมกัน / กวาดสะสม
-    stage.querySelectorAll('#qruScanModeSeg [data-qru-sweep]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this._sweepMode = btn.getAttribute('data-qru-sweep') === '1';
-        stage.querySelectorAll('#qruScanModeSeg [data-qru-sweep]').forEach(b => {
-          b.classList.toggle('active', (b.getAttribute('data-qru-sweep') === '1') === this._sweepMode);
-        });
-        NEXUS.UI.toast(
-          this._sweepMode
-            ? 'เปิดโหมดกวาดสะสม — แพนกล้องผ่านหลายป้ายเพื่อเก็บสะสมต่อเนื่องไม่ซ้ำ'
-            : 'เปิดโหมดจับพร้อมกันหลาย QR ในเฟรมเดียว',
-          'info'
-        );
-      });
-    });
-
-    // เลือกกล้อง
-    const camSel = stage.querySelector('#qruCamSelect');
-    if (camSel) {
-      camSel.addEventListener('change', () => {
-        this._selectedDeviceId = camSel.value || '';
-        if (this._scanning) this.startCamera(this._selectedDeviceId);
-      });
-    }
-
-    // ซูมกล้อง (Hardware หรือ Digital Zoom)
-    const zoomSlider = stage.querySelector('#qruZoomSlider');
-    if (zoomSlider) {
-      zoomSlider.addEventListener('input', () => {
-        this._applyZoom(Number(zoomSlider.value || 1));
-      });
-    }
-
-    // อัปโหลดไฟล์รูปภาพ
+    if (btnCam) btnCam.addEventListener('click', () => this.startCamera());
+    if (btnUp) btnUp.addEventListener('click', triggerUpload);
     if (fileInp) {
       fileInp.addEventListener('change', (e) => {
         const f = e.target.files && e.target.files[0];
@@ -889,62 +1240,106 @@ NEXUS.MOD_QR_BRIDGE = {
       });
     }
 
-    // Drag & Drop รูปโปสเตอร์ลงบน Viewport ได้เลย
-    const vp = stage.querySelector('#qruViewport');
-    const idleOv = stage.querySelector('#qruIdleOverlay');
-    if (vp) {
-      vp.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        if (idleOv) idleOv.classList.add('dragover');
+    if (btnMode) {
+      btnMode.addEventListener('click', () => {
+        this._sweepMode = !this._sweepMode;
+        this._renderScanTab(stage);
+        if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
+        NEXUS.UI.toast(
+          this._sweepMode ? 'เปลี่ยนเป็นโหมดกวาดสะสมต่อเนื่องหลายป้าย' : 'เปลี่ยนเป็นโหมดจับพร้อมกันหลายอันในภาพเดียว',
+          'info'
+        );
       });
-      vp.addEventListener('dragleave', () => {
-        if (idleOv) idleOv.classList.remove('dragover');
+    }
+
+    if (btnSound) {
+      btnSound.addEventListener('click', () => {
+        this._soundEnabled = !this._soundEnabled;
+        this._renderScanTab(stage);
+        if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
       });
-      vp.addEventListener('drop', (e) => {
+    }
+
+    if (dz) {
+      dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+      dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+      dz.addEventListener('drop', (e) => {
         e.preventDefault();
-        if (idleOv) idleOv.classList.remove('dragover');
+        dz.classList.remove('dragover');
         const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-        if (f && String(f.type || '').startsWith('image/')) {
-          this.decodeImageFile(f);
-        }
+        if (f && String(f.type || '').startsWith('image/')) this.decodeImageFile(f);
       });
     }
-
-    // แตะ/คลิกบนกรอบ AR นีออน เพื่อเลือกและไฮไลต์การ์ด QR นั้นทันที!
-    const arCanvas = stage.querySelector('#qruArCanvas');
-    if (arCanvas) {
-      arCanvas.addEventListener('click', (e) => this._handleArCanvasClick(e));
-    }
-
-    // ปุ่มเลือกทั้งหมด & ล้างผลลัพธ์
-    bind('#qruBtnSelectAll', () => {
-      if (this._selectedUids.size === this._detectedItems.length) {
-        this._selectedUids.clear();
-      } else {
-        this._detectedItems.forEach(it => this._selectedUids.add(it.uid));
-      }
-      this._refreshDeckDom();
-    });
-
-    bind('#qruBtnClearHits', () => {
-      this._detectedItems = [];
-      this._selectedUids.clear();
-      this._seenBeepUids.clear();
-      this._activeHighlightUid = '';
-      this._staticImageCanvas = null;
-      this._frozen = false;
-      this._renderScanTab(stage);
-      if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
-    });
-
-    this._bindDeckEvents(stage);
   },
 
-  /* ==================== 4. กล้อง Full HD, ซูม, ไฟฉาย, แช่ภาพ & สแกนลึก ==================== */
+  _bindActiveScanEvents(stage) {
+    const fileInp = stage.querySelector('#qruFileInput');
+    const bind = (sel, fn) => {
+      const el = stage.querySelector(sel);
+      if (el) el.addEventListener('click', fn);
+    };
+
+    bind('#qruBtnCamAgain', () => this.startCamera());
+    bind('#qruBtnUploadAgain', () => { if (fileInp) fileInp.click(); });
+    bind('#qruBtnStopCam', () => {
+      this.stopCamera();
+      this._renderActiveTabBody();
+    });
+    bind('#qruBtnFreeze', () => this._toggleFreezeAndDeepScan());
+    bind('#qruBtnTorch', () => this._toggleTorch());
+    bind('#qruBtnSwitchCam', () => this._cycleCamera());
+    bind('#qruBtnZoomCycle', () => this._cycleZoomLevel());
+    bind('#qruBtnTogglePoster', () => {
+      this._showPosterPreview = !this._showPosterPreview;
+      this._renderActiveTabBody();
+    });
+
+    bind('#qruBtnSound', () => {
+      this._soundEnabled = !this._soundEnabled;
+      const btn = document.getElementById('qruBtnSound');
+      if (btn) {
+        btn.innerHTML = `<i data-lucide="${this._soundEnabled ? 'volume-2' : 'volume-x'}"></i>`;
+        if (window.lucide) window.lucide.createIcons({ nodes: [btn] });
+      }
+      NEXUS.UI.toast(this._soundEnabled ? 'เปิดเสียงติ๊งแล้ว' : 'ปิดเสียงติ๊งแล้ว', 'info');
+    });
+
+    bind('#qruBtnRescanDeep', async () => {
+      if (!this._staticImageCanvas || !NEXUS.QR_ENGINE) return;
+      NEXUS.UI.showLoading('กำลังสแกนลึก (Deep Rescue)...');
+      try {
+        const items = await NEXUS.QR_ENGINE.scanCanvas(this._staticImageCanvas, {
+          mode: 'deep',
+          maxCodes: 16,
+          extractLabelCrops: true
+        });
+        this._ingestDetectedItems(items, { replace: true });
+        this._paintStaticCanvasAndAr();
+      } finally {
+        NEXUS.UI.hideLoading();
+      }
+    });
+
+    if (fileInp) {
+      fileInp.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) this.decodeImageFile(f);
+        fileInp.value = '';
+      });
+    }
+
+    const arCanvas = stage.querySelector('#qruArCanvas');
+    if (arCanvas) arCanvas.addEventListener('click', (e) => this._handleArCanvasClick(e));
+
+    const resCol = stage.querySelector('#qruResultsCol');
+    if (resCol) this._bindResultsColumnEvents(resCol);
+  },
+
+  /* ==================== 4. กล้อง Full HD, ซูมแตะวน, ไฟฉาย, แช่ภาพ & สแกนลึก ==================== */
 
   async startCamera(preferredDeviceId = '') {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      NEXUS.UI.toast('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง (ใช้ปุ่มอัปโหลดรูปหรือ Ctrl+V แทนได้)', 'error');
+      NEXUS.UI.toast('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง (ใช้ปุ่มเลือกรูปหรือ Ctrl+V แทนได้)', 'error');
       return;
     }
 
@@ -953,22 +1348,7 @@ NEXUS.MOD_QR_BRIDGE = {
     this._staticImageCanvas = null;
     this._zoomLevel = 1;
     this._torchOn = false;
-
-    const video = document.getElementById('qruVideo');
-    const idleOv = document.getElementById('qruIdleOverlay');
-    const staticCvs = document.getElementById('qruStaticCanvas');
-    const laser = document.getElementById('qruLaserLine');
-    const statusEl = document.getElementById('qruCamStatus');
-    const btnCam = document.getElementById('qruBtnCamToggle');
-    const btnFreeze = document.getElementById('qruBtnFreeze');
-    const camSel = document.getElementById('qruCamSelect');
-    const zoomWrap = document.getElementById('qruZoomWrap');
-    if (!video) return;
-
-    if (idleOv) idleOv.classList.add('hidden');
-    if (staticCvs) staticCvs.classList.add('hidden');
-    video.classList.remove('hidden');
-    if (statusEl) statusEl.textContent = 'กำลังขอสิทธิ์เปิดกล้องความละเอียดสูง (Full HD)...';
+    this._showPosterPreview = true;
 
     const constraints = preferredDeviceId
       ? { deviceId: { exact: preferredDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
@@ -977,27 +1357,24 @@ NEXUS.MOD_QR_BRIDGE = {
     try {
       this._stream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
       this._videoTrack = this._stream.getVideoTracks()[0] || null;
-      video.srcObject = this._stream;
-      await video.play();
       this._scanning = true;
 
-      // ตรวจความสามารถของเลนส์กล้อง (ไฟฉาย + ฮาร์ดแวร์ซูม + โฟกัสต่อเนื่อง)
       this._detectCameraCapabilities();
+      await this._loadCameraDevices();
 
-      if (laser) laser.classList.remove('hidden');
-      if (btnFreeze) btnFreeze.classList.remove('hidden');
-      if (camSel) camSel.classList.remove('hidden');
-      if (zoomWrap) zoomWrap.classList.remove('hidden');
-      if (btnCam) {
-        btnCam.className = 'qru-dark-btn is-danger';
-        btnCam.innerHTML = '<i data-lucide="video-off"></i><span>ปิดกล้อง</span>';
-        if (window.lucide) window.lucide.createIcons({ nodes: [btnCam] });
-      }
-      if (statusEl) {
-        statusEl.textContent = 'กำลังสแกนสด Multi-QR — ส่องให้เห็นครบทุกอัน หรือกด "แช่ภาพ & สแกนลึก"';
+      // วาดหน้าจอกล้องสด (State 2)
+      const stage = document.getElementById('qruTabStage');
+      if (stage && this._activeTab === 'scan') {
+        this._renderScanTab(stage);
+        if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
       }
 
-      await this._populateCameraList();
+      const video = document.getElementById('qruVideo');
+      if (video) {
+        video.srcObject = this._stream;
+        await video.play();
+      }
+
       this._scanLoop();
     } catch (err) {
       this.stopCamera();
@@ -1021,44 +1398,49 @@ NEXUS.MOD_QR_BRIDGE = {
       if (caps && caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
         this._hasHardwareZoom = true;
         this._zoomMin = Number(caps.zoom.min || 1);
-        this._zoomMax = Math.min(6, Number(caps.zoom.max || 4));
+        this._zoomMax = Math.min(5, Number(caps.zoom.max || 4));
       }
-      // พยายามเปิด Continuous Autofocus เพื่อจับ QR ไวขึ้น
       if (caps && Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
         this._videoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
       }
     } catch (e) {}
+  },
 
-    const btnTorch = document.getElementById('qruBtnTorch');
-    if (btnTorch) btnTorch.classList.toggle('hidden', !this._hasTorch);
+  async _loadCameraDevices() {
+    this._availableCams = [];
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      this._availableCams = devices.filter(d => d.kind === 'videoinput');
+      if (this._videoTrack && this._videoTrack.getSettings) {
+        this._selectedDeviceId = this._videoTrack.getSettings().deviceId || this._selectedDeviceId;
+      }
+    } catch (e) {}
+  },
 
-    const slider = document.getElementById('qruZoomSlider');
-    if (slider) {
-      slider.min = String(this._zoomMin);
-      slider.max = String(this._zoomMax);
-      slider.value = String(this._zoomLevel);
+  _cycleCamera() {
+    if (this._availableCams.length <= 1) return;
+    const curIdx = this._availableCams.findIndex(c => c.deviceId === this._selectedDeviceId);
+    const nextCam = this._availableCams[(curIdx + 1) % this._availableCams.length];
+    if (nextCam) {
+      this._selectedDeviceId = nextCam.deviceId;
+      this.startCamera(nextCam.deviceId);
     }
   },
 
-  async _toggleTorch() {
-    if (!this._videoTrack || !this._hasTorch) return;
-    const next = !this._torchOn;
-    try {
-      await this._videoTrack.applyConstraints({ advanced: [{ torch: next }] });
-      this._torchOn = next;
-      const btn = document.getElementById('qruBtnTorch');
-      if (btn) btn.classList.toggle('is-active', next);
-    } catch (err) {
-      NEXUS.UI.toast('ไม่สามารถควบคุมไฟฉายบนอุปกรณ์นี้ได้', 'warning');
-    }
+  _cycleZoomLevel() {
+    const steps = [1, 1.5, 2, 3].filter(z => z <= this._zoomMax);
+    const curIdx = steps.findIndex(z => Math.abs(z - this._zoomLevel) < 0.15);
+    const nextZ = steps[(curIdx + 1) % steps.length] || 1;
+    this._applyZoom(nextZ);
   },
 
   _applyZoom(val) {
     const z = Math.max(this._zoomMin, Math.min(this._zoomMax, Number(val || 1)));
     this._zoomLevel = z;
 
-    const lbl = document.getElementById('qruZoomVal');
-    if (lbl) lbl.textContent = z.toFixed(1) + 'x';
+    const btn = document.getElementById('qruBtnZoomCycle');
+    if (btn) btn.textContent = `🔍 ${z.toFixed(1)}x`;
 
     const video = document.getElementById('qruVideo');
     if (this._hasHardwareZoom && this._videoTrack) {
@@ -1070,27 +1452,17 @@ NEXUS.MOD_QR_BRIDGE = {
     }
   },
 
-  async _populateCameraList() {
-    const sel = document.getElementById('qruCamSelect');
-    if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-
+  async _toggleTorch() {
+    if (!this._videoTrack || !this._hasTorch) return;
+    const next = !this._torchOn;
     try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const cams = devices.filter(d => d.kind === 'videoinput');
-      const activeId = this._videoTrack && this._videoTrack.getSettings
-        ? (this._videoTrack.getSettings().deviceId || '')
-        : this._selectedDeviceId;
-
-      if (cams.length === 0) {
-        sel.innerHTML = '<option value="">กล้องหลัก</option>';
-        return;
-      }
-
-      sel.innerHTML = cams.map((c, idx) => {
-        const label = c.label || `กล้องตัวที่ ${idx + 1}`;
-        return `<option value="${NEXUS.UI.escapeHtml(c.deviceId)}"${c.deviceId === activeId ? ' selected' : ''}>${NEXUS.UI.escapeHtml(label)}</option>`;
-      }).join('');
-    } catch (e) {}
+      await this._videoTrack.applyConstraints({ advanced: [{ torch: next }] });
+      this._torchOn = next;
+      const btn = document.getElementById('qruBtnTorch');
+      if (btn) btn.classList.toggle('active', next);
+    } catch (err) {
+      NEXUS.UI.toast('ไม่สามารถควบคุมไฟฉายบนอุปกรณ์นี้ได้', 'warning');
+    }
   },
 
   stopCamera() {
@@ -1115,44 +1487,14 @@ NEXUS.MOD_QR_BRIDGE = {
     if (video) {
       video.srcObject = null;
       video.style.transform = '';
-      video.classList.add('hidden');
-    }
-
-    const laser = document.getElementById('qruLaserLine');
-    if (laser) laser.classList.add('hidden');
-
-    const camSel = document.getElementById('qruCamSelect');
-    if (camSel) camSel.classList.add('hidden');
-
-    const zoomWrap = document.getElementById('qruZoomWrap');
-    if (zoomWrap) zoomWrap.classList.add('hidden');
-
-    const btnFreeze = document.getElementById('qruBtnFreeze');
-    if (btnFreeze) btnFreeze.classList.add('hidden');
-
-    const btnTorch = document.getElementById('qruBtnTorch');
-    if (btnTorch) btnTorch.classList.add('hidden');
-
-    const btnCam = document.getElementById('qruBtnCamToggle');
-    if (btnCam) {
-      btnCam.className = 'qru-dark-btn is-gold';
-      btnCam.innerHTML = '<i data-lucide="camera"></i><span>เปิดกล้อง</span>';
-      if (window.lucide) window.lucide.createIcons({ nodes: [btnCam] });
-    }
-
-    const idleOv = document.getElementById('qruIdleOverlay');
-    if (idleOv && !this._staticImageCanvas) {
-      idleOv.classList.remove('hidden');
-      this._clearArCanvas();
     }
   },
 
   _captureVideoToCanvas(video, targetCanvas) {
     const vw = video.videoWidth || 1280;
     const vh = video.videoHeight || 720;
-
-    // หากใช้ Digital Zoom ให้ครอปภาพตรงกลางตามระดับซูมเพื่อให้เครื่องยนต์สแกนเห็น QR ใหญ่ขึ้นจริง
     const useDigitalCrop = !this._hasHardwareZoom && this._zoomLevel > 1.05;
+
     let sx = 0, sy = 0, sw = vw, sh = vh;
     if (useDigitalCrop) {
       sw = Math.round(vw / this._zoomLevel);
@@ -1162,8 +1504,7 @@ NEXUS.MOD_QR_BRIDGE = {
     }
 
     const maxSide = 1440;
-    let outW = sw;
-    let outH = sh;
+    let outW = sw, outH = sh;
     if (Math.max(outW, outH) > maxSide) {
       const r = maxSide / Math.max(outW, outH);
       outW = Math.round(outW * r);
@@ -1190,58 +1531,51 @@ NEXUS.MOD_QR_BRIDGE = {
       this._scanBusy = true;
 
       const { w, h } = this._captureVideoToCanvas(video, capCanvas);
-      const scanPromise = NEXUS.QR_ENGINE
+      const p = NEXUS.QR_ENGINE
         ? NEXUS.QR_ENGINE.scanCanvas(capCanvas, { mode: 'live', maxCodes: 12, extractLabelCrops: true })
-        : this._fallbackBasicScan(capCanvas);
+        : Promise.resolve([]);
 
-      scanPromise
-        .then(items => {
-          if (!this._scanning || this._frozen) return;
-          if (items.length > 0) {
-            this._ingestDetectedItems(items, { replace: false, sourceLabel: 'กล้องสด' });
-            this._drawArOverlay(items, w, h);
-          } else {
-            this._clearArCanvas();
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          this._scanBusy = false;
-        });
+      p.then(items => {
+        if (!this._scanning || this._frozen) return;
+        if (items.length > 0) {
+          this._ingestDetectedItems(items, { replace: false });
+          this._drawArOverlay(items, w, h);
+        } else {
+          this._clearArCanvas();
+        }
+      }).catch(() => {}).finally(() => {
+        this._scanBusy = false;
+      });
     }
 
     this._rafId = requestAnimationFrame(() => this._scanLoop());
   },
 
   async _toggleFreezeAndDeepScan() {
+    if (!this._scanning) return;
+
     const video = document.getElementById('qruVideo');
     const staticCvs = document.getElementById('qruStaticCanvas');
     const laser = document.getElementById('qruLaserLine');
     const btnFreeze = document.getElementById('qruBtnFreeze');
-    const zoomWrap = document.getElementById('qruZoomWrap');
-    const statusEl = document.getElementById('qruCamStatus');
+    const chip = document.getElementById('qruCamStatusChip');
 
-    if (!this._scanning) return;
-
-    // กรณีกดปลดแช่ภาพเพื่อกลับไปสแกนต่อ
     if (this._frozen) {
       this._frozen = false;
       this._staticImageCanvas = null;
       if (staticCvs) staticCvs.classList.add('hidden');
       if (video) video.classList.remove('hidden');
       if (laser) laser.classList.remove('hidden');
-      if (zoomWrap) zoomWrap.classList.remove('hidden');
       if (btnFreeze) {
-        btnFreeze.innerHTML = '<i data-lucide="snowflake"></i><span>แช่ภาพ & สแกนลึก</span>';
+        btnFreeze.innerHTML = '<i data-lucide="snowflake"></i><span>แช่ภาพ & เลือก</span>';
         if (window.lucide) window.lucide.createIcons({ nodes: [btnFreeze] });
       }
-      if (statusEl) statusEl.textContent = 'กลับมาสแกนสดแล้ว...';
+      if (chip) chip.textContent = `● กำลังสแกนสด • พบแล้ว ${this._detectedItems.length} อัน`;
       this._clearArCanvas();
       this._scanLoop();
       return;
     }
 
-    // แช่ภาพเฟรมปัจจุบันแล้วรัน Tri-Core Deep Rescue เต็มกำลัง!
     if (!video || video.readyState < 2) return;
     this._frozen = true;
     if (this._rafId) {
@@ -1257,62 +1591,47 @@ NEXUS.MOD_QR_BRIDGE = {
 
     if (video) video.classList.add('hidden');
     if (laser) laser.classList.add('hidden');
-    if (zoomWrap) zoomWrap.classList.add('hidden');
     if (staticCvs) staticCvs.classList.remove('hidden');
     if (btnFreeze) {
       btnFreeze.innerHTML = '<i data-lucide="play"></i><span>สแกนต่อ</span>';
       if (window.lucide) window.lucide.createIcons({ nodes: [btnFreeze] });
     }
-    if (statusEl) statusEl.textContent = '❄️ แช่ภาพแล้ว — กำลังรัน Tri-Core Deep Scan จับทุก QR บนภาพ...';
-
     this._paintStaticCanvasAndAr();
 
     try {
-      NEXUS.UI.showLoading('กำลังสแกนลึก (Tri-Core Deep Rescue)...');
+      NEXUS.UI.showLoading('กำลังสแกนลึกจับครบทุก QR ในภาพ...');
       const items = NEXUS.QR_ENGINE
         ? await NEXUS.QR_ENGINE.scanCanvas(snap, { mode: 'deep', maxCodes: 16, extractLabelCrops: true })
-        : await this._fallbackBasicScan(snap);
-
-      this._ingestDetectedItems(items, { replace: !this._sweepMode, sourceLabel: 'แช่ภาพสแกนลึก' });
+        : [];
+      this._ingestDetectedItems(items, { replace: !this._sweepMode });
       this._paintStaticCanvasAndAr();
-
-      if (statusEl) {
-        statusEl.textContent = items.length > 0
-          ? `❄️ แช่ภาพพบ ${items.length} โค้ด — แตะกรอบนีออนบนภาพหรือเลือกจากแผงขวาได้เลย`
-          : 'ไม่พบ QR Code ในเฟรมนี้ ลองกด "สแกนต่อ" แล้วขยับเข้าใกล้ขึ้น';
-      }
+      if (chip) chip.textContent = `❄️ แช่ภาพแล้ว • พบ ${items.length} โค้ด`;
       if (items.length === 0) {
-        NEXUS.UI.toast('ไม่พบ QR Code ในภาพที่แช่ไว้ ลองกด "สแกนต่อ" เพื่อปรับมุมกล้อง', 'warning');
+        NEXUS.UI.toast('ไม่พบ QR ในภาพที่แช่ไว้ กด "สแกนต่อ" แล้วขยับเข้าใกล้ขึ้นครับ', 'warning');
       }
     } finally {
       NEXUS.UI.hideLoading();
     }
   },
 
-  /**
-   * อ่านภาพโปสเตอร์จากไฟล์หรือ Ctrl+V ด้วยโหมด Deep Rescue (จับครบ 3+ QR พร้อมตัดป้ายชื่อเหนือ QR)
-   */
   async decodeImageFile(file) {
     if (!file) return;
     this.stopCamera();
     this._frozen = false;
+    this._showPosterPreview = true;
+    if (this._activeTab !== 'scan') this._switchTab('scan');
 
-    if (this._activeTab !== 'scan') {
-      this._switchTab('scan');
-    }
-
-    NEXUS.UI.showLoading('กำลังสแกนลึก (Tri-Core Multi-QR + ตัดป้ายชื่อ)...');
+    NEXUS.UI.showLoading('กำลังสแกนลึก (Multi-QR + ตัดป้ายชื่อ)...');
     try {
-      let result = null;
-      if (NEXUS.QR_ENGINE && typeof NEXUS.QR_ENGINE.scanImageFile === 'function') {
-        result = await NEXUS.QR_ENGINE.scanImageFile(file);
-      } else {
+      if (!NEXUS.QR_ENGINE || typeof NEXUS.QR_ENGINE.scanImageFile !== 'function') {
         throw new Error('ยังไม่พบเครื่องยนต์ js/12b_qr_engine_pro.js');
       }
-
+      const result = await NEXUS.QR_ENGINE.scanImageFile(file);
       this._staticImageCanvas = result.canvas;
       this._staticSourceW = result.width;
       this._staticSourceH = result.height;
+
+      this._ingestDetectedItems(result.items, { replace: !this._sweepMode });
 
       const stage = document.getElementById('qruTabStage');
       if (stage && this._activeTab === 'scan') {
@@ -1320,13 +1639,10 @@ NEXUS.MOD_QR_BRIDGE = {
         if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
       }
 
-      this._ingestDetectedItems(result.items, { replace: !this._sweepMode, sourceLabel: 'รูปภาพ' });
-      this._paintStaticCanvasAndAr();
-
       if (result.items.length > 0) {
-        NEXUS.UI.toast(`ตรวจพบ ${result.items.length} QR Code พร้อมกัน! เลือกเปิดจากภาพหรือแผงขวาได้เลย`, 'success');
+        NEXUS.UI.toast(`ตรวจพบ ${result.items.length} QR Code พร้อมกัน!`, 'success');
       } else {
-        NEXUS.UI.toast('ไม่พบ QR Code ในรูปภาพนี้ ลองใช้ภาพที่คมชัดขึ้นหรือครอปใกล้ขึ้น', 'warning');
+        NEXUS.UI.toast('ไม่พบ QR Code ในรูปภาพนี้ ลองใช้ภาพที่คมชัดขึ้นครับ', 'warning');
       }
     } catch (err) {
       NEXUS.UI.toast(err.message || 'ไม่สามารถอ่านรูปภาพนี้ได้', 'error');
@@ -1335,58 +1651,24 @@ NEXUS.MOD_QR_BRIDGE = {
     }
   },
 
-  async _fallbackBasicScan(canvas) {
-    if (typeof window.jsQR !== 'function') return [];
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const code = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
-    if (!code || !code.data) return [];
-    const data = String(code.data).trim();
-    return [{
-      index: 1,
-      uid: 'qr_fb_1',
-      data,
-      format: 'qr_code',
-      corners: [],
-      box: { x: 0, y: 0, w: canvas.width, h: canvas.height, cx: canvas.width / 2, cy: canvas.height / 2 },
-      engine: 'jsqr',
-      labelThumbUrl: '',
-      fetchedTitle: '',
-      analysis: {
-        kind: /^https?:\/\//i.test(data) ? 'url' : 'text',
-        categoryLabel: /^https?:\/\//i.test(data) ? 'เว็บไซต์' : 'ข้อความ',
-        icon: /^https?:\/\//i.test(data) ? 'globe' : 'file-text',
-        color: '#1d4ed8',
-        bg: 'rgba(29,78,216,0.12)',
-        displayTitle: data.slice(0, 60),
-        subtitle: data,
-        security: { level: 'info', badge: 'ปกติ', reason: '' },
-        parsed: { url: data },
-        embedUrl: data
-      }
-    }];
-  },
-
-  /* ==================== 5. รวมผลลัพธ์ Multi-QR + วาดกรอบ AR นีออนแบบแตะจิ้มได้ ==================== */
+  /* ==================== 5. รวมผลลัพธ์ + วาดกรอบ AR นีออน ==================== */
 
   _ingestDetectedItems(newItems, { replace = false } = {}) {
     if (!Array.isArray(newItems)) return;
 
-    let addedCount = 0;
-
+    let changed = false;
     if (replace) {
       this._detectedItems = newItems.map((it, i) => Object.assign({}, it, { index: i + 1 }));
       this._selectedUids = new Set(this._detectedItems.map(it => it.uid));
-      addedCount = this._detectedItems.length;
+      changed = true;
     } else {
       const map = new Map(this._detectedItems.map(it => [it.uid, it]));
       newItems.forEach(it => {
         if (!map.has(it.uid)) {
           map.set(it.uid, it);
           this._selectedUids.add(it.uid);
-          addedCount++;
+          changed = true;
         } else {
-          // อัปเดตพิกัด AR และภาพป้ายชื่อล่าสุด โดยเก็บ fetchedTitle เดิมไว้
           const prev = map.get(it.uid);
           map.set(it.uid, Object.assign({}, prev, {
             corners: it.corners,
@@ -1396,37 +1678,36 @@ NEXUS.MOD_QR_BRIDGE = {
         }
       });
       const merged = Array.from(map.values());
-      // จัดเรียงซ้าย→ขวา บน→ล่าง เมื่อมีมากกว่า 1 รายการ
       const sorted = (NEXUS.QR_ENGINE && typeof NEXUS.QR_ENGINE._sortSpatially === 'function' && !this._sweepMode)
         ? NEXUS.QR_ENGINE._sortSpatially(merged)
         : merged;
       this._detectedItems = sorted.map((it, i) => Object.assign({}, it, { index: i + 1 }));
     }
 
-    // เสียงติ๊ง + สั่นเฉพาะเมื่อพบโค้ดใหม่จริง
     const brandNew = this._detectedItems.filter(it => !this._seenBeepUids.has(it.uid));
     if (brandNew.length > 0) {
       brandNew.forEach(it => this._seenBeepUids.add(it.uid));
-      if (this._soundEnabled && NEXUS.QR_ENGINE) {
-        NEXUS.QR_ENGINE.playLockBeep(this._detectedItems.length);
-      }
-      // บันทึกลงประวัติออฟไลน์ทันที
-      if (NEXUS.QR_ENGINE) {
-        NEXUS.QR_ENGINE.recordToHistory(brandNew);
-      }
-      // สั่งดึงชื่อหัวเว็บจริงเบื้องหลังสำหรับลิงก์ใหม่
+      if (this._soundEnabled && NEXUS.QR_ENGINE) NEXUS.QR_ENGINE.playLockBeep(this._detectedItems.length);
+      if (NEXUS.QR_ENGINE) NEXUS.QR_ENGINE.recordToHistory(brandNew);
       this._enrichUrlTitlesAsync(brandNew);
     }
 
-    if (addedCount > 0 || replace) {
-      this._refreshDeckDom();
+    this._syncTabBadges();
+
+    const chip = document.getElementById('qruCamStatusChip');
+    if (chip && this._scanning && !this._frozen) {
+      chip.textContent = `● กำลังสแกนสด • พบแล้ว ${this._detectedItems.length} อัน`;
+    }
+
+    if (changed) {
+      this._refreshResultsColumnDom();
     }
   },
 
   async _enrichUrlTitlesAsync(items) {
     if (!Array.isArray(items) || !NEXUS.API || typeof NEXUS.API.call !== 'function') return;
-
     const urlItems = items.filter(it => it.analysis && it.analysis.kind === 'url').slice(0, 6);
+
     for (const it of urlItems) {
       const url = it.data;
       if (this._metaTitleCache[url]) {
@@ -1434,8 +1715,6 @@ NEXUS.MOD_QR_BRIDGE = {
         this._updateSingleCardTitleDom(it.uid, it.fetchedTitle);
         continue;
       }
-
-      // ข้ามการยิง meta สำหรับโดเมนที่มักไม่คืนชื่อหน้า (เช่น ลิงก์ไฟล์ดาวน์โหลดตรง)
       if (it.analysis.security && it.analysis.security.level === 'danger') continue;
 
       try {
@@ -1450,49 +1729,37 @@ NEXUS.MOD_QR_BRIDGE = {
             if (NEXUS.QR_ENGINE) NEXUS.QR_ENGINE.recordToHistory([liveItem]);
           }
         }
-      } catch (e) {
-        // ข้ามเงียบๆ
-      }
+      } catch (e) {}
     }
   },
 
   _updateSingleCardTitleDom(uid, title) {
-    const titleEl = document.querySelector(`#qruDeckList [data-qru-card-title="${uid}"]`);
-    if (titleEl && title) titleEl.textContent = title;
+    const el = document.querySelector(`#qruResultsCol [data-qru-card-title="${uid}"]`);
+    if (el && title) el.textContent = title;
   },
 
   _paintStaticCanvasAndAr() {
     const staticCvs = document.getElementById('qruStaticCanvas');
     if (!staticCvs || !this._staticImageCanvas) return;
-
     staticCvs.width = this._staticImageCanvas.width;
     staticCvs.height = this._staticImageCanvas.height;
     const ctx = staticCvs.getContext('2d');
     ctx.drawImage(this._staticImageCanvas, 0, 0);
 
-    // รอ 1 เฟรมให้ขนาด layout นิ่งก่อนวาดกรอบ AR
     requestAnimationFrame(() => {
       this._drawArOverlay(this._detectedItems, this._staticImageCanvas.width, this._staticImageCanvas.height);
     });
   },
 
-  /**
-   * คำนวณกรอบสี่เหลี่ยมจริงของภาพภายในกล่อง Viewport แบบ object-fit: contain
-   */
   _computeContainRect(boxW, boxH, srcW, srcH) {
     if (!boxW || !boxH || !srcW || !srcH) return { ox: 0, oy: 0, rw: boxW, rh: boxH, sx: 1, sy: 1 };
     const boxRatio = boxW / boxH;
     const srcRatio = srcW / srcH;
     let rw = boxW, rh = boxH, ox = 0, oy = 0;
-
     if (srcRatio > boxRatio) {
-      rw = boxW;
-      rh = boxW / srcRatio;
-      oy = (boxH - rh) / 2;
+      rw = boxW; rh = boxW / srcRatio; oy = (boxH - rh) / 2;
     } else {
-      rh = boxH;
-      rw = boxH * srcRatio;
-      ox = (boxW - rw) / 2;
+      rh = boxH; rw = boxH * srcRatio; ox = (boxW - rw) / 2;
     }
     return { ox, oy, rw, rh, sx: rw / srcW, sy: rh / srcH };
   },
@@ -1500,13 +1767,9 @@ NEXUS.MOD_QR_BRIDGE = {
   _clearArCanvas() {
     const ar = document.getElementById('qruArCanvas');
     if (!ar) return;
-    const ctx = ar.getContext('2d');
-    ctx.clearRect(0, 0, ar.width, ar.height);
+    ar.getContext('2d').clearRect(0, 0, ar.width, ar.height);
   },
 
-  /**
-   * วาดกรอบ AR นีออนรอบทุก QR Code พร้อมป้ายหมายเลข #1, #2, #3...
-   */
   _drawArOverlay(items, srcW, srcH) {
     const ar = document.getElementById('qruArCanvas');
     const vp = document.getElementById('qruViewport');
@@ -1525,7 +1788,6 @@ NEXUS.MOD_QR_BRIDGE = {
     const ctx = ar.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
-
     if (!Array.isArray(items) || items.length === 0) return;
 
     const map = this._computeContainRect(cw, ch, srcW, srcH);
@@ -1533,14 +1795,11 @@ NEXUS.MOD_QR_BRIDGE = {
 
     items.forEach(it => {
       if (!it.box || it.box.w <= 0) return;
-      const isHighlighted = it.uid === this._activeHighlightUid;
+      const isHi = it.uid === this._activeHighlightUid;
       const isDanger = it.analysis && it.analysis.security && it.analysis.security.level === 'danger';
-      const strokeColor = isDanger ? '#ef4444' : (isHighlighted ? '#fbbf24' : '#22c55e');
-      const fillColor = isDanger
-        ? 'rgba(239, 68, 68, 0.22)'
-        : (isHighlighted ? 'rgba(251, 191, 36, 0.28)' : 'rgba(34, 197, 94, 0.18)');
+      const stroke = isDanger ? '#ef4444' : (isHi ? '#fbbf24' : '#22c55e');
+      const fill = isDanger ? 'rgba(239,68,68,0.22)' : (isHi ? 'rgba(251,191,36,0.28)' : 'rgba(34,197,94,0.18)');
 
-      // วาดรูปหลายเหลี่ยม (Polygon) ตามมุมจริงของ QR
       ctx.save();
       ctx.beginPath();
       if (Array.isArray(it.corners) && it.corners.length >= 4) {
@@ -1552,62 +1811,43 @@ NEXUS.MOD_QR_BRIDGE = {
         });
         ctx.closePath();
       } else {
-        ctx.rect(
-          map.ox + it.box.x * map.sx,
-          map.oy + it.box.y * map.sy,
-          it.box.w * map.sx,
-          it.box.h * map.sy
-        );
+        ctx.rect(map.ox + it.box.x * map.sx, map.oy + it.box.y * map.sy, it.box.w * map.sx, it.box.h * map.sy);
       }
-
-      ctx.fillStyle = fillColor;
+      ctx.fillStyle = fill;
       ctx.fill();
-      ctx.lineWidth = isHighlighted ? 3.5 : 2.5;
-      ctx.strokeStyle = strokeColor;
-      ctx.shadowColor = strokeColor;
+      ctx.lineWidth = isHi ? 3.5 : 2.5;
+      ctx.strokeStyle = stroke;
+      ctx.shadowColor = stroke;
       ctx.shadowBlur = 10;
       ctx.stroke();
       ctx.restore();
 
-      // วาดป้ายหมายเลข #1, #2, #3 บนมุมซ้ายบนของกรอบ AR
       const bx = map.ox + it.box.x * map.sx;
       const by = map.oy + it.box.y * map.sy;
-      const badgeLabel = `#${it.index}`;
+      const lbl = `#${it.index}`;
       ctx.save();
       ctx.font = '800 13px "Prompt", sans-serif';
-      const tw = ctx.measureText(badgeLabel).width + 14;
+      const tw = ctx.measureText(lbl).width + 14;
       const th = 22;
       const rx = Math.max(4, Math.min(cw - tw - 4, bx));
       const ry = Math.max(4, by - th - 4);
-
-      ctx.fillStyle = strokeColor;
-      this._roundRect(ctx, rx, ry, tw, th, 6);
+      ctx.fillStyle = stroke;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(rx, ry, tw, th, 6) : ctx.rect(rx, ry, tw, th);
       ctx.fill();
-
-      ctx.fillStyle = isHighlighted ? '#0f172a' : '#ffffff';
+      ctx.fillStyle = isHi ? '#0f172a' : '#ffffff';
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'center';
-      ctx.fillText(badgeLabel, rx + tw / 2, ry + th / 2 + 0.5);
+      ctx.fillText(lbl, rx + tw / 2, ry + th / 2 + 0.5);
       ctx.restore();
     });
   },
 
-  _roundRect(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  },
-
   _handleArCanvasClick(e) {
     if (!this._lastRenderMap) return;
-    const ar = e.currentTarget;
-    const rect = ar.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const clickY = e.clientY - rect.top;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
     const { map, items } = this._lastRenderMap;
 
     for (const it of items) {
@@ -1617,355 +1857,482 @@ NEXUS.MOD_QR_BRIDGE = {
       const x2 = map.ox + (it.box.x + it.box.w) * map.sx + 10;
       const y2 = map.oy + (it.box.y + it.box.h) * map.sy + 10;
 
-      if (clickX >= x1 && clickX <= x2 && clickY >= y1 && clickY <= y2) {
+      if (cx >= x1 && cx <= x2 && cy >= y1 && cy <= y2) {
         this._activeHighlightUid = it.uid;
         if (this._staticImageCanvas) {
           this._drawArOverlay(this._detectedItems, this._staticImageCanvas.width, this._staticImageCanvas.height);
         }
-        this._refreshDeckDom();
-        const card = document.querySelector(`#qruDeckList [data-qru-card="${it.uid}"]`);
+        this._refreshResultsColumnDom();
+        const card = document.querySelector(`#qruResultsCol [data-qru-card="${it.uid}"]`);
         if (card && typeof card.scrollIntoView === 'function') {
-          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
-        NEXUS.UI.toast(`เลือก QR #${it.index}: ${it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || ''}`, 'info');
         return;
       }
     }
   },
 
-  /* ==================== 6. Render & Bind แผง Multi-QR Action Deck ==================== */
+  /* ==================== 6. การ์ดผลลัพธ์ 3 ชั้นเต็มความกว้าง + แถบ Batch ลอยล่าง ==================== */
 
-  _refreshDeckDom() {
-    const titleEl = document.getElementById('qruDeckTitle');
-    const tabBadge = document.getElementById('qruTabScanBadge');
-    const btnSelAll = document.getElementById('qruBtnSelectAll');
-    const btnClear = document.getElementById('qruBtnClearHits');
-    const listWrap = document.getElementById('qruDeckList');
-    const batchBar = document.getElementById('qruBatchBar');
-
-    const count = this._detectedItems.length;
-    if (titleEl) titleEl.textContent = `ผลลัพธ์ที่ตรวจพบ (${count})`;
-    if (tabBadge) {
-      tabBadge.textContent = String(count);
-      tabBadge.classList.toggle('hidden', count === 0);
-    }
-    if (btnSelAll) {
-      btnSelAll.classList.toggle('hidden', count === 0);
-      btnSelAll.textContent = this._selectedUids.size === count && count > 0 ? 'ยกเลิกเลือก' : 'เลือกทั้งหมด';
-    }
-    if (btnClear) btnClear.classList.toggle('hidden', count === 0);
-
-    if (listWrap) {
-      listWrap.innerHTML = this._renderDeckListHtml();
-      this._bindDeckEvents(listWrap.parentElement);
-      if (window.lucide) window.lucide.createIcons({ nodes: [listWrap] });
-    }
-    if (batchBar) {
-      batchBar.classList.toggle('hidden', count === 0);
-      batchBar.innerHTML = this._renderBatchBarHtml();
-      this._bindBatchBarEvents(batchBar);
-      if (window.lucide) window.lucide.createIcons({ nodes: [batchBar] });
-    }
-  },
-
-  _renderDeckListHtml() {
+  _renderResultsColumnHtml() {
     const esc = NEXUS.UI.escapeHtml;
-    if (this._detectedItems.length === 0) {
+    const count = this._detectedItems.length;
+
+    if (count === 0) {
       return `
-        <div class="empty-state" style="padding:26px 12px;">
-          <i data-lucide="qr-code" style="width:36px;height:36px;color:var(--text-muted);opacity:0.65;"></i>
-          <div style="font-weight:700;font-size:0.9rem;margin-top:6px;">รอตรวจจับ QR Code</div>
+        <div class="card" style="padding:18px 14px;text-align:center;background:var(--bg-subtle);">
+          <div style="font-weight:700;font-size:0.9rem;color:var(--text-primary);">กำลังรอตรวจจับ QR Code...</div>
           <p class="text-xs text-muted" style="margin:4px 0 0;">
-            เมื่อสแกนโปสเตอร์ที่มีหลาย QR โค้ดทั้งหมดจะเรียงลำดับ #1, #2, #3 ซ้าย→ขวา ขึ้นมาให้คุณเลือกเปิดหรือจัดการยกชุดที่นี่
+            หันกล้องให้เห็นตัว QR ชัดเจน หรือกดปุ่ม <strong>"แช่ภาพ &amp; เลือก"</strong> เพื่อสแกนครบทุกอันบนโปสเตอร์
           </p>
         </div>
       `;
     }
 
-    return this._detectedItems.map(it => {
+    const selItems = this._getSelectedItems();
+    const selUrls = selItems.filter(it => it.analysis && it.analysis.kind === 'url');
+
+    const cardsHtml = this._detectedItems.map(it => {
       const an = it.analysis || {};
       const sec = an.security || { level: 'info', badge: 'ปกติ', reason: '' };
-      const checked = this._selectedUids.has(it.uid);
-      const isHighlight = it.uid === this._activeHighlightUid;
       const isDanger = sec.level === 'danger';
+      const isWarn = sec.level === 'warn';
+      const checked = this._selectedUids.has(it.uid);
+      const isHi = it.uid === this._activeHighlightUid;
       const titleText = it.fetchedTitle || an.displayTitle || it.data;
-      const engineTag = it.engine === 'native' ? 'GPU' : (it.engine === 'wasm' ? 'WASM' : 'Deep');
+      const cleanSub = an.kind === 'url' ? this._extractHost(it.data) : (an.subtitle || it.data);
 
-      // ปุ่มการทำงานเฉพาะตามประเภท Payload
-      let primaryActionsHtml = '';
+      // ปุ่มหลัก 1 ปุ่มที่ตรงกับประเภท Payload ที่สุด
+      let primaryBtnHtml = '';
       if (an.kind === 'url') {
-        primaryActionsHtml = `
-          <button type="button" class="btn ${isDanger ? 'btn-danger' : 'btn-primary'} btn-sm" data-qru-open-url="${esc(it.uid)}" style="font-size:0.74rem;padding:4px 10px;">
-            <i data-lucide="external-link"></i> ${isDanger ? 'ตรวจสอบก่อนเปิด' : 'เปิดลิงก์'}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm" data-qru-preview="${esc(it.uid)}" style="font-size:0.74rem;padding:4px 9px;">
-            <i data-lucide="eye"></i> พรีวิวเว็บ
+        primaryBtnHtml = `
+          <button type="button" class="btn ${isDanger ? 'btn-danger' : 'btn-primary'} btn-sm qru-act-primary" data-qru-open-url="${esc(it.uid)}">
+            <i data-lucide="external-link"></i> ${isDanger ? 'ตรวจสอบก่อนเปิด' : 'เปิดเลย'}
           </button>
         `;
       } else if (an.kind === 'wifi') {
-        primaryActionsHtml = `
-          <button type="button" class="btn btn-primary btn-sm" data-qru-copy-wifi="${esc(it.uid)}" style="font-size:0.74rem;padding:4px 10px;">
-            <i data-lucide="key-round"></i> คัดลอกรหัส Wi-Fi
+        primaryBtnHtml = `
+          <button type="button" class="btn btn-primary btn-sm qru-act-primary" data-qru-copy-wifi="${esc(it.uid)}">
+            <i data-lucide="key-round"></i> ก๊อปรหัส Wi-Fi
           </button>
         `;
       } else if (an.kind === 'promptpay') {
-        primaryActionsHtml = `
-          <button type="button" class="btn btn-primary btn-sm" data-qru-copy-pp="${esc(it.uid)}" style="font-size:0.74rem;padding:4px 10px;">
-            <i data-lucide="banknote"></i> คัดลอกพร้อมเพย์
+        primaryBtnHtml = `
+          <button type="button" class="btn btn-primary btn-sm qru-act-primary" data-qru-copy-pp="${esc(it.uid)}">
+            <i data-lucide="banknote"></i> ก๊อปพร้อมเพย์
           </button>
         `;
       } else if (an.kind === 'calendar' && NEXUS.RBAC && NEXUS.RBAC.canAccessApp('calendar')) {
-        primaryActionsHtml = `
-          <button type="button" class="btn btn-primary btn-sm" data-qru-add-cal="${esc(it.uid)}" style="font-size:0.74rem;padding:4px 10px;">
+        primaryBtnHtml = `
+          <button type="button" class="btn btn-primary btn-sm qru-act-primary" data-qru-add-cal="${esc(it.uid)}">
             <i data-lucide="calendar-plus"></i> เพิ่มลงปฏิทิน
           </button>
         `;
       } else if (an.kind === 'tel' && an.parsed && an.parsed.phone) {
-        primaryActionsHtml = `
-          <a href="tel:${esc(an.parsed.phone)}" class="btn btn-primary btn-sm" style="font-size:0.74rem;padding:4px 10px;">
+        primaryBtnHtml = `
+          <a href="tel:${esc(an.parsed.phone)}" class="btn btn-primary btn-sm qru-act-primary">
             <i data-lucide="phone"></i> โทรออก
           </a>
+        `;
+      } else {
+        primaryBtnHtml = `
+          <button type="button" class="btn btn-primary btn-sm qru-act-primary" data-qru-preview="${esc(it.uid)}">
+            <i data-lucide="qr-code"></i> ดูรายละเอียด
+          </button>
         `;
       }
 
       return `
-        <article class="qru-hit-card ${isHighlight ? 'is-highlighted' : ''} ${isDanger ? 'is-danger' : ''}" data-qru-card="${esc(it.uid)}" style="--hit-color:${esc(an.color || '#1d4ed8')};">
-          <div class="qru-hit-top">
-            <input type="checkbox" data-qru-sel="${esc(it.uid)}" ${checked ? 'checked' : ''} style="margin-top:4px;cursor:pointer;" />
-            <span class="qru-hit-num">#${it.index}</span>
-            <div style="flex:1;min-width:0;">
-              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:3px;">
-                <span class="badge badge-muted" style="font-size:0.68rem;">${esc(an.categoryLabel || 'QR')}</span>
-                <span class="qru-shield-pill lvl-${esc(sec.level)}" title="${esc(sec.reason || '')}">${esc(sec.badge)}</span>
-                <span class="text-xs text-muted" style="margin-left:auto;font-size:0.66rem;">${engineTag}</span>
+        <article class="qru-stack-card ${isHi ? 'is-highlighted' : ''} ${isDanger ? 'is-danger' : ''}" data-qru-card="${esc(it.uid)}" style="--card-accent:${esc(an.color || '#1d4ed8')};">
+          <!-- ชั้น 1: เลขลำดับ + ชื่อเต็มความกว้าง + แท็กความปลอดภัย -->
+          <div class="qru-card-head">
+            <input type="checkbox" data-qru-sel="${esc(it.uid)}" ${checked ? 'checked' : ''} style="margin-top:4px;width:16px;height:16px;cursor:pointer;" />
+            <span class="qru-num-badge">#${it.index}</span>
+            <div class="qru-card-title-wrap">
+              <div class="qru-card-title" data-qru-card-title="${esc(it.uid)}">${esc(titleText)}</div>
+              <div class="qru-card-meta">
+                <span>${esc(an.categoryLabel || 'QR')}</span>
+                <span>•</span>
+                <span class="qru-sec-pill lvl-${esc(sec.level)}">${esc(sec.badge)}</span>
               </div>
-              <div class="qru-hit-title" data-qru-card-title="${esc(it.uid)}">${esc(titleText)}</div>
-              <div class="qru-hit-sub">${esc(an.subtitle || it.data)}</div>
             </div>
           </div>
 
+          <!-- ชั้น 2: ป้ายชื่อจากโปสเตอร์ (ถ้ามี) + ลิงก์ 1 บรรทัดตัดท้าย -->
           ${it.labelThumbUrl ? `
-            <div class="qru-hit-label-crop" data-qru-zoom-label="${esc(it.uid)}" title="ป้ายข้อความเหนือ QR บนโปสเตอร์ (แตะเพื่อขยาย)">
+            <div class="qru-label-crop-box" data-qru-zoom-label="${esc(it.uid)}" title="แตะเพื่อขยายดูป้ายชื่อจากโปสเตอร์">
               <img src="${it.labelThumbUrl}" alt="ป้ายชื่อ QR #${it.index}" />
             </div>
           ` : ''}
 
-          ${(isDanger || sec.level === 'warn') ? `
-            <div class="qru-warn-box">
-              <strong>${isDanger ? '🚨 เตือนภัย Quishing:' : '⚠️ ข้อควรระวัง:'}</strong> ${esc(sec.reason)}
+          <span class="qru-card-url" title="${esc(it.data)}">${esc(cleanSub)}</span>
+
+          ${(isDanger || isWarn) ? `
+            <div class="qru-alert-strip ${isWarn ? 'is-warn' : ''}">
+              <strong>${isDanger ? '🚨 เตือนภัย:' : '⚠️ ข้อควรระวัง:'}</strong> ${esc(sec.reason)}
             </div>
           ` : ''}
 
-          <div class="qru-hit-actions">
-            ${primaryActionsHtml}
-            <button type="button" class="btn btn-outline btn-sm" data-qru-copy="${esc(it.uid)}" style="font-size:0.74rem;padding:4px 9px;">
-              <i data-lucide="copy"></i> คัดลอก
+          <!-- ชั้น 3: แถบปุ่ม 3 ปุ่มใหญ่กดง่าย (เปิดเลย | ก๊อป | ⋯) -->
+          <div class="qru-card-foot">
+            ${primaryBtnHtml}
+            <button type="button" class="btn btn-outline btn-sm qru-act-copy" data-qru-copy="${esc(it.uid)}">
+              <i data-lucide="copy"></i> ก๊อป
             </button>
-            <button type="button" class="btn btn-outline btn-sm" data-qru-beam="${esc(it.uid)}" style="font-size:0.74rem;padding:4px 9px;" title="ส่งขึ้น Cloud Clipboard ไปเปิดบนคอมทันที">
-              <i data-lucide="laptop"></i> ยิงขึ้นคอม
+            <button type="button" class="btn btn-outline btn-sm qru-act-more" data-qru-more="${esc(it.uid)}" title="ตัวเลือกเพิ่มเติม" aria-label="ตัวเลือกเพิ่มเติม">
+              <i data-lucide="more-horizontal"></i>
             </button>
           </div>
         </article>
       `;
     }).join('');
-  },
-
-  _renderBatchBarHtml() {
-    const selItems = this._getSelectedItems();
-    const selCount = selItems.length;
-    const selUrls = selItems.filter(it => it.analysis && it.analysis.kind === 'url');
-    const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
 
     return `
-      <span class="text-xs text-muted" style="font-weight:700;width:100%;">
-        จัดการยกชุด (เลือกไว้ ${selCount}/${this._detectedItems.length} รายการ):
-      </span>
-      <button type="button" id="qruBatchOpen" class="btn btn-primary btn-sm" style="font-size:0.74rem;padding:5px 10px;" ${selUrls.length === 0 ? 'disabled' : ''}>
-        <i data-lucide="external-link"></i> เปิดที่เลือก (${selUrls.length})
-      </button>
-      <button type="button" id="qruBatchBeam" class="btn btn-gold btn-sm" style="font-size:0.74rem;padding:5px 10px;" ${selCount === 0 || isImp ? 'disabled' : ''}>
-        <i data-lucide="laptop"></i> ยิงขึ้นคอม
-      </button>
-      <button type="button" id="qruBatchLine" class="btn btn-outline btn-sm" style="font-size:0.74rem;padding:5px 10px;" ${selCount === 0 ? 'disabled' : ''}>
-        <i data-lucide="send"></i> ก๊อปส่ง LINE
-      </button>
-      <button type="button" id="qruBatchVault" class="btn btn-outline btn-sm" style="font-size:0.74rem;padding:5px 10px;" ${selUrls.length === 0 || isImp ? 'disabled' : ''}>
-        <i data-lucide="folder-plus"></i> เก็บ Vault
-      </button>
-      <button type="button" id="qruBatchToSheet" class="btn btn-outline btn-sm" style="font-size:0.74rem;padding:5px 10px;" ${selCount === 0 ? 'disabled' : ''}>
-        <i data-lucide="printer"></i> ทำแผ่นรวม A4
-      </button>
+      <div class="qru-section-head">
+        <strong>พบทั้งหมด ${count} รายการ (ซ้าย → ขวา)</strong>
+        <button type="button" id="qruBtnClearHits" class="btn btn-ghost btn-sm" style="color:var(--danger);font-size:0.76rem;padding:4px 8px;">
+          ล้างผลลัพธ์
+        </button>
+      </div>
+
+      ${cardsHtml}
+
+      <!-- แถบจัดการยกชุดลอยด้านล่าง -->
+      <div class="qru-sticky-batch" id="qruStickyBatch">
+        <button type="button" id="qruBtnToggleSelAll" class="qru-batch-sel-btn">
+          <i data-lucide="${selItems.length === count ? 'check-square' : 'square'}" style="width:15px;height:15px;"></i>
+          <span>เลือก ${selItems.length}/${count}</span>
+        </button>
+
+        <div class="qru-batch-acts">
+          <button type="button" id="qruBatchOpen" class="qru-batch-btn gold" ${selUrls.length === 0 ? 'disabled' : ''}>
+            <i data-lucide="external-link"></i> เปิด (${selUrls.length})
+          </button>
+          <button type="button" id="qruBatchLine" class="qru-batch-btn" ${selItems.length === 0 ? 'disabled' : ''}>
+            <i data-lucide="send"></i> ส่ง LINE
+          </button>
+          <button type="button" id="qruBatchMore" class="qru-batch-btn" style="padding:6px 9px;" ${selItems.length === 0 ? 'disabled' : ''} title="จัดการยกชุดเพิ่มเติม">
+            <i data-lucide="more-horizontal"></i>
+          </button>
+        </div>
+      </div>
     `;
   },
 
-  _bindDeckEvents(scope) {
-    if (!scope) return;
-    const listWrap = scope.querySelector('#qruDeckList');
-    if (listWrap) {
-      listWrap.querySelectorAll('[data-qru-sel]').forEach(chk => {
-        chk.addEventListener('change', () => {
-          const uid = chk.getAttribute('data-qru-sel');
-          if (chk.checked) this._selectedUids.add(uid);
-          else this._selectedUids.delete(uid);
-          const bar = document.getElementById('qruBatchBar');
-          if (bar) {
-            bar.innerHTML = this._renderBatchBarHtml();
-            this._bindBatchBarEvents(bar);
-            if (window.lucide) window.lucide.createIcons({ nodes: [bar] });
-          }
-        });
-      });
+  _refreshResultsColumnDom() {
+    const col = document.getElementById('qruResultsCol');
+    if (!col) return;
+    const ws = col.closest('.qru-scan-workspace');
+    if (ws) ws.classList.toggle('has-results', this._detectedItems.length > 0);
+    col.innerHTML = this._renderResultsColumnHtml();
+    this._bindResultsColumnEvents(col);
+    if (window.lucide) window.lucide.createIcons({ nodes: [col] });
+  },
 
-      listWrap.querySelectorAll('[data-qru-zoom-label]').forEach(box => {
-        box.addEventListener('click', () => {
-          const it = this._findDetected(box.getAttribute('data-qru-zoom-label'));
-          if (it && it.labelThumbUrl) {
-            NEXUS.UI.openLightbox(it.labelThumbUrl, `ป้ายข้อความเหนือ QR #${it.index}`);
-          }
-        });
-      });
-
-      listWrap.querySelectorAll('[data-qru-open-url]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const it = this._findDetected(btn.getAttribute('data-qru-open-url'));
-          if (!it) return;
-          if (it.analysis && it.analysis.security && it.analysis.security.level === 'danger') {
-            this._openDangerConfirmDrawer(it);
-          } else {
-            window.open(it.data, '_blank', 'noopener,noreferrer');
-          }
-        });
-      });
-
-      listWrap.querySelectorAll('[data-qru-preview]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const it = this._findDetected(btn.getAttribute('data-qru-preview'));
-          if (!it) return;
-          this._currentText = it.data;
-          this._switchTab('bridge');
-        });
-      });
-
-      listWrap.querySelectorAll('[data-qru-copy]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const it = this._findDetected(btn.getAttribute('data-qru-copy'));
-          if (it) NEXUS.UI.copyText(it.data, `คัดลอก QR #${it.index} เรียบร้อยแล้ว`);
-        });
-      });
-
-      listWrap.querySelectorAll('[data-qru-copy-wifi]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const it = this._findDetected(btn.getAttribute('data-qru-copy-wifi'));
-          const pass = it && it.analysis && it.analysis.parsed ? it.analysis.parsed.password : '';
-          if (pass) NEXUS.UI.copyText(pass, `คัดลอกรหัสผ่าน Wi-Fi "${it.analysis.parsed.ssid}" แล้ว`);
-          else NEXUS.UI.toast('เครือข่าย Wi-Fi นี้ไม่มีรหัสผ่าน', 'info');
-        });
-      });
-
-      listWrap.querySelectorAll('[data-qru-copy-pp]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const it = this._findDetected(btn.getAttribute('data-qru-copy-pp'));
-          const target = it && it.analysis && it.analysis.parsed ? it.analysis.parsed.targetVal : '';
-          NEXUS.UI.copyText(target || (it ? it.data : ''), 'คัดลอกข้อมูลพร้อมเพย์แล้ว');
-        });
-      });
-
-      listWrap.querySelectorAll('[data-qru-add-cal]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const it = this._findDetected(btn.getAttribute('data-qru-add-cal'));
-          const ev = it && it.analysis && it.analysis.parsed;
-          if (!ev) return;
-          this.stopCamera();
-          NEXUS.UI.closeModal();
-          if (NEXUS.MOD_CALENDAR && typeof NEXUS.MOD_CALENDAR.openEventModal === 'function') {
-            NEXUS.MOD_CALENDAR.openEventModal(null, {
-              title: ev.title || 'นัดหมายจาก QR',
-              date: ev.date || NEXUS.MOD_CALENDAR.todayYmd(),
-              startTime: ev.startTime || '09:00',
-              endTime: ev.endTime || '10:00',
-              location: ev.location || ''
-            });
-          }
-        });
-      });
-
-      listWrap.querySelectorAll('[data-qru-beam]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const it = this._findDetected(btn.getAttribute('data-qru-beam'));
-          if (it) this._beamItemsToPc([it]);
-        });
+  _bindResultsColumnEvents(col) {
+    const btnClear = col.querySelector('#qruBtnClearHits');
+    if (btnClear) {
+      btnClear.addEventListener('click', () => {
+        this._detectedItems = [];
+        this._selectedUids.clear();
+        this._seenBeepUids.clear();
+        this._activeHighlightUid = '';
+        this._staticImageCanvas = null;
+        this._frozen = false;
+        this._syncTabBadges();
+        this._renderActiveTabBody();
       });
     }
 
-    const batchBar = scope.querySelector('#qruBatchBar');
-    if (batchBar) this._bindBatchBarEvents(batchBar);
+    col.querySelectorAll('[data-qru-sel]').forEach(chk => {
+      chk.addEventListener('change', () => {
+        const uid = chk.getAttribute('data-qru-sel');
+        if (chk.checked) this._selectedUids.add(uid);
+        else this._selectedUids.delete(uid);
+        this._refreshResultsColumnDom();
+      });
+    });
+
+    col.querySelectorAll('[data-qru-zoom-label]').forEach(box => {
+      box.addEventListener('click', () => {
+        const it = this._findDetected(box.getAttribute('data-qru-zoom-label'));
+        if (it && it.labelThumbUrl) NEXUS.UI.openLightbox(it.labelThumbUrl, `ป้ายข้อความเหนือ QR #${it.index}`);
+      });
+    });
+
+    col.querySelectorAll('[data-qru-open-url]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const it = this._findDetected(btn.getAttribute('data-qru-open-url'));
+        if (!it) return;
+        if (it.analysis && it.analysis.security && it.analysis.security.level === 'danger') {
+          this._openDangerConfirmDrawer(it);
+        } else {
+          window.open(it.data, '_blank', 'noopener,noreferrer');
+        }
+      });
+    });
+
+    col.querySelectorAll('[data-qru-preview]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const it = this._findDetected(btn.getAttribute('data-qru-preview'));
+        if (!it) return;
+        this._currentText = it.data;
+        this._currentCaption = it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || '';
+        this._switchTab('bridge');
+      });
+    });
+
+    col.querySelectorAll('[data-qru-copy]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const it = this._findDetected(btn.getAttribute('data-qru-copy'));
+        if (it) NEXUS.UI.copyText(it.data, `คัดลอกรายการ #${it.index} แล้ว`);
+      });
+    });
+
+    col.querySelectorAll('[data-qru-copy-wifi]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const it = this._findDetected(btn.getAttribute('data-qru-copy-wifi'));
+        const pass = it && it.analysis && it.analysis.parsed ? it.analysis.parsed.password : '';
+        if (pass) NEXUS.UI.copyText(pass, `คัดลอกรหัส Wi-Fi "${it.analysis.parsed.ssid}" แล้ว`);
+        else NEXUS.UI.toast('เครือข่าย Wi-Fi นี้ไม่มีรหัสผ่าน', 'info');
+      });
+    });
+
+    col.querySelectorAll('[data-qru-copy-pp]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const it = this._findDetected(btn.getAttribute('data-qru-copy-pp'));
+        const target = it && it.analysis && it.analysis.parsed ? it.analysis.parsed.targetVal : '';
+        NEXUS.UI.copyText(target || (it ? it.data : ''), 'คัดลอกข้อมูลพร้อมเพย์แล้ว');
+      });
+    });
+
+    col.querySelectorAll('[data-qru-add-cal]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const it = this._findDetected(btn.getAttribute('data-qru-add-cal'));
+        const ev = it && it.analysis && it.analysis.parsed;
+        if (!ev) return;
+        this.stopCamera();
+        NEXUS.UI.closeModal();
+        if (NEXUS.MOD_CALENDAR && typeof NEXUS.MOD_CALENDAR.openEventModal === 'function') {
+          NEXUS.MOD_CALENDAR.openEventModal(null, {
+            title: ev.title || 'นัดหมายจาก QR',
+            date: ev.date || NEXUS.MOD_CALENDAR.todayYmd(),
+            startTime: ev.startTime || '09:00',
+            endTime: ev.endTime || '10:00',
+            location: ev.location || ''
+          });
+        }
+      });
+    });
+
+    // ปุ่ม "⋯" ประจำแต่ละการ์ดผลสแกน
+    col.querySelectorAll('[data-qru-more]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const it = this._findDetected(btn.getAttribute('data-qru-more'));
+        if (!it) return;
+        const isUrl = it.analysis && it.analysis.kind === 'url';
+        const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
+        const title = it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || `รายการ #${it.index}`;
+
+        const actions = [
+          {
+            icon: 'qr-code',
+            label: isUrl ? 'ดูพรีวิวเว็บ / สร้างภาพ QR' : 'สร้างภาพ QR จากข้อความนี้',
+            run: () => {
+              this._currentText = it.data;
+              this._currentCaption = title;
+              this._bridgePreviewOpen = Boolean(isUrl);
+              this._switchTab('bridge');
+            }
+          },
+          {
+            icon: 'laptop',
+            label: 'ยิงขึ้นจอคอม (Cloud Clipboard)',
+            disabled: isImp,
+            run: () => this._beamItemsToPc([it])
+          },
+          {
+            icon: 'folder-plus',
+            label: 'เก็บเข้า Smart Vault',
+            disabled: !isUrl || isImp,
+            run: () => this._batchSaveToSmartVault([it])
+          },
+          {
+            icon: 'layout-grid',
+            label: 'เพิ่มเข้าแผ่นรวม QR (A4)',
+            run: () => {
+              this._sheetItems.push({ label: title.slice(0, 60), url: it.data });
+              this._switchTab('sheet');
+              NEXUS.UI.toast('เพิ่มรายการลงแผ่นรวม A4 แล้ว', 'success');
+            }
+          }
+        ];
+
+        if (it.labelThumbUrl) {
+          actions.push({
+            icon: 'zoom-in',
+            label: 'ขยายภาพป้ายชื่อจากโปสเตอร์',
+            run: () => NEXUS.UI.openLightbox(it.labelThumbUrl, `ป้ายข้อความเหนือ QR #${it.index}`)
+          });
+        }
+
+        this._openActionSheet(`#${it.index} ${title}`, this._extractHost(it.data), actions);
+      });
+    });
+
+    // แถบจัดการยกชุดด้านล่าง (Sticky Batch Bar)
+    const btnSelAll = col.querySelector('#qruBtnToggleSelAll');
+    if (btnSelAll) {
+      btnSelAll.addEventListener('click', () => {
+        if (this._selectedUids.size === this._detectedItems.length) this._selectedUids.clear();
+        else this._detectedItems.forEach(it => this._selectedUids.add(it.uid));
+        this._refreshResultsColumnDom();
+      });
+    }
+
+    const btnBatchOpen = col.querySelector('#qruBatchOpen');
+    if (btnBatchOpen) btnBatchOpen.addEventListener('click', () => this._batchOpenSelectedUrls());
+
+    const btnBatchLine = col.querySelector('#qruBatchLine');
+    if (btnBatchLine) btnBatchLine.addEventListener('click', () => this._batchCopyForLine());
+
+    const btnBatchMore = col.querySelector('#qruBatchMore');
+    if (btnBatchMore) {
+      btnBatchMore.addEventListener('click', () => {
+        const sel = this._getSelectedItems();
+        const selUrls = sel.filter(it => it.analysis && it.analysis.kind === 'url');
+        const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
+
+        this._openActionSheet(
+          `จัดการยกชุด (${sel.length} รายการ)`,
+          'เลือกคำสั่งสำหรับรายการที่ติ๊กไว้ทั้งหมด',
+          [
+            {
+              icon: 'laptop',
+              label: `ยิงขึ้นจอคอมทั้งหมด (${sel.length} รายการ)`,
+              disabled: isImp,
+              run: () => this._beamItemsToPc(sel)
+            },
+            {
+              icon: 'folder-plus',
+              label: `เก็บเข้า Smart Vault (${selUrls.length} ลิงก์)`,
+              disabled: selUrls.length === 0 || isImp,
+              run: () => this._batchSaveToSmartVault(selUrls)
+            },
+            {
+              icon: 'printer',
+              label: `ส่งไปทำแผ่นรวม QR ลง A4 (${sel.length} รายการ)`,
+              run: () => {
+                this._sheetItems = sel.map(it => ({
+                  label: (it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || `รายการ #${it.index}`).slice(0, 60),
+                  url: it.data
+                }));
+                this._switchTab('sheet');
+                NEXUS.UI.toast(`ส่ง ${sel.length} รายการเข้าแผ่นรวม A4 แล้ว`, 'success');
+              }
+            }
+          ]
+        );
+      });
+    }
   },
 
-  _bindBatchBarEvents(bar) {
-    const bind = (sel, fn) => {
-      const el = bar.querySelector(sel);
-      if (el) el.addEventListener('click', fn);
-    };
+  /* ==================== 7. Reusable Action Sheet (เมนู "⋯" สะอาดตา ไม่โดนตัดขอบ) ==================== */
 
-    bind('#qruBatchOpen', () => {
-      const urls = this._getSelectedItems().filter(it => it.analysis && it.analysis.kind === 'url');
-      if (urls.length === 0) return;
+  _openActionSheet(title, subtitle, actions) {
+    this._closeActionSheet();
+    const esc = NEXUS.UI.escapeHtml;
 
-      const safeUrls = urls.filter(it => !(it.analysis.security && it.analysis.security.level === 'danger'));
-      if (safeUrls.length < urls.length) {
-        NEXUS.UI.toast('ระบบข้ามลิงก์ที่ตรวจพบความเสี่ยงสูงอัตโนมัติ (กรุณากดตรวจสอบรายอัน)', 'warning');
-      }
-      if (safeUrls.length === 0) return;
+    const backdrop = document.createElement('div');
+    backdrop.id = 'qruActionSheetBackdrop';
+    backdrop.className = 'qru-as-backdrop';
+    backdrop.innerHTML = `
+      <div class="qru-as-panel" role="dialog" aria-modal="true">
+        <div class="qru-as-head">
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:700;font-size:0.94rem;color:var(--text-primary);word-break:break-word;">${esc(title || 'ตัวเลือกเพิ่มเติม')}</div>
+            ${subtitle ? `<div class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(subtitle)}</div>` : ''}
+          </div>
+          <button type="button" id="qruAsClose" class="btn-icon-sm" aria-label="ปิด"><i data-lucide="x"></i></button>
+        </div>
+        <div class="qru-as-list">
+          ${actions.map((a, idx) => `
+            <button type="button" class="qru-as-item ${a.danger ? 'is-danger' : ''}" data-qru-as-idx="${idx}" ${a.disabled ? 'disabled' : ''}>
+              <i data-lucide="${esc(a.icon || 'chevron-right')}"></i>
+              <span>${esc(a.label)}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
 
-      let blocked = 0;
-      safeUrls.forEach(it => {
-        const w = window.open(it.data, '_blank', 'noopener,noreferrer');
-        if (!w) blocked++;
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) this._closeActionSheet();
+    });
+
+    const closeBtn = backdrop.querySelector('#qruAsClose');
+    if (closeBtn) closeBtn.addEventListener('click', () => this._closeActionSheet());
+
+    backdrop.querySelectorAll('[data-qru-as-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const act = actions[Number(btn.getAttribute('data-qru-as-idx'))];
+        this._closeActionSheet();
+        if (act && typeof act.run === 'function') act.run();
       });
-
-      if (blocked > 0) {
-        NEXUS.UI.toast(`เปิดแล้ว ${safeUrls.length - blocked}/${safeUrls.length} แท็บ (เบราว์เซอร์บล็อก Pop-up หลายแท็บ — กดเปิดทีละใบหรืออนุญาต Pop-up)`, 'warning');
-      } else {
-        NEXUS.UI.toast(`เปิด ${safeUrls.length} ลิงก์พร้อมกันเรียบร้อยแล้ว`, 'success');
-      }
     });
 
-    bind('#qruBatchBeam', () => {
-      this._beamItemsToPc(this._getSelectedItems());
+    document.body.appendChild(backdrop);
+    if (window.lucide) window.lucide.createIcons({ nodes: [backdrop] });
+  },
+
+  _closeActionSheet() {
+    const el = document.getElementById('qruActionSheetBackdrop');
+    if (el) el.remove();
+  },
+
+  /* ==================== 8. Batch Actions & Danger Confirm ==================== */
+
+  _batchOpenSelectedUrls() {
+    const urls = this._getSelectedItems().filter(it => it.analysis && it.analysis.kind === 'url');
+    if (urls.length === 0) return;
+
+    const safeUrls = urls.filter(it => !(it.analysis.security && it.analysis.security.level === 'danger'));
+    if (safeUrls.length < urls.length) {
+      NEXUS.UI.toast('ระบบข้ามลิงก์เสี่ยงอันตรายให้อัตโนมัติ (กรุณากดตรวจสอบรายอัน)', 'warning');
+    }
+    if (safeUrls.length === 0) return;
+
+    let blocked = 0;
+    safeUrls.forEach(it => {
+      const w = window.open(it.data, '_blank', 'noopener,noreferrer');
+      if (!w) blocked++;
     });
 
-    bind('#qruBatchLine', () => {
-      const sel = this._getSelectedItems();
-      if (sel.length === 0) return;
-      const lines = [`📌 สรุปรายการจาก QR Code (${sel.length} รายการ)`];
-      sel.forEach((it, idx) => {
-        const title = it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || `รายการที่ ${idx + 1}`;
-        lines.push(`${idx + 1}. ${title}`);
-        lines.push(`   ${it.data}`);
-      });
-      NEXUS.UI.copyText(lines.join('\n'), `คัดลอกครบ ${sel.length} รายการพร้อมส่ง LINE แล้ว`);
-    });
+    if (blocked > 0) {
+      NEXUS.UI.toast(`เปิดแล้ว ${safeUrls.length - blocked}/${safeUrls.length} แท็บ (เบราว์เซอร์บล็อก Pop-up หลายแท็บ — แตะเปิดทีละใบได้ครับ)`, 'warning');
+    } else {
+      NEXUS.UI.toast(`เปิด ${safeUrls.length} ลิงก์พร้อมกันเรียบร้อยแล้ว`, 'success');
+    }
+  },
 
-    bind('#qruBatchVault', () => this._batchSaveToSmartVault());
-
-    bind('#qruBatchToSheet', () => {
-      const sel = this._getSelectedItems();
-      if (sel.length === 0) return;
-      this._sheetItems = sel.map(it => ({
-        label: (it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || `รายการ #${it.index}`).slice(0, 60),
-        url: it.data
-      }));
-      this._switchTab('sheet');
-      NEXUS.UI.toast(`ส่ง ${sel.length} รายการเข้าตัวสร้างแผ่นรวม QR (A4) แล้ว`, 'success');
+  _batchCopyForLine() {
+    const sel = this._getSelectedItems();
+    if (sel.length === 0) return;
+    const lines = [`📌 สรุปรายการจาก QR Code (${sel.length} รายการ)`];
+    sel.forEach((it, idx) => {
+      const title = it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || `รายการที่ ${idx + 1}`;
+      lines.push(`${idx + 1}. ${title}`);
+      lines.push(`   ${it.data}`);
     });
+    NEXUS.UI.copyText(lines.join('\n'), `คัดลอกครบ ${sel.length} รายการพร้อมส่ง LINE แล้ว`);
   },
 
   _openDangerConfirmDrawer(item) {
     const esc = NEXUS.UI.escapeHtml;
     const sec = (item.analysis && item.analysis.security) || {};
     NEXUS.UI.openPreview(
-      '🚨 ตรวจพบลิงก์เสี่ยงอันตราย (Quishing Shield)',
-      `QR #${item.index} • ${sec.badge || 'ความเสี่ยงสูง'}`,
+      '🚨 ตรวจพบลิงก์เสี่ยงอันตราย',
+      `#${item.index} • ${sec.badge || 'ความเสี่ยงสูง'}`,
       `
         <div class="card" style="border-left:4px solid #dc2626;background:rgba(220,38,38,0.06);padding:14px;">
           <strong style="color:#b91c1c;">คำเตือนความปลอดภัย:</strong>
@@ -1977,7 +2344,7 @@ NEXUS.MOD_QR_BRIDGE = {
         </div>
         <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm" onclick="NEXUS.UI.closePreview()">ยกเลิก (ปลอดภัย)</button>
-          <a href="${esc(item.data)}" target="_blank" rel="noopener noreferrer" class="btn btn-danger btn-sm">ยืนยันเปิดลิงก์นี้ด้วยความระมัดระวัง</a>
+          <a href="${esc(item.data)}" target="_blank" rel="noopener noreferrer" class="btn btn-danger btn-sm">ยืนยันเปิดลิงก์นี้</a>
         </div>
       `,
       ''
@@ -1992,16 +2359,16 @@ NEXUS.MOD_QR_BRIDGE = {
 
     const payloadText = items.length === 1
       ? items[0].data
-      : items.map((it, i) => `${i + 1}. ${it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || ''}\n${it.data}`).join('\n\n');
+      : items.map((it, i) => `${i + 1}. ${it.fetchedTitle || it.title || (it.analysis && it.analysis.displayTitle) || ''}\n${it.data}`).join('\n\n');
 
     if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
     NEXUS.STATE.settings.scratchpad = payloadText;
 
     try {
-      NEXUS.UI.showLoading('กำลังยิงลิงก์ขึ้น Cloud Clipboard (Beam-to-PC)...');
+      NEXUS.UI.showLoading('กำลังยิงลิงก์ขึ้นจอคอม (Cloud Clipboard)...');
       await NEXUS.API.call('personal_settings_save', { key: 'scratchpad', value: payloadText });
       if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
-      NEXUS.UI.toast(`⚡ ยิง ${items.length} รายการขึ้นจอคอม (Cloud Clipboard) เรียบร้อยแล้ว!`, 'success');
+      NEXUS.UI.toast(`⚡ ยิง ${items.length} รายการขึ้นจอคอมเรียบร้อยแล้ว!`, 'success');
     } catch (err) {
       NEXUS.UI.copyText(payloadText, 'ซิงก์ไม่สำเร็จ — คัดลอกลงคลิปบอร์ดเครื่องนี้ให้แทนแล้ว');
     } finally {
@@ -2009,8 +2376,8 @@ NEXUS.MOD_QR_BRIDGE = {
     }
   },
 
-  async _batchSaveToSmartVault() {
-    const urls = this._getSelectedItems().filter(it => it.analysis && it.analysis.kind === 'url');
+  async _batchSaveToSmartVault(targetItems) {
+    const urls = (targetItems || []).filter(it => /^https?:\/\//i.test(String(it.data || '')));
     if (urls.length === 0) return;
     if (NEXUS.AUTH && NEXUS.AUTH.isImpersonating()) {
       return NEXUS.UI.toast('ไม่สามารถบันทึกในโหมดจำลองมุมมองได้', 'error');
@@ -2020,13 +2387,14 @@ NEXUS.MOD_QR_BRIDGE = {
       NEXUS.UI.showLoading(`กำลังเก็บ ${urls.length} ลิงก์เข้า Smart Vault...`);
       let okCount = 0;
       for (const it of urls) {
-        const title = it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || this._extractHost(it.data);
+        const title = it.fetchedTitle || it.title || (it.analysis && it.analysis.displayTitle) || this._extractHost(it.data);
+        const catLbl = (it.analysis && it.analysis.categoryLabel) || it.categoryLabel || 'ลิงก์';
         const res = await NEXUS.API.call('vault_create', {
           title,
           category: 'ลิงก์และแหล่งข้อมูล',
-          summary: `สแกนจาก Multi-QR ULTRA (${(it.analysis && it.analysis.categoryLabel) || 'ลิงก์'})`,
+          summary: `บันทึกจาก QR Studio (${catLbl})`,
           scope: 'all',
-          tags: ['QR-Scan', (it.analysis && it.analysis.categoryLabel) || 'ลิงก์'],
+          tags: ['QR-Scan', catLbl],
           pinned: false,
           type: 'link',
           url: it.data
@@ -2038,7 +2406,7 @@ NEXUS.MOD_QR_BRIDGE = {
         }
       }
       if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
-      NEXUS.UI.toast(`📁 บันทึกเข้า Smart Vault สำเร็จ ${okCount}/${urls.length} รายการ`, 'success');
+      NEXUS.UI.toast(`📁 เก็บเข้า Smart Vault สำเร็จ ${okCount}/${urls.length} รายการ`, 'success');
     } catch (err) {
       NEXUS.UI.toast(err.message || 'บันทึกเข้า Smart Vault ไม่สำเร็จ', 'error');
     } finally {
@@ -2046,22 +2414,25 @@ NEXUS.MOD_QR_BRIDGE = {
     }
   },
 
-  /* ==================== 7. แท็บที่ 2: สะพาน 2 ทาง (Link ↔ Branded QR ↔ Live Web Preview) ==================== */
+  /* ==================== 9. แท็บที่ 2: สร้าง (ลิงก์ → QR Code + พรีวิวเว็บแบบพับได้) ==================== */
 
   _renderBridgeTab(stage) {
     const esc = NEXUS.UI.escapeHtml;
     const initialVal = this._currentText || '';
     const portals = Array.isArray(NEXUS.STATE && NEXUS.STATE.portalItems) ? NEXUS.STATE.portalItems : [];
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 900;
+    const showPreviewBox = isDesktop || this._bridgePreviewOpen;
 
     stage.innerHTML = `
-      <div class="qrb-layout">
-        <div class="qrb-left">
-          <div class="form-group">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <label for="qrbUrlInput">ลิงก์เว็บไซต์หรือข้อความ (สร้าง QR + พรีวิวทันที)</label>
+      <div class="qru-create-grid">
+        <!-- คอลัมน์หลัก: วางลิงก์ + สร้าง QR -->
+        <div style="display:flex;flex-direction:column;gap:11px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <label for="qrbUrlInput" style="margin:0;">ลิงก์เว็บไซต์หรือข้อความ</label>
               ${portals.length > 0 ? `
-                <select id="qrbPortalPick" class="form-control" style="width:auto;max-width:210px;min-height:30px;padding:3px 8px;font-size:0.78rem;">
-                  <option value="">⚡ เลือกจากศูนย์รวมระบบ...</option>
+                <select id="qrbPortalPick" class="form-control" style="width:auto;max-width:190px;min-height:28px;padding:2px 8px;font-size:0.76rem;">
+                  <option value="">⚡ เลือกจากระบบงาน...</option>
                   ${portals.map(p => `<option value="${esc(p.url)}">${esc(p.title)}</option>`).join('')}
                 </select>
               ` : ''}
@@ -2072,59 +2443,71 @@ NEXUS.MOD_QR_BRIDGE = {
                 id="qrbUrlInput"
                 class="form-control"
                 value="${esc(initialVal)}"
-                placeholder="วางลิงก์ https://... หรือข้อความเพื่อสร้าง QR Code"
+                placeholder="วางลิงก์ https://... หรือข้อความ"
                 autocomplete="off"
               />
-              <button type="button" id="qrbBtnClear" class="btn-icon-sm" title="ล้างช่องข้อความ">
+              <button type="button" id="qrbBtnClear" class="btn-icon-sm" title="ล้าง">
                 <i data-lucide="eraser"></i>
               </button>
             </div>
           </div>
 
           <div class="form-group" style="margin-bottom:0;">
-            <label for="qrbCaptionInput">ชื่อหัวข้อใต้ภาพ QR (สำหรับดาวน์โหลด .PNG — เว้นว่างได้)</label>
-            <input type="text" id="qrbCaptionInput" class="form-control" placeholder="เช่น สมัครรับทุนการศึกษา / แบบฟอร์มลงทะเบียน" />
+            <input
+              type="text"
+              id="qrbCaptionInput"
+              class="form-control"
+              value="${esc(this._currentCaption)}"
+              placeholder="หัวข้อใต้ภาพ QR เวลาโหลด .PNG (เว้นว่างได้)"
+            />
           </div>
 
           <div id="qrbShieldInline"></div>
 
-          <div class="qrb-qr-panel">
-            <div id="qrbQrCanvasBox" class="qrb-qr-box"></div>
-            <div class="qrb-qr-actions">
-              <button type="button" id="qrbBtnCopy" class="btn btn-outline btn-sm" disabled>
-                <i data-lucide="copy"></i> คัดลอกลิงก์
+          <!-- การ์ด QR Code ตรงกลาง + 2 ปุ่มใหญ่ + ปุ่ม ⋯ -->
+          <div class="qru-qr-stage-box">
+            <div id="qrbQrCanvasBox" class="qru-qr-white-frame"></div>
+
+            <div style="display:flex;gap:7px;width:100%;max-width:300px;">
+              <button type="button" id="qrbBtnDownloadQr" class="btn btn-primary btn-sm" style="flex:1.2;justify-content:center;" disabled>
+                <i data-lucide="download"></i> โหลด PNG
               </button>
-              <button type="button" id="qrbBtnDownloadQr" class="btn btn-primary btn-sm" disabled>
-                <i data-lucide="download"></i> โหลด QR (.PNG คมชัด)
+              <button type="button" id="qrbBtnCopy" class="btn btn-outline btn-sm" style="flex:1;justify-content:center;" disabled>
+                <i data-lucide="copy"></i> ก๊อปลิงก์
               </button>
-              <button type="button" id="qrbBtnSavePortal" class="btn btn-gold btn-sm" disabled>
-                <i data-lucide="bookmark-plus"></i> บันทึกลงศูนย์รวมระบบ
+              <button type="button" id="qrbBtnMore" class="btn btn-outline btn-sm" style="width:36px;padding:0;justify-content:center;" title="ตัวเลือกเพิ่มเติม" disabled>
+                <i data-lucide="more-horizontal"></i>
               </button>
             </div>
           </div>
+
+          ${!isDesktop ? `
+            <button type="button" id="qrbBtnTogglePreview" class="qru-collapsible-head">
+              <span style="display:inline-flex;align-items:center;gap:7px;">
+                <i data-lucide="globe" style="width:16px;height:16px;color:var(--navy-800);"></i>
+                <span>ดูพรีวิวหน้าเว็บจริง</span>
+              </span>
+              <i data-lucide="${showPreviewBox ? 'chevron-up' : 'chevron-down'}" style="width:16px;height:16px;"></i>
+            </button>
+          ` : ''}
         </div>
 
-        <div class="qrb-right">
+        <!-- คอลัมน์พรีวิวเว็บ (พับได้บนมือถือ เปิดเต็มบนคอม) -->
+        <div id="qrbPreviewPanelWrap" class="qrb-right ${showPreviewBox ? '' : 'hidden'}">
           <div class="qrb-preview-bar">
             <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
               <i data-lucide="globe" style="color:var(--navy-800);"></i>
-              <span id="qrbPreviewHost" class="text-sm" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">พรีวิวหน้าเว็บไซต์</span>
+              <span id="qrbPreviewHost" class="text-sm" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">พรีวิวหน้าเว็บ</span>
             </div>
 
-            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
               <div class="tabs-bar">
-                <button type="button" class="tab-btn ${this._previewDevice === 'desktop' ? 'active' : ''}" data-qrb-device="desktop" title="ขนาดจอคอม">
-                  <i data-lucide="monitor"></i>
-                </button>
-                <button type="button" class="tab-btn ${this._previewDevice === 'mobile' ? 'active' : ''}" data-qrb-device="mobile" title="ขนาดจอมือถือ">
-                  <i data-lucide="smartphone"></i>
-                </button>
+                <button type="button" class="tab-btn ${this._previewDevice === 'desktop' ? 'active' : ''}" data-qrb-device="desktop" title="จอคอม"><i data-lucide="monitor"></i></button>
+                <button type="button" class="tab-btn ${this._previewDevice === 'mobile' ? 'active' : ''}" data-qrb-device="mobile" title="จอมือถือ"><i data-lucide="smartphone"></i></button>
               </div>
-              <button type="button" id="qrbBtnReloadFrame" class="btn-icon-sm" title="โหลดหน้าเว็บใหม่" disabled>
-                <i data-lucide="refresh-cw"></i>
-              </button>
+              <button type="button" id="qrbBtnReloadFrame" class="btn-icon-sm" title="โหลดใหม่" disabled><i data-lucide="refresh-cw"></i></button>
               <a id="qrbBtnOpenTab" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm hidden">
-                <i data-lucide="external-link"></i> เปิดแท็บใหม่
+                <i data-lucide="external-link"></i> เปิด
               </a>
             </div>
           </div>
@@ -2140,17 +2523,19 @@ NEXUS.MOD_QR_BRIDGE = {
 
   _bindBridgeTabEvents(stage) {
     const inputEl = stage.querySelector('#qrbUrlInput');
+    const capEl = stage.querySelector('#qrbCaptionInput');
     const portalPick = stage.querySelector('#qrbPortalPick');
     const btnClear = stage.querySelector('#qrbBtnClear');
     const btnCopy = stage.querySelector('#qrbBtnCopy');
     const btnDl = stage.querySelector('#qrbBtnDownloadQr');
-    const btnSave = stage.querySelector('#qrbBtnSavePortal');
+    const btnMore = stage.querySelector('#qrbBtnMore');
     const btnReload = stage.querySelector('#qrbBtnReloadFrame');
+    const btnTogglePv = stage.querySelector('#qrbBtnTogglePreview');
 
     if (inputEl) {
       inputEl.addEventListener('input', () => {
         clearTimeout(this._debounceTimer);
-        this._debounceTimer = setTimeout(() => this._applyBridgeValue(inputEl.value.trim()), 280);
+        this._debounceTimer = setTimeout(() => this._applyBridgeValue(inputEl.value.trim()), 260);
       });
       inputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -2161,13 +2546,18 @@ NEXUS.MOD_QR_BRIDGE = {
       });
     }
 
+    if (capEl) {
+      capEl.addEventListener('input', () => { this._currentCaption = capEl.value; });
+    }
+
     if (portalPick) {
       portalPick.addEventListener('change', () => {
         const url = portalPick.value;
         if (!url) return;
         const opt = portalPick.options[portalPick.selectedIndex];
-        const capInp = document.getElementById('qrbCaptionInput');
-        if (capInp && opt) capInp.value = opt.textContent.trim();
+        const title = opt ? opt.textContent.trim() : '';
+        this._currentCaption = title;
+        if (capEl) capEl.value = title;
         if (inputEl) inputEl.value = url;
         this._applyBridgeValue(url);
         portalPick.value = '';
@@ -2176,13 +2566,67 @@ NEXUS.MOD_QR_BRIDGE = {
 
     if (btnClear) {
       btnClear.addEventListener('click', () => {
+        this._currentCaption = '';
+        if (capEl) capEl.value = '';
         if (inputEl) { inputEl.value = ''; inputEl.focus(); }
         this._applyBridgeValue('');
       });
     }
-    if (btnCopy) btnCopy.addEventListener('click', () => this._currentText && NEXUS.UI.copyText(this._currentText, 'คัดลอกลิงก์แล้ว'));
+
+    if (btnCopy) btnCopy.addEventListener('click', () => this._currentText && NEXUS.UI.copyText(this._currentText, 'คัดลอกเรียบร้อยแล้ว'));
     if (btnDl) btnDl.addEventListener('click', () => this._downloadBrandedQrPng());
-    if (btnSave) btnSave.addEventListener('click', () => this._sendToWebPortal());
+
+    if (btnMore) {
+      btnMore.addEventListener('click', () => {
+        const val = this._currentText;
+        if (!val) return;
+        const isUrl = /^https?:\/\//i.test(val);
+        const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
+
+        this._openActionSheet(
+          this._currentCaption || this._extractHost(val),
+          val,
+          [
+            {
+              icon: 'external-link',
+              label: 'เปิดลิงก์ในแท็บใหม่',
+              disabled: !isUrl,
+              run: () => window.open(val, '_blank', 'noopener,noreferrer')
+            },
+            {
+              icon: 'bookmark-plus',
+              label: 'บันทึกลงศูนย์รวมระบบ (Web Portal)',
+              disabled: !isUrl || isImp,
+              run: () => this._sendToWebPortal()
+            },
+            {
+              icon: 'laptop',
+              label: 'ยิงขึ้นจอคอม (Cloud Clipboard)',
+              disabled: isImp,
+              run: () => this._beamItemsToPc([{ data: val, title: this._currentCaption || this._extractHost(val) }])
+            },
+            {
+              icon: 'layout-grid',
+              label: 'เพิ่มเข้าแผ่นรวม QR (A4)',
+              run: () => {
+                this._sheetItems.push({ label: (this._currentCaption || this._extractHost(val)).slice(0, 60), url: val });
+                this._switchTab('sheet');
+                NEXUS.UI.toast('เพิ่มลงแผ่นรวม A4 แล้ว', 'success');
+              }
+            }
+          ]
+        );
+      });
+    }
+
+    if (btnTogglePv) {
+      btnTogglePv.addEventListener('click', () => {
+        this._bridgePreviewOpen = !this._bridgePreviewOpen;
+        this._renderBridgeTab(stage);
+        if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
+      });
+    }
+
     if (btnReload) {
       btnReload.addEventListener('click', () => {
         const ifr = document.getElementById('qrbLiveIframe');
@@ -2214,7 +2658,7 @@ NEXUS.MOD_QR_BRIDGE = {
 
     const btnCopy = document.getElementById('qrbBtnCopy');
     const btnDl = document.getElementById('qrbBtnDownloadQr');
-    const btnSave = document.getElementById('qrbBtnSavePortal');
+    const btnMore = document.getElementById('qrbBtnMore');
     const btnReload = document.getElementById('qrbBtnReloadFrame');
     const btnOpenTab = document.getElementById('qrbBtnOpenTab');
     const hostEl = document.getElementById('qrbPreviewHost');
@@ -2222,28 +2666,27 @@ NEXUS.MOD_QR_BRIDGE = {
 
     if (btnCopy) btnCopy.disabled = !val;
     if (btnDl) btnDl.disabled = !val;
-    if (btnSave) btnSave.disabled = !isUrl || (NEXUS.AUTH && NEXUS.AUTH.isImpersonating());
+    if (btnMore) btnMore.disabled = !val;
     if (btnReload) btnReload.disabled = !isUrl;
     if (btnOpenTab) {
       btnOpenTab.classList.toggle('hidden', !isUrl);
       if (isUrl) btnOpenTab.href = val;
     }
-    if (hostEl) hostEl.textContent = isUrl ? this._extractHost(val) : (val ? 'ข้อมูลข้อความ / รหัส' : 'พรีวิวหน้าเว็บไซต์');
+    if (hostEl) hostEl.textContent = isUrl ? this._extractHost(val) : (val ? 'ข้อมูลข้อความ' : 'พรีวิวหน้าเว็บ');
 
     if (shieldEl) {
       if (analysis && analysis.security) {
         const s = analysis.security;
-        shieldEl.innerHTML = `<div class="qru-shield-pill lvl-${NEXUS.UI.escapeHtml(s.level)}" style="padding:5px 10px;font-size:0.74rem;">${NEXUS.UI.escapeHtml(s.badge)} — ${NEXUS.UI.escapeHtml(s.reason)}</div>`;
+        shieldEl.innerHTML = `<span class="qru-sec-pill lvl-${NEXUS.UI.escapeHtml(s.level)}" style="padding:4px 9px;font-size:0.74rem;">${NEXUS.UI.escapeHtml(s.badge)} • ${NEXUS.UI.escapeHtml(s.reason)}</span>`;
       } else {
         shieldEl.innerHTML = '';
       }
     }
 
-    // วาด QR
     const box = document.getElementById('qrbQrCanvasBox');
     if (box) {
       if (!val) {
-        box.innerHTML = `<div class="text-xs text-muted" style="text-align:center;padding:12px;">วางลิงก์หรือเลือกจากศูนย์รวมระบบ<br/>เพื่อสร้างรหัส QR ที่นี่</div>`;
+        box.innerHTML = `<div class="text-xs text-muted" style="text-align:center;">วางลิงก์ด้านบน<br/>เพื่อสร้าง QR Code ทันที</div>`;
       } else if (typeof window.QRCode === 'function') {
         box.innerHTML = '';
         try {
@@ -2261,25 +2704,14 @@ NEXUS.MOD_QR_BRIDGE = {
       }
     }
 
-    // วาดพรีวิวเว็บ
     const previewStage = document.getElementById('qrbPreviewStage');
     if (previewStage) {
       const esc = NEXUS.UI.escapeHtml;
       if (!val) {
-        previewStage.innerHTML = `
-          <div class="qrb-preview-empty">
-            <i data-lucide="globe" style="width:42px;height:42px;color:var(--text-muted);opacity:0.55;"></i>
-            <div style="font-weight:700;margin-top:8px;">พร้อมแสดงพรีวิวหน้าเว็บและ QR Code คู่กัน</div>
-          </div>
-        `;
+        previewStage.innerHTML = `<div class="qrb-preview-empty"><i data-lucide="globe" style="width:36px;height:36px;opacity:0.45;"></i><div class="text-sm text-muted" style="margin-top:6px;">วางลิงก์เพื่อดูหน้าเว็บจริงที่นี่</div></div>`;
         if (window.lucide) window.lucide.createIcons({ nodes: [previewStage] });
       } else if (!isUrl) {
-        previewStage.innerHTML = `
-          <div class="qrb-text-result">
-            <span class="badge badge-gold" style="align-self:flex-start;">${esc((analysis && analysis.categoryLabel) || 'ผลลัพธ์แบบข้อความ')}</span>
-            <pre class="qrb-text-box">${esc(val)}</pre>
-          </div>
-        `;
+        previewStage.innerHTML = `<div class="qrb-text-result"><pre class="qrb-text-box">${esc(val)}</pre></div>`;
       } else {
         const embedUrl = NEXUS.QR_ENGINE ? NEXUS.QR_ENGINE.toEmbedUrl(val) : val;
         previewStage.innerHTML = `
@@ -2287,7 +2719,7 @@ NEXUS.MOD_QR_BRIDGE = {
             <iframe id="qrbLiveIframe" src="${esc(embedUrl)}" title="Web Preview" allow="clipboard-write" allowfullscreen></iframe>
           </div>
           <div class="qrb-preview-foot text-xs text-muted">
-            หากเว็บปลายทางป้องกันการแสดงผลในกรอบ ให้กดปุ่ม <strong>"เปิดแท็บใหม่"</strong> มุมขวาบน
+            หากเว็บปลายทางไม่ให้แสดงในกรอบ ให้กดปุ่ม <strong>"เปิด"</strong> ด้านบน
           </div>
         `;
       }
@@ -2302,7 +2734,7 @@ NEXUS.MOD_QR_BRIDGE = {
     const source = (srcCvs && srcCvs.width > 0) ? srcCvs : ((srcImg && srcImg.complete) ? srcImg : null);
     if (!source) return NEXUS.UI.toast('ยังไม่มีภาพ QR Code ให้ดาวน์โหลด', 'error');
 
-    const caption = String((document.getElementById('qrbCaptionInput') || {}).value || '').trim();
+    const caption = String((document.getElementById('qrbCaptionInput') || {}).value || this._currentCaption || '').trim();
     const out = document.createElement('canvas');
     const qrSz = 560;
     const pad = 64;
@@ -2317,7 +2749,6 @@ NEXUS.MOD_QR_BRIDGE = {
     ctx.fillRect(0, 0, out.width, 12);
     ctx.fillStyle = '#d97706';
     ctx.fillRect(0, 12, out.width, 4);
-
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(source, pad, pad, qrSz, qrSz);
 
@@ -2334,7 +2765,7 @@ NEXUS.MOD_QR_BRIDGE = {
     a.href = out.toDataURL('image/png');
     a.download = `QR_${safeName}.png`;
     a.click();
-    NEXUS.UI.toast('ดาวน์โหลดภาพ QR Code (.PNG) ความละเอียดสูงเรียบร้อย', 'success');
+    NEXUS.UI.toast('ดาวน์โหลดภาพ QR (.PNG) เรียบร้อยแล้ว', 'success');
   },
 
   _sendToWebPortal() {
@@ -2344,7 +2775,7 @@ NEXUS.MOD_QR_BRIDGE = {
       return NEXUS.UI.toast('ยังไม่พบโมดูลศูนย์รวมระบบ (js/11_mod_portal.js)', 'error');
     }
 
-    const hostTitle = this._extractHost(url).split('/')[0];
+    const hostTitle = this._currentCaption || this._extractHost(url).split('/')[0];
     this.stopCamera();
     NEXUS.UI.closeModal();
     if (NEXUS.APP) NEXUS.APP.navigate('portal');
@@ -2353,67 +2784,81 @@ NEXUS.MOD_QR_BRIDGE = {
       NEXUS.MOD_PORTAL.openFormModal(null);
       const urlField = document.getElementById('ptUrl');
       const titleField = document.getElementById('ptTitle');
-      if (urlField) {
-        urlField.value = url;
-        urlField.dispatchEvent(new Event('input'));
-      }
-      if (titleField && !titleField.value.trim()) {
-        titleField.value = hostTitle;
-        titleField.dispatchEvent(new Event('input'));
-      }
+      if (urlField) { urlField.value = url; urlField.dispatchEvent(new Event('input')); }
+      if (titleField && !titleField.value.trim()) { titleField.value = hostTitle; titleField.dispatchEvent(new Event('input')); }
     }, 100);
   },
 
-  /* ==================== 8. แท็บที่ 3: ตัวสร้างแผ่นรวมหลาย QR (A4 Multi-QR Sheet) ==================== */
+  /* ==================== 10. แท็บที่ 3: รวม A4 (3 ขั้นตอนง่ายๆ + ดึงจากที่สแกนล่าสุด) ==================== */
 
   _renderSheetTab(stage) {
     const esc = NEXUS.UI.escapeHtml;
+    const hasScanned = this._detectedItems.length > 0;
 
     stage.innerHTML = `
-      <div style="display:flex;flex-direction:column;gap:12px;">
-        <div class="card" style="padding:12px 14px;background:var(--bg-subtle);display:flex;flex-direction:column;gap:10px;">
-          <div class="form-row">
+      <div style="display:flex;flex-direction:column;gap:11px;">
+        <!-- 1. หัวกระดาษ (พับ/ขยายได้ ลดความรก) -->
+        <div>
+          <button type="button" id="qruToggleSheetHead" class="qru-collapsible-head">
+            <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              📄 หัวกระดาษ: <strong>${esc(this._sheetTitle)}</strong> (${this._sheetTheme === 'bw' ? 'ขาว-ดำ' : 'Navy & Gold'})
+            </span>
+            <i data-lucide="${this._sheetHeadOpen ? 'chevron-up' : 'chevron-down'}" style="width:16px;height:16px;flex-shrink:0;"></i>
+          </button>
+
+          <div id="qruSheetHeadBody" class="card ${this._sheetHeadOpen ? '' : 'hidden'}" style="margin-top:6px;padding:12px;display:flex;flex-direction:column;gap:9px;">
             <div class="form-group" style="margin-bottom:0;">
-              <label for="qruSheetTitle">หัวข้อโปสเตอร์ / แผ่นรวม QR</label>
-              <input type="text" id="qruSheetTitle" value="${esc(this._sheetTitle)}" placeholder="เช่น ศูนย์รวม QR Code โครงการ..." />
+              <label for="qruSheetTitle">หัวข้อโปสเตอร์ A4</label>
+              <input type="text" id="qruSheetTitle" value="${esc(this._sheetTitle)}" />
             </div>
             <div class="form-group" style="margin-bottom:0;">
               <label for="qruSheetSub">คำอธิบายรอง</label>
-              <input type="text" id="qruSheetSub" value="${esc(this._sheetSub)}" placeholder="เช่น สแกนเพื่อเข้าถึงแบบฟอร์ม เอกสาร และกลุ่ม LINE" />
+              <input type="text" id="qruSheetSub" value="${esc(this._sheetSub)}" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="qruSheetTheme">โทนสีการพิมพ์</label>
+              <select id="qruSheetTheme">
+                <option value="executive"${this._sheetTheme === 'executive' ? ' selected' : ''}>ทางการ (Navy &amp; Gold)</option>
+                <option value="bw"${this._sheetTheme === 'bw' ? ' selected' : ''}>ขาว-ดำ ประหยัดหมึก</option>
+              </select>
             </div>
           </div>
+        </div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <select id="qruSheetTheme" class="form-control" style="width:auto;min-height:34px;font-size:0.8rem;">
-                <option value="executive"${this._sheetTheme === 'executive' ? ' selected' : ''}>โทนสีทางการ (Navy &amp; Gold)</option>
-                <option value="bw"${this._sheetTheme === 'bw' ? ' selected' : ''}>โทนขาว-ดำ ประหยัดหมึก</option>
-              </select>
-              <button type="button" id="qruBtnAddSheetRow" class="btn btn-outline btn-sm">
-                <i data-lucide="plus"></i> เพิ่มช่อง QR (สูงสุด 9)
+        <!-- 2. รายการ QR ในแผ่น -->
+        <div class="qru-section-head">
+          <strong>รายการบนแผ่น (${this._sheetItems.length}/9)</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${hasScanned ? `
+              <button type="button" id="qruBtnImportScanned" class="btn btn-gold btn-sm" style="font-size:0.74rem;padding:4px 9px;">
+                <i data-lucide="download"></i> ดึงจากที่สแกน (${this._detectedItems.length})
               </button>
-            </div>
-
-            <button type="button" id="qruBtnPrintSheet" class="btn btn-primary btn-sm">
-              <i data-lucide="printer"></i> พิมพ์แผ่นรวม A4 / บันทึก PDF
+            ` : ''}
+            <button type="button" id="qruBtnAddSheetRow" class="btn btn-outline btn-sm" style="font-size:0.74rem;padding:4px 9px;">
+              <i data-lucide="plus"></i> เพิ่มช่อง
             </button>
           </div>
         </div>
 
         <div id="qruSheetRowsHost" style="display:flex;flex-direction:column;gap:7px;"></div>
-        <div id="qruSheetPreviewHost" class="qru-sheet-grid"></div>
+
+        <!-- 3. พรีวิว + ปุ่มพิมพ์ลอยล่าง -->
+        <div id="qruSheetPreviewHost" class="qru-sheet-preview-grid"></div>
+
+        <button type="button" id="qruBtnPrintSheet" class="btn btn-primary" style="width:100%;justify-content:center;min-height:44px;">
+          <i data-lucide="printer"></i> พิมพ์แผ่นรวม QR (A4) / บันทึก PDF
+        </button>
       </div>
     `;
 
     const renderRowsAndPreview = () => {
       const rowsHost = stage.querySelector('#qruSheetRowsHost');
-      const prevHost = stage.querySelector('#qruSheetPreviewHost');
       if (rowsHost) {
         rowsHost.innerHTML = this._sheetItems.map((it, idx) => `
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div class="qru-sheet-row">
             <span class="badge badge-navy">#${idx + 1}</span>
-            <input type="text" data-qsh-lbl="${idx}" value="${esc(it.label)}" placeholder="ชื่อป้ายเหนือ QR เช่น สมัครรับทุน" style="flex:1;min-width:140px;" />
-            <input type="text" data-qsh-url="${idx}" value="${esc(it.url)}" placeholder="วางลิงก์ https://..." style="flex:1.6;min-width:190px;" />
+            <input type="text" data-qsh-lbl="${idx}" value="${esc(it.label)}" placeholder="ป้ายชื่อ เช่น สมัครรับทุน" style="flex:1;min-width:130px;" />
+            <input type="text" data-qsh-url="${idx}" value="${esc(it.url)}" placeholder="วางลิงก์ https://..." style="flex:1.5;min-width:170px;" />
             <button type="button" class="btn-icon-sm" data-qsh-rm="${idx}" ${this._sheetItems.length <= 1 ? 'disabled' : ''} style="color:var(--danger);"><i data-lucide="x"></i></button>
           </div>
         `).join('');
@@ -2448,15 +2893,15 @@ NEXUS.MOD_QR_BRIDGE = {
       if (!prevHost) return;
       const valid = this._sheetItems.filter(x => x.url.trim());
       if (valid.length === 0) {
-        prevHost.innerHTML = `<div class="text-xs text-muted" style="grid-column:1/-1;text-align:center;padding:12px;">กรอกลิงก์อย่างน้อย 1 ช่องด้านบนเพื่อดูพรีวิวแผ่นรวม QR</div>`;
+        prevHost.innerHTML = `<div class="text-xs text-muted" style="grid-column:1/-1;text-align:center;padding:12px;">กรอกลิงก์ด้านบนอย่างน้อย 1 ช่อง เพื่อดูพรีวิวแผ่นรวม QR</div>`;
         return;
       }
 
       prevHost.innerHTML = valid.map((it, idx) => `
-        <div class="qru-sheet-preview-tile">
-          <span class="badge badge-gold" style="font-size:0.68rem;">#${idx + 1}</span>
+        <div class="qru-sheet-tile">
+          <span class="badge badge-gold" style="font-size:0.66rem;">#${idx + 1}</span>
           <strong>${esc(it.label || `รายการที่ ${idx + 1}`)}</strong>
-          <div id="qshPrevQr_${idx}" style="width:120px;height:120px;display:flex;align-items:center;justify-content:center;"></div>
+          <div id="qshPrevQr_${idx}" style="width:106px;height:106px;display:flex;align-items:center;justify-content:center;"></div>
         </div>
       `).join('');
 
@@ -2467,8 +2912,8 @@ NEXUS.MOD_QR_BRIDGE = {
           try {
             new window.QRCode(box, {
               text: it.url.trim(),
-              width: 120,
-              height: 120,
+              width: 106,
+              height: 106,
               colorDark: this._sheetTheme === 'bw' ? '#000000' : '#0f2544',
               colorLight: '#ffffff',
               correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0
@@ -2478,6 +2923,15 @@ NEXUS.MOD_QR_BRIDGE = {
       }
     };
 
+    const btnToggleHead = stage.querySelector('#qruToggleSheetHead');
+    if (btnToggleHead) {
+      btnToggleHead.addEventListener('click', () => {
+        this._sheetHeadOpen = !this._sheetHeadOpen;
+        this._renderSheetTab(stage);
+        if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
+      });
+    }
+
     const tInp = stage.querySelector('#qruSheetTitle');
     const sInp = stage.querySelector('#qruSheetSub');
     const thSel = stage.querySelector('#qruSheetTheme');
@@ -2485,10 +2939,22 @@ NEXUS.MOD_QR_BRIDGE = {
     if (sInp) sInp.addEventListener('input', () => { this._sheetSub = sInp.value; });
     if (thSel) thSel.addEventListener('change', () => { this._sheetTheme = thSel.value; renderPreviewTiles(); });
 
+    const btnImport = stage.querySelector('#qruBtnImportScanned');
+    if (btnImport) {
+      btnImport.addEventListener('click', () => {
+        this._sheetItems = this._detectedItems.slice(0, 9).map(it => ({
+          label: (it.fetchedTitle || (it.analysis && it.analysis.displayTitle) || `รายการ #${it.index}`).slice(0, 60),
+          url: it.data
+        }));
+        renderRowsAndPreview();
+        NEXUS.UI.toast(`ดึง ${this._sheetItems.length} รายการจากผลสแกนล่าสุดแล้ว`, 'success');
+      });
+    }
+
     const btnAdd = stage.querySelector('#qruBtnAddSheetRow');
     if (btnAdd) {
       btnAdd.addEventListener('click', () => {
-        if (this._sheetItems.length >= 9) return NEXUS.UI.toast('สร้างแผ่นรวมได้สูงสุด 9 QR ต่อหน้า A4', 'warning');
+        if (this._sheetItems.length >= 9) return NEXUS.UI.toast('เพิ่มได้สูงสุด 9 QR ต่อหน้า A4', 'warning');
         this._sheetItems.push({ label: `รายการที่ ${this._sheetItems.length + 1}`, url: '' });
         renderRowsAndPreview();
       });
@@ -2504,7 +2970,6 @@ NEXUS.MOD_QR_BRIDGE = {
     const valid = this._sheetItems.filter(x => x.url.trim());
     if (valid.length === 0) return NEXUS.UI.toast('กรุณากรอกลิงก์อย่างน้อย 1 รายการก่อนพิมพ์', 'warning');
 
-    // แปลง QR แต่ละใบเป็น DataURL ความละเอียดสูงก่อนเปิดหน้าพิมพ์ A4
     const qrDataList = valid.map((it, idx) => {
       const tmp = document.createElement('div');
       tmp.style.cssText = 'position:fixed;left:-9999px;top:-9999px;';
@@ -2565,7 +3030,7 @@ NEXUS.MOD_QR_BRIDGE = {
             </div>
           `).join('')}
         </main>
-        <footer class="foot">จัดทำโดยระบบ NEXUS Multi-QR ULTRA • สแกนได้พร้อมกันหลายโค้ด</footer>
+        <footer class="foot">จัดทำโดยระบบ NEXUS QR Studio • สแกนได้พร้อมกันหลายโค้ด</footer>
       </div></body></html>`;
 
     const win = window.open('', '_blank');
@@ -2579,57 +3044,136 @@ NEXUS.MOD_QR_BRIDGE = {
     }
   },
 
-  /* ==================== 9. แท็บที่ 4: ประวัติการสแกนออฟไลน์ (History Vault) ==================== */
+  /* ==================== 11. แท็บที่ 4: ประวัติ (Stacked 3-Layer Cards + จัดกลุ่มตามวัน) ==================== */
 
   _renderHistoryTab(stage) {
     const esc = NEXUS.UI.escapeHtml;
-    const list = NEXUS.QR_ENGINE ? NEXUS.QR_ENGINE.getHistory() : [];
+    const allList = NEXUS.QR_ENGINE ? NEXUS.QR_ENGINE.getHistory() : [];
+    const q = String(this._historyQuery || '').trim().toLowerCase();
+    const list = !q ? allList : allList.filter(h => [h.title, h.data, h.categoryLabel].join(' ').toLowerCase().includes(q));
+
+    const secLabelMap = {
+      safe: 'ปลอดภัย',
+      warn: 'ควรตรวจสอบ',
+      danger: 'เสี่ยงอันตราย',
+      info: 'ปกติ'
+    };
+
+    // จัดกลุ่มรายการตามวัน (ปักหมุด / วันนี้ / เมื่อวาน / ก่อนหน้านี้)
+    const todayYmd = this._ymdFromDate(new Date());
+    const yest = new Date(); yest.setDate(yest.getDate() - 1);
+    const yestYmd = this._ymdFromDate(yest);
+
+    const groups = [
+      { key: 'pinned', label: '📌 ปักหมุดไว้', items: [] },
+      { key: 'today',  label: 'วันนี้',       items: [] },
+      { key: 'yest',   label: 'เมื่อวาน',     items: [] },
+      { key: 'older',  label: 'ก่อนหน้านี้',   items: [] }
+    ];
+
+    list.forEach(h => {
+      if (h.pinned) { groups[0].items.push(h); return; }
+      const d = h.scannedAt ? new Date(h.scannedAt) : null;
+      const ymd = (d && !isNaN(d.getTime())) ? this._ymdFromDate(d) : '';
+      if (ymd === todayYmd) groups[1].items.push(h);
+      else if (ymd === yestYmd) groups[2].items.push(h);
+      else groups[3].items.push(h);
+    });
+
+    const groupsHtml = groups
+      .filter(g => g.items.length > 0)
+      .map(g => `
+        <div>
+          <div class="qru-date-group-lbl">${esc(g.label)} (${g.items.length})</div>
+          <div class="qru-cards-col">
+            ${g.items.map(h => {
+              const lvl = h.securityLevel || 'info';
+              const isUrl = h.kind === 'url' || /^https?:\/\//i.test(String(h.data || ''));
+              const timeStr = h.scannedAt ? new Date(h.scannedAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.' : '';
+              return `
+                <article class="qru-stack-card" style="--card-accent:${esc(h.color || '#1d4ed8')};">
+                  <!-- ชั้น 1: หัวข้อเต็มความกว้าง (ไม่โดนบีบแนวตั้งอีกต่อไป!) -->
+                  <div class="qru-card-head">
+                    <div class="qru-card-title-wrap">
+                      <div class="qru-card-title">${h.pinned ? '📌 ' : ''}${esc(h.title || h.data)}</div>
+                      <div class="qru-card-meta">
+                        <span>${esc(h.categoryLabel || 'QR')}</span>
+                        ${timeStr ? `<span>•</span><span>${esc(timeStr)}</span>` : ''}
+                        <span>•</span>
+                        <span class="qru-sec-pill lvl-${esc(lvl)}">${esc(secLabelMap[lvl] || 'ปกติ')}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- ชั้น 2: URL / ข้อความ 1 บรรทัดตัดท้ายสวยงาม -->
+                  <span class="qru-card-url" title="${esc(h.data)}">${esc(isUrl ? this._extractHost(h.data) : h.data)}</span>
+
+                  <!-- ชั้น 3: 3 ปุ่มใหญ่กดง่ายด้วยนิ้วเดียว -->
+                  <div class="qru-card-foot">
+                    ${isUrl ? `
+                      <a href="${esc(h.data)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm qru-act-primary">
+                        <i data-lucide="external-link"></i> เปิด
+                      </a>
+                    ` : `
+                      <button type="button" class="btn btn-primary btn-sm qru-act-primary" data-qhist-bridge="${esc(h.id)}">
+                        <i data-lucide="qr-code"></i> ดู QR
+                      </button>
+                    `}
+                    <button type="button" class="btn btn-outline btn-sm qru-act-copy" data-qhist-copy="${esc(h.id)}">
+                      <i data-lucide="copy"></i> ก๊อป
+                    </button>
+                    <button type="button" class="btn btn-outline btn-sm qru-act-more" data-qhist-more="${esc(h.id)}" title="ตัวเลือกเพิ่มเติม" aria-label="ตัวเลือกเพิ่มเติม">
+                      <i data-lucide="more-horizontal"></i>
+                    </button>
+                  </div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `).join('');
 
     stage.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <span class="text-sm" style="font-weight:700;">ประวัติการสแกนล่าสุดในเครื่อง (${list.length} รายการ)</span>
-          ${list.length > 0 ? `
-            <button type="button" id="qruBtnClearHist" class="btn btn-outline btn-sm" style="color:var(--danger);font-size:0.76rem;">
-              <i data-lucide="trash-2"></i> ล้างรายการที่ไม่ได้ปักหมุด
+        <div class="qru-section-head">
+          <strong>ประวัติล่าสุด (${allList.length})</strong>
+          ${allList.length > 0 ? `
+            <button type="button" id="qruBtnClearHist" class="btn btn-ghost btn-sm" style="color:var(--danger);font-size:0.76rem;padding:4px 8px;">
+              <i data-lucide="trash-2"></i> ล้างทั่วไป
             </button>
           ` : ''}
         </div>
 
+        ${allList.length > 5 ? `
+          <div class="input-with-icon">
+            <i data-lucide="search"></i>
+            <input type="search" id="qruHistSearch" class="form-control" value="${esc(this._historyQuery)}" placeholder="ค้นหาประวัติการสแกน..." />
+          </div>
+        ` : ''}
+
         ${list.length === 0 ? `
           <div class="empty-state" style="padding:28px 14px;">
             <i data-lucide="history"></i>
-            <h3 style="margin-bottom:4px;">ยังไม่มีประวัติการสแกน</h3>
-            <p class="text-xs text-muted">เมื่อสแกน QR Code ระบบจะเก็บประวัติย้อนหลังให้ที่นี่อัตโนมัติ (ทำงานแม้ไม่มีอินเทอร์เน็ต)</p>
+            <h3 style="margin-bottom:4px;">${allList.length === 0 ? 'ยังไม่มีประวัติการสแกน' : 'ไม่พบรายการที่ค้นหา'}</h3>
+            <p class="text-xs text-muted">${allList.length === 0 ? 'เมื่อสแกน QR Code ระบบจะเก็บประวัติย้อนหลังให้ที่นี่อัตโนมัติ' : 'ลองเปลี่ยนคำค้นหาใหม่อีกครั้ง'}</p>
           </div>
-        ` : `
-          <div style="display:flex;flex-direction:column;gap:8px;max-height:450px;overflow-y:auto;">
-            ${list.map(h => `
-              <div class="qru-hit-card" style="--hit-color:${esc(h.color || '#1d4ed8')};">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                  <div style="flex:1;min-width:0;">
-                    <div class="qru-hit-title">${h.pinned ? '📌 ' : ''}${esc(h.title || h.data)}</div>
-                    <div class="qru-hit-sub">${esc(h.data)}</div>
-                    <div class="text-xs text-muted" style="margin-top:2px;">${esc(h.categoryLabel || 'QR')} • ${esc(NEXUS.UI.formatDateTimeTH(h.scannedAt))}</div>
-                  </div>
-                  <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                    ${h.kind === 'url' ? `
-                      <a href="${esc(h.data)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="font-size:0.74rem;padding:4px 9px;">
-                        <i data-lucide="external-link"></i> เปิด
-                      </a>
-                    ` : ''}
-                    <button type="button" class="btn btn-outline btn-sm" data-qhist-bridge="${esc(h.id)}" style="font-size:0.74rem;padding:4px 9px;">QR/พรีวิว</button>
-                    <button type="button" class="btn-icon-sm" data-qhist-copy="${esc(h.id)}" title="คัดลอก"><i data-lucide="copy"></i></button>
-                    <button type="button" class="btn-icon-sm" data-qhist-pin="${esc(h.id)}" title="${h.pinned ? 'เลิกปักหมุด' : 'ปักหมุด'}"><i data-lucide="pin"></i></button>
-                    <button type="button" class="btn-icon-sm" data-qhist-del="${esc(h.id)}" title="ลบ" style="color:var(--danger);"><i data-lucide="trash-2"></i></button>
-                  </div>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        `}
+        ` : groupsHtml}
       </div>
     `;
+
+    const searchInp = stage.querySelector('#qruHistSearch');
+    if (searchInp) {
+      searchInp.addEventListener('input', (e) => {
+        this._historyQuery = e.target.value;
+        this._renderHistoryTab(stage);
+        const again = stage.querySelector('#qruHistSearch');
+        if (again) {
+          again.focus();
+          again.setSelectionRange(again.value.length, again.value.length);
+        }
+        if (window.lucide) window.lucide.createIcons({ nodes: [stage] });
+      });
+    }
 
     const btnClr = stage.querySelector('#qruBtnClearHist');
     if (btnClr && NEXUS.QR_ENGINE) {
@@ -2642,38 +3186,91 @@ NEXUS.MOD_QR_BRIDGE = {
 
     stage.querySelectorAll('[data-qhist-bridge]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const it = list.find(x => x.id === btn.getAttribute('data-qhist-bridge'));
+        const it = allList.find(x => x.id === btn.getAttribute('data-qhist-bridge'));
         if (!it) return;
         this._currentText = it.data;
+        this._currentCaption = it.title || '';
         this._switchTab('bridge');
       });
     });
 
     stage.querySelectorAll('[data-qhist-copy]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const it = list.find(x => x.id === btn.getAttribute('data-qhist-copy'));
+        const it = allList.find(x => x.id === btn.getAttribute('data-qhist-copy'));
         if (it) NEXUS.UI.copyText(it.data, 'คัดลอกเรียบร้อยแล้ว');
       });
     });
 
-    stage.querySelectorAll('[data-qhist-pin]').forEach(btn => {
+    // เมนู "⋯" สำหรับการ์ดประวัติ (ครบทุกฟังก์ชันเดิม 100%)
+    stage.querySelectorAll('[data-qhist-more]').forEach(btn => {
       btn.addEventListener('click', () => {
-        if (!NEXUS.QR_ENGINE) return;
-        NEXUS.QR_ENGINE.togglePinHistory(btn.getAttribute('data-qhist-pin'));
-        this._renderActiveTabBody();
-      });
-    });
+        const it = allList.find(x => x.id === btn.getAttribute('data-qhist-more'));
+        if (!it) return;
+        const isUrl = it.kind === 'url' || /^https?:\/\//i.test(String(it.data || ''));
+        const isImp = NEXUS.AUTH && NEXUS.AUTH.isImpersonating();
 
-    stage.querySelectorAll('[data-qhist-del]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        if (!NEXUS.QR_ENGINE) return;
-        NEXUS.QR_ENGINE.deleteHistoryItem(btn.getAttribute('data-qhist-del'));
-        this._renderActiveTabBody();
+        this._openActionSheet(
+          it.title || it.data,
+          it.data,
+          [
+            {
+              icon: 'qr-code',
+              label: 'สร้างภาพ QR / ดูพรีวิวเว็บ',
+              run: () => {
+                this._currentText = it.data;
+                this._currentCaption = it.title || '';
+                this._bridgePreviewOpen = isUrl;
+                this._switchTab('bridge');
+              }
+            },
+            {
+              icon: 'laptop',
+              label: 'ยิงขึ้นจอคอม (Cloud Clipboard)',
+              disabled: isImp,
+              run: () => this._beamItemsToPc([it])
+            },
+            {
+              icon: 'folder-plus',
+              label: 'เก็บเข้า Smart Vault',
+              disabled: !isUrl || isImp,
+              run: () => this._batchSaveToSmartVault([it])
+            },
+            {
+              icon: 'layout-grid',
+              label: 'เพิ่มเข้าแผ่นรวม QR (A4)',
+              run: () => {
+                this._sheetItems.push({ label: (it.title || this._extractHost(it.data)).slice(0, 60), url: it.data });
+                this._switchTab('sheet');
+                NEXUS.UI.toast('เพิ่มลงแผ่นรวม A4 แล้ว', 'success');
+              }
+            },
+            {
+              icon: 'pin',
+              label: it.pinned ? 'เลิกปักหมุด' : 'ปักหมุดไว้บนสุด',
+              run: () => {
+                if (!NEXUS.QR_ENGINE) return;
+                NEXUS.QR_ENGINE.togglePinHistory(it.id);
+                this._renderActiveTabBody();
+              }
+            },
+            {
+              icon: 'trash-2',
+              label: 'ลบออกจากประวัติ',
+              danger: true,
+              run: () => {
+                if (!NEXUS.QR_ENGINE) return;
+                NEXUS.QR_ENGINE.deleteHistoryItem(it.id);
+                this._renderActiveTabBody();
+                NEXUS.UI.toast('ลบรายการออกจากประวัติแล้ว', 'info');
+              }
+            }
+          ]
+        );
       });
     });
   },
 
-  /* ==================== 10. Helpers ==================== */
+  /* ==================== 12. Helpers ==================== */
 
   _findDetected(uid) {
     return this._detectedItems.find(x => x.uid === uid) || null;
@@ -2683,12 +3280,16 @@ NEXUS.MOD_QR_BRIDGE = {
     return this._detectedItems.filter(it => this._selectedUids.has(it.uid));
   },
 
+  _ymdFromDate(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  },
+
   _extractHost(rawUrl) {
     try {
       const u = new URL(rawUrl);
       return u.hostname + (u.pathname && u.pathname !== '/' ? u.pathname.replace(/\/$/, '') : '');
     } catch (e) {
-      return String(rawUrl || '').slice(0, 48);
+      return String(rawUrl || '').slice(0, 56);
     }
   }
 };
