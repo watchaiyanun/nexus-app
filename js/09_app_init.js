@@ -1,5 +1,5 @@
 /**
- * js/09_app_init.js (v8.3 — Phase 4 GP7 Career & A4 Builder Diagnostics + Quick /gp7 Command)
+ * js/09_app_init.js (v8.4 — Fix Boot Diagnostic Block + Phase 4 GP7 Career & A4 Builder + Quick /gp7 Command)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
  * - [ใหม่] ตรวจสุขภาพไฟล์ประวัติ ก.พ.7 และตัวจัดเล่ม A4 (js/07d_mod_pin_career.js, js/07e_mod_pin_career_a4.js)
  * - [ใหม่] เพิ่มคำสั่งด่วน /gp7 ทั้งในแถบค้นหากลางและ Spotlight เพื่อสลับเข้าแท็บ ก.พ.7 & อบรม (ยังคงล็อกด้วย PIN ตามมาตรฐาน PDPA)
@@ -2493,6 +2493,12 @@ NEXUS.APP = {
 
     // ตรวจไฟล์ส่วนขยายหน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js และ js/03c_mod_home_datehub.js)
     if ((!NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME._renderPortalHomeCard !== 'function') && !failedFiles.includes('js/03b_mod_home_widgets.js')) {
+      failedFiles.push('js/03b_mod_home_widgets.js');
+    }
+    if ((!NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME.openDateHubModal !== 'function') && !failedFiles.includes('js/03c_mod_home_datehub.js')) {
+      failedFiles.push('js/03c_mod_home_datehub.js');
+    }
+
     // ตรวจไฟล์ส่วนขยายคลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js, js/07c_mod_pin_finance.js, js/07d_mod_pin_career.js และ js/07e_mod_pin_career_a4.js)
     if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openDocPreview !== 'function' || typeof NEXUS.MOD_PIN.openFormModal !== 'function') && !failedFiles.includes('js/07b_mod_pin_forms.js')) {
       failedFiles.push('js/07b_mod_pin_forms.js');
