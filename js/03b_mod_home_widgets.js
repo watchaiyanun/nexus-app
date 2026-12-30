@@ -1,17 +1,10 @@
 /**
- * js/03b_mod_home_widgets.js (v8.7 — Complete Edition: Quick Capture + Modern Focus Checklist v8.7 + Portal Hub แบบ A)
- * ฉบับเต็มสมบูรณ์พร้อมใช้งาน ไม่ตัดทอน (ต้องโหลดต่อจาก js/03_mod_home.js ใน index.html)
+ * js/03b_mod_home_widgets.js (v8.8 — แยกหน้าที่ชัดเจน: บันทึกด่วน โน้ต/คลัง/คลิปบอร์ด + Quick Checklist + Portal Hub แบบ A)
+ * ส่วนขยายของ NEXUS.MOD_HOME (ต้องโหลดต่อจาก js/03_mod_home.js ใน index.html)
  * ประกอบด้วยครบทั้ง 3 วิดเจ็ตหลักของหน้าแรก NEXUS:
- *   1. Quick Capture Bar (Segmented Control: Checklist / โน้ต / คลังเอกสาร / คลิปบอร์ดข้ามเครื่อง)
- *   2. Quick Checklist โฉมใหม่ (v8.7 — Modern Focus Edition):
- *      - วงแหวนความคืบหน้าสด (Animated Progress Ring) + ปุ่ม "ส่ง LINE" 1 คลิก
- *      - แท็บโฟกัส 3 มุมมอง: ค้างทำ | ด่วน/วันนี้ | เสร็จแล้ว
- *      - ช่องเพิ่มงานเร็วแบบ Progressive Disclosure (แตะพิมพ์แล้วกางชิปเลือกความด่วน/วันส่ง 1 แตะ + รองรับ !ด่วน @วันนี้ และวางหลายบรรทัด)
- *      - แถวงาน 2 ชั้นกดง่ายบนมือถือ + แก้ไขด่วนในบรรทัด (Inline Edit) + เมนู ⋯ Action Sheet (แก้/ปรับความด่วน/โยนลง Google Calendar/ก๊อป/ลบ)
- *      - คุมความยาวหน้าแรกอัตโนมัติ (แสดง 5 งานสำคัญสุด + ปุ่มแสดงเพิ่ม) + แถบ Undo 4.5 วินาทีกันมือลั่น
- *   3. ศูนย์รวมระบบงานด่วนแบบ A (Flagship Scalable Portal Hub — รองรับ 50+ ระบบโดยหน้าแรกไม่ยาว):
- *      - แท็บแรก "📌 ด่วน" (ปักหมุด + ใช้ล่าสุด) + แท็บ "ทั้งหมด" ปัดซ้าย-ขวาแยกหมวดบนมือถือ + สลับตาราง 2 คอลัมน์ / รายการ
- *      - ช่องกรองชื่อระบบอัตโนมัติเมื่อมี > 8 ระบบ + แทนที่ไอคอนลูกโลกสีเทาเบลอด้วย 2.5D Squircle คมชัด
+ *   1. บันทึกด่วน (Quick Capture): เก็บข้อมูลเข้า โน้ต / คลังเอกสาร / คลิปบอร์ดข้ามเครื่อง (แยกจากงานที่ต้องทำชัดเจน)
+ *   2. งานที่ต้องทำ (Quick Checklist): เพิ่มงาน ติ๊กติดตามงาน วางหลายบรรทัด สรุป LINE และโยนลง Google Calendar
+ *   3. ศูนย์รวมระบบงานด่วนแบบ A (Flagship Scalable Portal Hub)
  */
 window.NEXUS = window.NEXUS || {};
 NEXUS.MOD_HOME = NEXUS.MOD_HOME || {};
@@ -966,9 +959,7 @@ Object.assign(NEXUS.MOD_HOME, {
       }
     `;
     document.head.appendChild(style);
-  },
-
-  /* ==================== 1. QUICK CAPTURE BAR (บันทึกด่วนข้ามโมดูล) ==================== */
+  /* ==================== 1. QUICK CAPTURE BAR (บันทึกด่วน: โน้ต / คลัง / คลิปบอร์ด) ==================== */
 
   _renderQuickCaptureWidget(captureTargets, isImp) {
     const esc = NEXUS.UI.escapeHtml;
@@ -978,13 +969,19 @@ Object.assign(NEXUS.MOD_HOME, {
 
     const needsTitle = active.key === 'note' || active.key === 'vault';
     const currentClip = this._getCloudScratchpadText();
+    const footHint = active.key === 'scratchpad'
+      ? 'ซิงก์ข้ามคอม ↔ มือถือทันที'
+      : (active.key === 'vault' ? 'ตรวจจับลิงก์/ข้อความและเก็บเข้าคลังอัตโนมัติ' : 'บันทึกลงสมุดโน้ตส่วนตัวทันที');
 
     return `
       <section class="nx-card nx-widget-card" id="homeQuickCaptureCard">
-        <div class="nx-card-head">
+        <div class="nx-card-head" style="margin-bottom:10px;">
           <div class="nx-card-title-group">
             <span class="nx-title-ico ico-gold"><i data-lucide="zap"></i></span>
-            <h3 class="nx-card-title">บันทึกด่วน</h3>
+            <div>
+              <h3 class="nx-card-title" style="margin:0;">บันทึกด่วน</h3>
+              <div class="text-xs text-muted">เก็บโน้ต • ลิงก์คลัง • คลิปบอร์ด</div>
+            </div>
           </div>
           <span class="text-xs text-muted">Ctrl+Enter เพื่อส่ง</span>
         </div>
@@ -1025,11 +1022,7 @@ Object.assign(NEXUS.MOD_HOME, {
           >${esc(this._captureText || '')}</textarea>
 
           <div class="nx-qc-foot">
-            <span class="text-xs text-muted">
-              ${active.key === 'checklist'
-                ? 'ขึ้นบรรทัดใหม่ = แตกเป็นหลายข้ออัตโนมัติ'
-                : (active.key === 'scratchpad' ? 'ซิงก์ข้ามคอม ↔ มือถือทันที' : 'บันทึกลง Google Sheets อัตโนมัติ')}
-            </span>
+            <span class="text-xs text-muted">${esc(footHint)}</span>
 
             <button
               type="submit"
@@ -1136,29 +1129,9 @@ Object.assign(NEXUS.MOD_HOME, {
     if (btnSub) btnSub.disabled = true;
 
     try {
-      const target = this._captureTarget || 'checklist';
+      const target = this._captureTarget || (captureTargets && captureTargets[0] && captureTargets[0].key) || 'note';
 
-      if (target === 'checklist') {
-        const lines = rawText.split(/\r?\n/).map(s => s.replace(/^[-•*\d.)\s\[\]xX]+/, '').trim()).filter(Boolean);
-        if (lines.length === 0) return;
-        const list = [...this._getChecklist()];
-        const nowIso = new Date().toISOString();
-
-        lines.reverse().forEach((line, idx) => {
-          const parsed = this._parseQuickTaskLine(line);
-          list.unshift({
-            id: 'cl_' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1000),
-            text: parsed.text,
-            done: false,
-            priority: parsed.priority,
-            dueDate: parsed.dueDate,
-            createdAt: nowIso
-          });
-        });
-
-        await this._saveChecklist(list);
-        NEXUS.UI.toast(`เพิ่มลงงานที่ต้องทำแล้ว ${lines.length} รายการ`, 'success');
-      } else if (target === 'note') {
+      if (target === 'note') {
         NEXUS.UI.showLoading('กำลังบันทึกโน้ตลง Google Sheets...');
         const firstLine = rawText.split(/\r?\n/)[0].trim().slice(0, 80);
         const title = rawTitle || firstLine || 'บันทึกด่วน';
@@ -1342,7 +1315,7 @@ Object.assign(NEXUS.MOD_HOME, {
               type="text"
               id="homeClNewInput"
               class="nx-cl-add-input"
-              placeholder="+ พิมพ์งานที่ต้องทำ..."
+              placeholder="+ พิมพ์งานที่ต้องทำ (วางหลายบรรทัดได้)..."
             />
             <button type="submit" id="btnHomeClAddSubmit" class="btn btn-primary btn-sm" style="height:32px;padding:0 12px;border-radius:9px;flex-shrink:0;">
               <i data-lucide="plus"></i> เพิ่ม
