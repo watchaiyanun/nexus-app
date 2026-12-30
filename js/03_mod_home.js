@@ -1,15 +1,15 @@
 /**
- * js/03_mod_home.js (v8.5 — Modular Split 1/3: Core Layout, Command Hero, Omnibox & Calendar)
+ * js/03_mod_home.js (v8.6 — แยกหน้าที่ชัดเจน: บันทึกด่วน = โน้ต/คลัง/คลิปบอร์ด | งานที่ต้องทำ = Checklist)
  * แกนหลักของหน้าแรกผู้บริหาร NEXUS (Command Center)
  * ทำงานร่วมกับไฟล์ย่อยอีก 2 ไฟล์ (โหลดต่อท้ายใน index.html):
- *   - js/03b_mod_home_widgets.js : Quick Capture, Agile Checklist และ ศูนย์รวมระบบงานด่วน (Portal Hub)
+ *   - js/03b_mod_home_widgets.js : Quick Capture (โน้ต/คลัง/คลิปบอร์ด), Quick Checklist v8.8 และ ศูนย์รวมระบบงานด่วน
  *   - js/03c_mod_home_datehub.js : ศูนย์ข้อมูลวันที่ (วันเงินเดือนตำรวจ 1 รอบ + ตัวแปลง พ.ศ. ↔ ค.ศ.)
  */
 window.NEXUS = window.NEXUS || {};
 
 NEXUS.MOD_HOME = Object.assign(NEXUS.MOD_HOME || {}, {
   // สถานะร่วมสำหรับวิดเจ็ตในหน้าแรก
-  _captureTarget: 'checklist',
+  _captureTarget: 'note',
   _captureText: '',
   _captureTitle: '',
   _captureExpanded: false,
@@ -2245,20 +2245,20 @@ NEXUS.MOD_HOME = Object.assign(NEXUS.MOD_HOME || {}, {
     const arr = [];
     if (canChecklist) {
       arr.push({
-        key: 'checklist', label: 'Checklist', icon: 'check-square', actionLabel: 'เพิ่มงาน',
-        placeholder: 'พิมพ์งานที่ต้องทำ (ใส่ !ด่วน หรือ @วันนี้ ได้ • ขึ้นบรรทัดใหม่ = เพิ่มหลายข้อ)...'
-      });
-    }
+  _getAvailableCaptureTargets({ canNotes, canVault, canMiniUtils }) {
+    // แยกหน้าที่ชัดเจน: กล่อง "บันทึกด่วน" ใช้เก็บข้อมูล (โน้ต / คลังเอกสาร / คลิปบอร์ดข้ามเครื่อง)
+    // ส่วนการเพิ่มและติดตามงานทั้งหมดอยู่ในกล่อง "งานที่ต้องทำ (Quick Checklist)" ที่เดียว
+    const arr = [];
     if (canNotes) {
       arr.push({
         key: 'note', label: 'โน้ต', icon: 'notebook-pen', actionLabel: 'บันทึกโน้ต',
-        placeholder: 'จดบันทึกงานหรือไอเดียลงสมุดโน้ตทันที...'
+        placeholder: 'จดบันทึกงาน ประชุม หรือไอเดียลงสมุดโน้ตทันที...'
       });
     }
     if (canVault) {
       arr.push({
         key: 'vault', label: 'คลัง', icon: 'folder-kanban', actionLabel: 'เก็บลงคลัง',
-        placeholder: 'วางลิงก์ https://... หรือข้อความเก็บเข้าคลัง...'
+        placeholder: 'วางลิงก์ https://... หรือข้อความเก็บเข้าคลังเอกสาร...'
       });
     }
     if (canMiniUtils) {
