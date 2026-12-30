@@ -159,121 +159,112 @@
     html[data-theme="dark"] .nx-boot-search {
       background: rgba(15, 23, 42, 0.88);
       border: 1px solid rgba(148, 163, 184, 0.2);
+  <!-- Inline Critical CSS: ป้องกันหน้าขาว + พื้นหลังน้ำเงินเต็มจอ + สไตล์ 2 โลโก้ N วงล้อแสง 3 มิติ + วงแสงซิงก์มุมซ้ายบน -->
+  <style>
+    html, body {
+      background-color: #eef2f7;
     }
-    .nx-boot-qr-pill {
-      padding: 4px 10px;
-      border-radius: 8px;
-      background: #0f2544;
-      color: #fde68a;
-      font-size: 0.72rem;
-      font-weight: 700;
+    html[data-theme="dark"],
+    html[data-theme="dark"] body {
+      background-color: #0b1120;
+      color: #f8fafc;
     }
-
-    .nx-boot-skel-body {
-      flex: 1;
-      width: 100%;
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      opacity: 0.72;
-      filter: blur(1px);
-    }
-    .nx-boot-skel-card {
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 16px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    html[data-theme="dark"] .nx-boot-skel-card {
-      background: #111c33;
-      border-color: #1e293b;
-    }
-    .nx-boot-bar {
-      height: 12px;
-      border-radius: 99px;
-      background: linear-gradient(90deg, #e2e8f0 25%, #f8fafc 50%, #e2e8f0 75%);
-      background-size: 200% 100%;
-      animation: nxBootShimmer 1.3s ease-in-out infinite;
-    }
-    html[data-theme="dark"] .nx-boot-bar {
-      background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%);
-      background-size: 200% 100%;
-    }
-    .nx-boot-sq-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .nx-boot-sq {
-      height: 54px;
-      border-radius: 14px;
-      background: linear-gradient(90deg, #e2e8f0 25%, #f8fafc 50%, #e2e8f0 75%);
-      background-size: 200% 100%;
-      animation: nxBootShimmer 1.3s ease-in-out infinite;
-    }
-    html[data-theme="dark"] .nx-boot-sq {
-      background: linear-gradient(90deg, #1e293b 25%, #334155 50%, #1e293b 75%);
-      background-size: 200% 100%;
+    /* กันขอบขาวแม้แต่เฟรมแรกตอนเปิดแอป ให้เป็นสีน้ำเงินกรมท่าเต็มจอทันที */
+    html.nexus-boot-active,
+    html.nexus-boot-active body {
+      background-color: #091733 !important;
+      overflow: hidden;
     }
 
-    /* ==================== STYLE 2: 3D GYROSCOPE ORBITAL RINGS OVERLAY ==================== */
-    .nx-boot-orb-backdrop {
+    html.nexus-boot-auth #loginOverlay {
+      display: none !important;
+    }
+
+    /* ซ่อน Topbar สีขาวเดิมในทุกหน้าของแอป ใช้หัว Executive Navy & Gold ชุดเดียวกันทั้งหมด */
+    .topbar,
+    header.topbar,
+    .nx-subpage-topbar {
+      display: none !important;
+    }
+
+    /* ==================== FULL-SCREEN NAVY 3D GYROSCOPE BOOT OVERLAY (0.00s) ==================== */
+    #nexusBootOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+      background: radial-gradient(circle at 50% 42%, #132a57 0%, #091733 58%, #050c1d 100%);
+      color: #ffffff;
+      font-family: 'Prompt', 'Sarabun', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+      opacity: 1;
+      transform: scale(1);
+      transition: opacity 0.34s ease, transform 0.34s ease;
+    }
+    html.nexus-boot-active #nexusBootOverlay {
+      display: flex;
+    }
+    #nexusBootOverlay.is-exiting {
+      opacity: 0;
+      transform: scale(1.03);
+      pointer-events: none;
+    }
+
+    /* ลายตารางบางๆ สไตล์ Command Center เต็มจอเหมือนภาพตัวอย่าง */
+    .nx-boot-grid-bg {
       position: absolute;
       inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: radial-gradient(circle at 50% 45%, rgba(9, 23, 51, 0.34) 0%, rgba(6, 15, 36, 0.56) 100%);
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
-      padding: 20px;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 32px 32px;
+      -webkit-mask-image: radial-gradient(circle at 50% 45%, #000000 38%, transparent 88%);
+      mask-image: radial-gradient(circle at 50% 45%, #000000 38%, transparent 88%);
+      pointer-events: none;
     }
-    .nx-boot-orb-card {
-      padding: 24px 30px 20px;
-      border-radius: 26px;
-      background: rgba(9, 23, 51, 0.90);
-      border: 1.5px solid rgba(251, 191, 36, 0.34);
-      box-shadow: 0 24px 56px rgba(6, 15, 36, 0.46), inset 0 1px 1px rgba(255, 255, 255, 0.16);
+
+    .nx-boot-center {
+      position: relative;
+      z-index: 2;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
-      color: #ffffff;
-      min-width: 230px;
+      text-align: center;
     }
+
+    /* ==================== STYLE 2: 3D GYROSCOPE ORBITAL RINGS (FULL-SCREEN SCALE) ==================== */
     .nx-gyro-scene {
       position: relative;
-      width: 142px;
-      height: 142px;
-      perspective: 900px;
+      width: 184px;
+      height: 184px;
+      perspective: 920px;
       display: flex;
       align-items: center;
       justify-content: center;
+      margin-bottom: 18px;
     }
     .nx-gyro-halo {
       position: absolute;
-      width: 96px;
-      height: 96px;
+      width: 124px;
+      height: 124px;
       border-radius: 50%;
-      background: radial-gradient(circle, rgba(251, 191, 36, 0.32) 0%, rgba(56, 189, 248, 0.16) 52%, transparent 74%);
-      filter: blur(8px);
+      background: radial-gradient(circle, rgba(251, 191, 36, 0.28) 0%, rgba(56, 189, 248, 0.16) 52%, transparent 74%);
+      filter: blur(10px);
       animation: nxBootBreath 2.3s ease-in-out infinite;
     }
     .nx-gyro-core {
       position: relative;
       z-index: 3;
-      width: 72px;
-      height: 72px;
-      border-radius: 20px;
-      background: linear-gradient(145deg, #1b3b75 0%, #091733 72%);
-      border: 1.5px solid rgba(251, 191, 36, 0.72);
-      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.48), inset 0 1px 2px rgba(255, 255, 255, 0.36);
+      width: 88px;
+      height: 88px;
+      border-radius: 23px;
+      background: linear-gradient(145deg, #1d3d78 0%, #0b1b3d 68%, #071229 100%);
+      border: 2px solid rgba(251, 191, 36, 0.78);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.52), inset 0 1px 2px rgba(255, 255, 255, 0.36);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -281,17 +272,17 @@
     }
     .nx-gyro-letter {
       font-family: 'Prompt', sans-serif;
-      font-size: 2.35rem;
+      font-size: 2.85rem;
       font-weight: 800;
       background: linear-gradient(180deg, #fffbeb 0%, #fbbf24 55%, #d97706 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
-      filter: drop-shadow(0 3px 10px rgba(217, 119, 6, 0.5));
+      filter: drop-shadow(0 4px 12px rgba(217, 119, 6, 0.5));
       user-select: none;
     }
     .nx-orbit-track {
       position: absolute;
-      inset: 5px;
+      inset: 6px;
       transform-style: preserve-3d;
       pointer-events: none;
     }
@@ -307,7 +298,7 @@
       position: absolute;
       inset: 0;
       border-radius: 50%;
-      padding: 3px;
+      padding: 3.5px;
       background: conic-gradient(
         from 0deg,
         rgba(251, 191, 36, 0.08) 0deg,
@@ -316,8 +307,8 @@
         #ffffff 350deg,
         transparent 360deg
       );
-      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px));
-      mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px));
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
       animation: nxBootSpin 1.65s linear infinite;
       filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.85));
     }
@@ -341,35 +332,44 @@
     .nx-orbit-spark::before {
       content: '';
       position: absolute;
-      top: -3px;
+      top: -3.5px;
       left: 50%;
-      width: 8px;
-      height: 8px;
-      margin-left: -4px;
+      width: 9px;
+      height: 9px;
+      margin-left: -4.5px;
       border-radius: 50%;
       background: #ffffff;
-      box-shadow: 0 0 11px 3px #fbbf24;
+      box-shadow: 0 0 13px 3.5px #fbbf24;
     }
     .nx-orbit-track.t2 .nx-orbit-spark {
       animation: nxBootSpinRev 2.15s linear infinite;
     }
     .nx-orbit-track.t2 .nx-orbit-spark::before {
       top: auto;
-      bottom: -3px;
-      box-shadow: 0 0 11px 3px #38bdf8;
+      bottom: -3.5px;
+      box-shadow: 0 0 13px 3.5px #38bdf8;
     }
     .nx-boot-brand-txt {
-      font-size: 1rem;
+      font-size: 1.48rem;
       font-weight: 800;
-      letter-spacing: 0.14em;
+      letter-spacing: 0.18em;
       color: #ffffff;
-      margin-top: 2px;
+      line-height: 1.2;
+      padding-left: 0.18em;
+    }
+    .nx-boot-sub-txt {
+      font-size: 0.76rem;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      margin-top: 5px;
     }
     .nx-boot-status-txt {
       font-size: 0.76rem;
       font-weight: 600;
       color: #fde68a;
-      opacity: 0.95;
+      margin-top: 22px;
+      opacity: 0.9;
     }
 
     /* ==================== HEADER SYNC LIGHT RING (วงแสงวิ่งรอบตัว N มุมซ้ายบนตอนซิงก์) ==================== */
@@ -475,63 +475,29 @@
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 </head>
 <body>
-  <!-- ==================== 0. ฉากเปิดแอป สูตร A (Skeleton + โลโก้ N วงล้อแสง 3 มิติ สไตล์ 2) ==================== -->
+  <!-- ==================== 0. ฉากเปิดแอป สูตร A (พื้นหลังน้ำเงินเต็มจอ + ลายตาราง + โลโก้ N วงล้อแสง 3 มิติ) ==================== -->
   <div id="nexusBootOverlay" aria-live="polite" aria-label="กำลังเปิดระบบ NEXUS">
-    <div class="nx-boot-hero">
-      <div class="nx-boot-hero-row">
-        <div class="nx-boot-brand">
-          <div class="nx-boot-mini-n">N</div>
-          <div>
-            <div style="font-weight:800;font-size:1rem;line-height:1.1;">NEXUS</div>
-            <div style="font-size:0.7rem;color:#cbd5e1;margin-top:2px;">Executive Command Center</div>
-          </div>
-        </div>
-      </div>
-      <div class="nx-boot-search">
-        <span>ค้นหาระบบ, เครื่องมือ, เอกสาร, สถิติ...</span>
-        <span class="nx-boot-qr-pill">QR</span>
-      </div>
-    </div>
+    <div class="nx-boot-grid-bg" aria-hidden="true"></div>
 
-    <div class="nx-boot-skel-body" aria-hidden="true">
-      <div class="nx-boot-skel-card">
-        <div class="nx-boot-bar" style="width:62%;"></div>
-        <div class="nx-boot-bar" style="width:42%;height:9px;"></div>
-      </div>
-      <div class="nx-boot-skel-card">
-        <div class="nx-boot-bar" style="width:78%;"></div>
-        <div class="nx-boot-bar" style="width:100%;height:36px;border-radius:10px;"></div>
-      </div>
-      <div class="nx-boot-skel-card">
-        <div class="nx-boot-bar" style="width:36%;"></div>
-        <div class="nx-boot-sq-grid">
-          <div class="nx-boot-sq"></div>
-          <div class="nx-boot-sq"></div>
-          <div class="nx-boot-sq"></div>
-          <div class="nx-boot-sq"></div>
+    <div class="nx-boot-center">
+      <div class="nx-gyro-scene" aria-hidden="true">
+        <div class="nx-gyro-halo"></div>
+        <div class="nx-orbit-track t1">
+          <div class="nx-orbit-ring"></div>
+          <div class="nx-orbit-spark"></div>
+        </div>
+        <div class="nx-orbit-track t2">
+          <div class="nx-orbit-ring"></div>
+          <div class="nx-orbit-spark"></div>
+        </div>
+        <div class="nx-gyro-core">
+          <span class="nx-gyro-letter">N</span>
         </div>
       </div>
-    </div>
 
-    <div class="nx-boot-orb-backdrop">
-      <div class="nx-boot-orb-card">
-        <div class="nx-gyro-scene" aria-hidden="true">
-          <div class="nx-gyro-halo"></div>
-          <div class="nx-orbit-track t1">
-            <div class="nx-orbit-ring"></div>
-            <div class="nx-orbit-spark"></div>
-          </div>
-          <div class="nx-orbit-track t2">
-            <div class="nx-orbit-ring"></div>
-            <div class="nx-orbit-spark"></div>
-          </div>
-          <div class="nx-gyro-core">
-            <span class="nx-gyro-letter">N</span>
-          </div>
-        </div>
-        <div class="nx-boot-brand-txt">NEXUS</div>
-        <div id="nxBootStatusText" class="nx-boot-status-txt">กำลังเปิดศูนย์บัญชาการ...</div>
-      </div>
+      <div class="nx-boot-brand-txt">NEXUS</div>
+      <div class="nx-boot-sub-txt">EXECUTIVE COMMAND CENTER</div>
+      <div id="nxBootStatusText" class="nx-boot-status-txt">กำลังเปิดศูนย์บัญชาการ...</div>
     </div>
   </div>
 
