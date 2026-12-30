@@ -1,19 +1,21 @@
 /**
- * js/03b_mod_home_widgets.js (v8.8 — แยกหน้าที่ชัดเจน: บันทึกด่วน โน้ต/คลัง/คลิปบอร์ด + Quick Checklist + Portal Hub แบบ A)
+ * js/03b_mod_home_widgets.js (v8.8 — ฉบับเต็มไม่ตัดทอน)
  * ส่วนขยายของ NEXUS.MOD_HOME (ต้องโหลดต่อจาก js/03_mod_home.js ใน index.html)
  * ประกอบด้วยครบทั้ง 3 วิดเจ็ตหลักของหน้าแรก NEXUS:
- *   1. บันทึกด่วน (Quick Capture): เก็บข้อมูลเข้า โน้ต / คลังเอกสาร / คลิปบอร์ดข้ามเครื่อง (แยกจากงานที่ต้องทำชัดเจน)
- *   2. งานที่ต้องทำ (Quick Checklist): เพิ่มงาน ติ๊กติดตามงาน วางหลายบรรทัด สรุป LINE และโยนลง Google Calendar
- *   3. ศูนย์รวมระบบงานด่วนแบบ A (Flagship Scalable Portal Hub)
+ *   1. บันทึกด่วน (Quick Capture): แยกหน้าที่ชัดเจนสำหรับเก็บข้อมูลเข้า โน้ต / คลังเอกสาร / คลิปบอร์ดข้ามเครื่อง
+ *   2. งานที่ต้องทำ (Quick Checklist Modern Focus): วงแหวนความคืบหน้า, แท็บโฟกัส 3 มุมมอง, ชิปเลือกความด่วน/วันส่ง,
+ *      วางหลายบรรทัดแตกข้ออัตโนมัติ, แก้ไขด่วนในบรรทัด, เมนู ⋯ (โยนลง Google Calendar ได้), แถบ Undo 4.5 วิ และปุ่มส่ง LINE
+ *   3. ศูนย์รวมระบบงานด่วนแบบ A (Flagship Scalable Portal Hub): แท็บเริ่มต้น 📌 ด่วน/ใช้บ่อย, สไลด์แนวนอนในแท็บทั้งหมด,
+ *      สลับมุมมองตาราง 2 คอลัมน์/รายการ, ปุ่มแสดงเพิ่ม ▾, ช่องกรองชื่ออัตโนมัติ และแก้ไอคอนลูกโลกสีเทาเบลอ 100%
  */
 window.NEXUS = window.NEXUS || {};
 NEXUS.MOD_HOME = NEXUS.MOD_HOME || {};
 
 Object.assign(NEXUS.MOD_HOME, {
-  // สถานะ Quick Capture
+  // สถานะ Quick Capture (บันทึกด่วน)
   _captureSubmitting: false,
 
-  // สถานะ Quick Checklist v8.7 (Modern Focus)
+  // สถานะ Quick Checklist (Modern Focus)
   _clDraftPriority: 'normal', // 'normal' | 'high' | 'urgent'
   _clDraftDueDate: '',        // '' | 'YYYY-MM-DD'
   _clAddBarExpanded: false,
@@ -28,16 +30,17 @@ Object.assign(NEXUS.MOD_HOME, {
   _portalExpandedMap: {},
   _portalPageSize: 6,
 
-  /* ==================== 0. Scoped CSS (Quick Capture + Checklist v8.7 + Portal Hub แบบ A) ==================== */
+  /* ==================== 0. Scoped CSS (Quick Capture + Checklist + Portal Hub แบบ A) ==================== */
 
   _injectPortalWidgetStylesOnce() {
+    if (document.getElementById('nxHomeWidgetsV88Styles')) return;
     ['nxHomePortalV85Styles', 'nxHomePortalV86Styles', 'nxHomeWidgetsV87Styles'].forEach(oldId => {
       const el = document.getElementById(oldId);
       if (el) el.remove();
     });
 
     const style = document.createElement('style');
-    style.id = 'nxHomeWidgetsV87Styles';
+    style.id = 'nxHomeWidgetsV88Styles';
     style.textContent = `
       /* ==================== 1. QUICK CAPTURE BAR ==================== */
       .nx-qc-seg {
@@ -142,7 +145,7 @@ Object.assign(NEXUS.MOD_HOME, {
         text-overflow: ellipsis;
       }
 
-      /* ==================== 2. QUICK CHECKLIST v8.7 (MODERN FOCUS) ==================== */
+      /* ==================== 2. QUICK CHECKLIST (MODERN FOCUS) ==================== */
       .nx-cl-head-left {
         display: flex;
         align-items: center;
@@ -959,6 +962,8 @@ Object.assign(NEXUS.MOD_HOME, {
       }
     `;
     document.head.appendChild(style);
+  },
+
   /* ==================== 1. QUICK CAPTURE BAR (บันทึกด่วน: โน้ต / คลัง / คลิปบอร์ด) ==================== */
 
   _renderQuickCaptureWidget(captureTargets, isImp) {
@@ -1189,7 +1194,13 @@ Object.assign(NEXUS.MOD_HOME, {
       this._captureText = '';
       this._captureTitle = '';
       this._haptic();
-      this._refreshQuickCaptureCardDom(captureTargets);
+
+      // อัปเดตการ์ดสมุดโน้ตล่าสุด / คลังเอกสารล่าสุดทันทีเมื่อบันทึกเข้าโน้ตหรือคลัง
+      if ((target === 'note' || target === 'vault') && typeof this.render === 'function') {
+        this.render();
+      } else {
+        this._refreshQuickCaptureCardDom(captureTargets);
+      }
     } catch (err) {
       NEXUS.UI.toast(err.message || 'บันทึกด่วนไม่สำเร็จ', 'error');
     } finally {
@@ -1209,7 +1220,7 @@ Object.assign(NEXUS.MOD_HOME, {
     return '';
   },
 
-  /* ==================== 2. QUICK CHECKLIST v8.7 (MODERN FOCUS EDITION) ==================== */
+  /* ==================== 2. QUICK CHECKLIST (MODERN FOCUS EDITION) ==================== */
 
   _renderInteractiveChecklistWidget(allChecklist, isImp, canCalendar) {
     return `
