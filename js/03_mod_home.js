@@ -33,7 +33,7 @@ NEXUS.MOD_HOME = Object.assign(NEXUS.MOD_HOME || {}, {
   _walletRadarUnsupported: false,
 
   // สถานะแท็บหมวดหมู่ของวิดเจ็ต "ศูนย์รวมระบบงานด่วน"
-  _portalCatFilter: 'all',
+  _portalCatFilter: 'quick',
 
   TH_DAYS_FULL: ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'],
   TH_MONTHS_FULL: [
@@ -349,7 +349,7 @@ NEXUS.MOD_HOME = Object.assign(NEXUS.MOD_HOME || {}, {
     const todayStats = calToday.stats || { freeHours: 8.5, totalHours: 0 };
 
     const dockItems = this._resolveDockItems();
-    const captureTargets = this._getAvailableCaptureTargets({ canChecklist, canNotes, canVault, canMiniUtils });
+    const captureTargets = this._getAvailableCaptureTargets({ canNotes, canVault, canMiniUtils });
     if (captureTargets.length > 0 && !captureTargets.some(t => t.key === this._captureTarget)) {
       this._captureTarget = captureTargets[0].key;
     }
@@ -2241,10 +2241,6 @@ NEXUS.MOD_HOME = Object.assign(NEXUS.MOD_HOME || {}, {
     return 'พร้อมใช้งาน';
   },
 
-  _getAvailableCaptureTargets({ canChecklist, canNotes, canVault, canMiniUtils }) {
-    const arr = [];
-    if (canChecklist) {
-      arr.push({
   _getAvailableCaptureTargets({ canNotes, canVault, canMiniUtils }) {
     // แยกหน้าที่ชัดเจน: กล่อง "บันทึกด่วน" ใช้เก็บข้อมูล (โน้ต / คลังเอกสาร / คลิปบอร์ดข้ามเครื่อง)
     // ส่วนการเพิ่มและติดตามงานทั้งหมดอยู่ในกล่อง "งานที่ต้องทำ (Quick Checklist)" ที่เดียว
