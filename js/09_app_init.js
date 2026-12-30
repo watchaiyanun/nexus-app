@@ -1,17 +1,13 @@
 /**
- * js/09_app_init.js (v8.5 — Multi-QR ULTRA Engine Diagnostics + Phase 4 GP7 Career & A4 Builder)
+ * js/09_app_init.js (v8.6 — Formula A Instant Optimistic Boot + 3D Gyroscope Dismiss + Header Sync Light Ring)
  * ศูนย์รวมตัวช่วยส่วนติดต่อผู้ใช้ (NEXUS.UI) + ตัวควบคุมหลักของแอป (NEXUS.APP)
- * - [ใหม่] ตรวจสุขภาพไฟล์เครื่องยนต์ Multi-QR ULTRA (js/12b_qr_engine_pro.js) และอัปเดตคำสั่งด่วน /qr
- * - ตรวจสุขภาพไฟล์ประวัติ ก.พ.7 และตัวจัดเล่ม A4 (js/07d_mod_pin_career.js, js/07e_mod_pin_career_a4.js)
- * - ตรวจสุขภาพไฟล์คลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js, js/07c_mod_pin_finance.js) และคำสั่งด่วน /finance
- * - ผูกคลิก/คีย์บอร์ดโลโก้ NEXUS มุมซ้ายบน (#btnHeroBrandHome) กลับหน้าแรกหรือเลื่อนขึ้นบนสุด
- * - อัปเดตชื่อหน้าปัจจุบันบนหัวแอป Navy & Gold (#heroPageSubtitle) และหยุดนาฬิกา Date Hub ทันทีเมื่อปิด Modal
- * - ตรวจสุขภาพไฟล์หน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js, js/03c_mod_home_datehub.js)
- * - ควบคุมแถบค้นหากลางล็อกติดด้านบนทุกหน้า + กล่องผลลัพธ์สดแบบลอย (Live Dropdown) + ปุ่มสแกน QR เปิดกล้องทันที
- * - จัดการหัวแอป Executive Navy & Gold (หน้าแรก) และ Subpage Topbar (หน้าย่อย) ไม่ซ้ำซ้อน
- * - ทำงานร่วมกับ Pre-Paint Script ใน index.html (Anti-Flicker Boot Guard + Smart SWR Diff)
- * - ลงทะเบียนโมดูลปฏิทิน (calendar) เข้า RBAC, Sidebar, Router, Spotlight และ Local Cache อัตโนมัติ
- * - แถบเมนูล่างมือถือ 5 ช่องพร้อมปุ่มบวก (+) ลอยตรงกลาง (Quick Action Sheet)
+ * - [ใหม่ v8.6] เชื่อมสูตร A (Optimistic Boot 0.1 วิ): เปิดหน้าแรกจาก Cache ทันที -> จางฉาก 3D Gyroscope ออกนุ่มๆ
+ *   -> เปิดวงแสงไฟวิ่งรอบโลโก้ N มุมซ้ายบน (#nxHeroLogoShell) + เส้นแสงใต้หัวแอป (#nxHeroSyncBeam) ระหว่างตรวจสิทธิ์และซิงก์เบื้องหลัง
+ * - คงความสามารถเดิมครบ 100%:
+ *   • ระบบ Express Deep-Link จาก Telegram (/cert -> PIN Wallet -> Cert Copy Studio)
+ *   • ตรวจสุขภาพไฟล์ครบทุกโมดูล (03b, 03c, 07b, 07c, 07d, 07e, 12b, 22, 23)
+ *   • ผูกคลิก/คีย์บอร์ดโลโก้ NEXUS มุมซ้ายบน (#btnHeroBrandHome) กลับหน้าแรกหรือเลื่อนขึ้นบนสุด
+ *   • แถบค้นหากลางล็อกติดด้านบนทุกหน้า + Live Dropdown + ปุ่มสแกน QR ทันที + แถบเมนูล่างมือถือ 5 ช่องพร้อมปุ่ม (+)
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -458,9 +454,12 @@ NEXUS.APP = {
     try {
       if (NEXUS.AUTH && typeof NEXUS.AUTH.init === 'function') {
         NEXUS.AUTH.init();
-        const hasSession = await NEXUS.AUTH.checkSession();
+        this._setBootStatusText('กำลังเตรียมหน้าแรก NEXUS...');
+        const hasSession = await NEXUS.AUTH.checkSession({ allowOptimistic: true });
         if (hasSession) {
-          await this.onLoginSuccess();
+          await this.onLoginSuccess({ optimistic: Boolean(NEXUS.AUTH._bootedOptimistically) });
+        } else {
+          this._releaseBootAuthGuard(true);
         }
       }
     } finally {
@@ -496,21 +495,30 @@ NEXUS.APP = {
     if (!params) return null;
 
     const certDoc = String(params.get('certDoc') || '').trim();
-    const purpose = String(params.get('purpose') || '').trim();
     if (!certDoc) return null;
 
+    const purpose = String(params.get('purpose') || '').trim();
     const dl = {
       type: 'cert_copy',
       tab: 'personal_pin',
       docId: certDoc,
-      purpose: purpose,
-      capturedAt: Date.now()
+      purpose,
+      savedAtMs: Date.now()
     };
 
     NEXUS.STATE.pendingDeepLink = dl;
     try {
       sessionStorage.setItem(this.DEEP_LINK_KEY, JSON.stringify(dl));
     } catch (e) {}
+
+    // ล้างพารามิเตอร์ออกจาก URL เพื่อไม่ให้ค้างซ้ำตอนรีเฟรช
+    try {
+      if (window.history && typeof window.history.replaceState === 'function') {
+        const cleanUrl = window.location.pathname + '#personal_pin';
+        window.history.replaceState(null, '', cleanUrl);
+      }
+    } catch (e) {}
+
     return dl;
   },
 
@@ -524,10 +532,11 @@ NEXUS.APP = {
         dl = null;
       }
     }
+
     if (!dl || typeof dl !== 'object') return null;
 
-    const age = Date.now() - Number(dl.capturedAt || 0);
-    if (age > this.DEEP_LINK_TTL_MS) {
+    const ageMs = Date.now() - Number(dl.savedAtMs || 0);
+    if (ageMs > this.DEEP_LINK_TTL_MS) {
       this.clearPendingDeepLink();
       return null;
     }
@@ -543,16 +552,56 @@ NEXUS.APP = {
     } catch (e) {}
   },
 
-  _releaseBootAuthGuard() {
+  /* ==================== 1.2 Formula A Boot Overlay & Header Sync Light Ring ==================== */
+
+  _setBootStatusText(msg) {
+    const el = document.getElementById('nxBootStatusText');
+    if (el && msg) el.textContent = msg;
+  },
+
+  _setHeaderSyncVisual(isActive) {
+    const logoShell = document.getElementById('nxHeroLogoShell');
+    const beam = document.getElementById('nxHeroSyncBeam');
+    if (logoShell) logoShell.classList.toggle('is-syncing', Boolean(isActive));
+    if (beam) beam.classList.toggle('active', Boolean(isActive));
+  },
+
+  _releaseBootAuthGuard(instant = false) {
     if (window.__NEXUS_BOOT_GUARD__) {
       clearTimeout(window.__NEXUS_BOOT_GUARD__);
       window.__NEXUS_BOOT_GUARD__ = null;
     }
-    document.documentElement.classList.remove('nexus-boot-auth');
+    const docEl = document.documentElement;
+    docEl.classList.remove('nexus-boot-auth');
+
+    const overlay = document.getElementById('nexusBootOverlay');
+    if (!overlay || !docEl.classList.contains('nexus-boot-active')) {
+      docEl.classList.remove('nexus-boot-active');
+      return;
+    }
+
+    if (instant) {
+      docEl.classList.remove('nexus-boot-active');
+      overlay.classList.remove('is-exiting');
+      return;
+    }
+
+    if (!overlay.classList.contains('is-exiting')) {
+      overlay.classList.add('is-exiting');
+      setTimeout(() => {
+        docEl.classList.remove('nexus-boot-active');
+        overlay.classList.remove('is-exiting');
+      }, 330);
+    }
   },
 
-  async onLoginSuccess() {
-    this._releaseBootAuthGuard();
+  async onLoginSuccess(options = {}) {
+    const isOptimistic = Boolean(options && options.optimistic);
+
+    if (NEXUS.AUTH && typeof NEXUS.AUTH.saveCachedUser === 'function' && NEXUS.STATE.currentUser) {
+      NEXUS.AUTH.saveCachedUser(NEXUS.STATE.currentUser);
+    }
+
     this._captureDeepLinkFromUrl();
     this._patchRbacForCalendar();
     NEXUS.RBAC.renderUserIdentity();
@@ -565,39 +614,52 @@ NEXUS.APP = {
     // 2. เก็บ Snapshot ก่อนซิงก์เบื้องหลัง เพื่อเทียบว่ามีข้อมูลเปลี่ยนจริงหรือไม่
     const beforeSnap = this._computeDataSnapshot();
 
-    // 3. เปิดหน้าจอทันที (ให้ความสำคัญกับ Deep Link ที่ค้างอยู่ก่อน)
+    // 3. เปิดหน้าจอจริงทันที (ให้ความสำคัญกับ Deep Link ที่ค้างอยู่ก่อน)
     const pendingDl = this.getPendingDeepLink();
     const startTab = (pendingDl && pendingDl.tab) ? pendingDl.tab : this._getTabFromHash();
     const targetTab = NEXUS.RBAC.canAccessApp(startTab) ? startTab : 'home';
     this.navigate(targetTab, { forceRender: true });
 
-    // 4. ซิงก์ข้อมูลสดจาก Google Sheets และ Google Calendar เบื้องหลัง (SWR)
-    await this.preloadData(true);
-    this.updateGlobalNotifBadge();
+    // 4. จางฉาก Boot 3D ออกอย่างนุ่มนวลเพื่อให้ผู้ใช้เริ่มกดใช้งานหน้าแรกได้ทันที (~0.1–0.2 วิ)
+    requestAnimationFrame(() => this._releaseBootAuthGuard(false));
 
-    // 5. อัปเดตหน้าจอเฉพาะเมื่อข้อมูลเปลี่ยนแปลงจริง (ป้องกันการเขียนทับ DOM ซ้ำโดยไม่จำเป็น)
-    const afterSnap = this._computeDataSnapshot();
-    const nonCalChanged = beforeSnap.core !== afterSnap.core;
-    const calChanged = beforeSnap.cal !== afterSnap.cal;
-    const currentTab = NEXUS.STATE.activeTab || 'home';
-
-    if (!nonCalChanged && !calChanged) {
-      this._updateSyncIndicatorOnly();
-      return;
-    }
-
-    if (currentTab === 'home' && !nonCalChanged && calChanged && NEXUS.MOD_HOME && typeof NEXUS.MOD_HOME._updateTodayCalendarDom === 'function') {
-      NEXUS.MOD_HOME._updateTodayCalendarDom();
-      this._updateSyncIndicatorOnly();
-      return;
-    }
-
-    if (['home', 'vault', 'stats', 'portfolio', 'portal', 'notes', 'calendar'].includes(currentTab)) {
-      if (!this._isUserBusyEditing()) {
-        this.renderActiveModule();
-      } else {
-        this._updateSyncIndicatorOnly();
+    // 5. เปิดวงล้อแสงไฟรอบโลโก้ N มุมซ้ายบน + เส้นแสงด้านบน แล้วตรวจสิทธิ์ + ซิงก์ข้อมูลสดเบื้องหลัง (SWR)
+    this._setHeaderSyncVisual(true);
+    try {
+      if (isOptimistic && NEXUS.AUTH && typeof NEXUS.AUTH.verifySessionInBackground === 'function') {
+        const sessionStillValid = await NEXUS.AUTH.verifySessionInBackground();
+        if (!sessionStillValid) return;
       }
+
+      await this.preloadData(true);
+      this.updateGlobalNotifBadge();
+
+      // 6. อัปเดตหน้าจอเฉพาะเมื่อข้อมูลเปลี่ยนแปลงจริง (ป้องกันการเขียนทับ DOM ซ้ำโดยไม่จำเป็น)
+      const afterSnap = this._computeDataSnapshot();
+      const nonCalChanged = beforeSnap.core !== afterSnap.core;
+      const calChanged = beforeSnap.cal !== afterSnap.cal;
+      const currentTab = NEXUS.STATE.activeTab || 'home';
+
+      if (!nonCalChanged && !calChanged) {
+        this._updateSyncIndicatorOnly();
+        return;
+      }
+
+      if (currentTab === 'home' && !nonCalChanged && calChanged && NEXUS.MOD_HOME && typeof NEXUS.MOD_HOME._updateTodayCalendarDom === 'function') {
+        NEXUS.MOD_HOME._updateTodayCalendarDom();
+        this._updateSyncIndicatorOnly();
+        return;
+      }
+
+      if (['home', 'vault', 'stats', 'portfolio', 'portal', 'notes', 'calendar'].includes(currentTab)) {
+        if (!this._isUserBusyEditing()) {
+          this.renderActiveModule();
+        } else {
+          this._updateSyncIndicatorOnly();
+        }
+      }
+    } finally {
+      this._setHeaderSyncVisual(false);
     }
   },
 
@@ -876,11 +938,11 @@ NEXUS.APP = {
     }
     slashCommands.push({
       group: 'คำสั่งด่วน',
-      title: '/qr — สแกน Multi-QR ULTRA (จับหลายโค้ดพร้อมกัน + AR)',
-      sub: 'เปิดกล้อง Full HD สแกนพร้อมกัน 3–16 QR โปสเตอร์ / ตรวจลิงก์ปลอม / แผ่นรวม A4',
+      title: '/qr — สแกน Multi-QR APEX (เต็มจอ 60 FPS + จับหลายโค้ด AR)',
+      sub: 'เปิดกล้องเต็มจอสแกนพร้อมกัน 3–16 QR โปสเตอร์ / ครอบจุดสแกน / แผ่นรวม A4',
       icon: 'scan-line',
       bg: '#c2410c',
-      badge: 'QR ULTRA',
+      badge: 'QR APEX',
       keywords: '/qr /scan สแกน คิวอาร์โค้ด กล้อง โปสเตอร์ multi บาร์โค้ด',
       run: () => this.openInstantQrScanner()
     });
@@ -1833,6 +1895,7 @@ NEXUS.APP = {
   async preloadData(silent = false) {
     if (this._isSyncing) return;
     this._isSyncing = true;
+    this._setHeaderSyncVisual(true);
 
     const syncBtns = [
       document.getElementById('btnGlobalRefresh'),
@@ -1981,6 +2044,7 @@ NEXUS.APP = {
       if (!silent) NEXUS.UI.toast('ซิงก์ข้อมูลล่าสุดเรียบร้อยแล้ว', 'success');
     } finally {
       this._isSyncing = false;
+      this._setHeaderSyncVisual(false);
       syncBtns.forEach(b => {
         b.disabled = false;
         b.classList.remove('is-spinning');
@@ -2190,7 +2254,6 @@ NEXUS.APP = {
     const titleEl = document.getElementById('headerPageTitle') || document.getElementById('pageTitle');
     if (titleEl && meta) titleEl.textContent = meta.label;
 
-    // อัปเดตข้อความรองใต้โลโก้ NEXUS ให้ตรงกับหน้าปัจจุบัน
     const heroSubEl = document.getElementById('heroPageSubtitle');
     if (heroSubEl) {
       heroSubEl.textContent =
@@ -2244,7 +2307,6 @@ NEXUS.APP = {
       btn.addEventListener('click', () => this.syncAllData(false));
     });
 
-    // คลิก/กดคีย์บอร์ดที่โลโก้ NEXUS มุมซ้ายบน เพื่อกลับหน้าแรก หรือเลื่อนขึ้นบนสุดหากอยู่หน้าแรกอยู่แล้ว
     const btnHeroBrandHome = document.getElementById('btnHeroBrandHome');
     if (btnHeroBrandHome) {
       btnHeroBrandHome.setAttribute('role', 'button');
@@ -2491,15 +2553,12 @@ NEXUS.APP = {
       }
     });
 
-    // ตรวจไฟล์ส่วนขยายหน้าแรกที่แยกใหม่ (js/03b_mod_home_widgets.js และ js/03c_mod_home_datehub.js)
     if ((!NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME._renderPortalHomeCard !== 'function') && !failedFiles.includes('js/03b_mod_home_widgets.js')) {
       failedFiles.push('js/03b_mod_home_widgets.js');
     }
     if ((!NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME.openDateHubModal !== 'function') && !failedFiles.includes('js/03c_mod_home_datehub.js')) {
       failedFiles.push('js/03c_mod_home_datehub.js');
     }
-
-    // ตรวจไฟล์ส่วนขยายคลังลับ PIN ที่แยกใหม่ (js/07b_mod_pin_forms.js, js/07c_mod_pin_finance.js, js/07d_mod_pin_career.js และ js/07e_mod_pin_career_a4.js)
     if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openDocPreview !== 'function' || typeof NEXUS.MOD_PIN.openFormModal !== 'function') && !failedFiles.includes('js/07b_mod_pin_forms.js')) {
       failedFiles.push('js/07b_mod_pin_forms.js');
     }
@@ -2512,8 +2571,6 @@ NEXUS.APP = {
     if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openCareerA4BuilderModal !== 'function') && !failedFiles.includes('js/07e_mod_pin_career_a4.js')) {
       failedFiles.push('js/07e_mod_pin_career_a4.js');
     }
-
-    // ตรวจไฟล์เครื่องยนต์ Multi-QR ULTRA ที่แยกใหม่ (js/12b_qr_engine_pro.js)
     if ((!NEXUS.QR_ENGINE || typeof NEXUS.QR_ENGINE.scanCanvas !== 'function') && !failedFiles.includes('js/12b_qr_engine_pro.js')) {
       failedFiles.push('js/12b_qr_engine_pro.js');
     }
