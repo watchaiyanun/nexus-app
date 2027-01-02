@@ -410,12 +410,23 @@ Object.assign(NEXUS.MOD_PIN, {
 
   /* ==================== 1. Data Lifecycle, Auto-Credit & Cloud Sync ==================== */
 
+  _purgeSensitiveFinanceStorage() {
+    try { localStorage.removeItem(this._getFinanceCacheKey()); } catch (e) {}
+    if (NEXUS.STATE && NEXUS.STATE.settings) {
+      delete NEXUS.STATE.settings[this.FIN_SETTINGS_KEY];
+      Object.keys(NEXUS.STATE.settings).forEach(k => {
+        if (/^pin_finance_v1_y\d{4}$/.test(k)) delete NEXUS.STATE.settings[k];
+      });
+    }
+  },
+
   _resetFinanceSession() {
     this._finData = null;
     this._finSelectedYm = '';
     this._finChannelFilter = 'all';
     this._finHideNumbers = false;
     this._finAutoCreditedYm = '';
+    this._purgeSensitiveFinanceStorage();
   },
 
   _defaultFinanceData() {
@@ -510,12 +521,8 @@ Object.assign(NEXUS.MOD_PIN, {
       try { raw = JSON.parse(fromState); } catch (e) {}
     }
 
-    if (!raw) {
-      try {
-        const cached = localStorage.getItem(this._getFinanceCacheKey());
-        if (cached) raw = JSON.parse(cached);
-      } catch (e) {}
-    }
+    // ล้าง plaintext cache เก่าใน localStorage เพื่อไม่ให้ข้อมูลการเงินค้างไว้ตอนล็อก PIN
+    try { localStorage.removeItem(this._getFinanceCacheKey()); } catch (e) {}
 
     this._finData = this._normalizeFinanceData(raw);
     this._checkAutoCreditCurrentSalary();
@@ -546,9 +553,7 @@ Object.assign(NEXUS.MOD_PIN, {
     if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
     NEXUS.STATE.settings[this.FIN_SETTINGS_KEY] = this._finData;
 
-    try {
-      localStorage.setItem(this._getFinanceCacheKey(), JSON.stringify(this._finData));
-    } catch (e) {}
+    // ไม่เขียนข้อมูลการเงินหลัง PIN ลง localStorage แบบ plaintext
     if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
 
     this._finSaving = true;
