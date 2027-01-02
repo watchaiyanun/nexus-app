@@ -1,0 +1,102 @@
+/* NEXUS motion layer. Keep all original layout, palette and component rules. */
+.nx-motion-setting {
+  display:grid; gap:6px; padding:12px; border:1px solid var(--border-color);
+  border-radius:var(--radius-md); background:var(--bg-subtle); color:var(--text-primary);
+}
+.nx-motion-setting label {font-size:.9rem;font-weight:650}
+.nx-motion-setting small {color:var(--text-muted)}
+.nx-motion-setting select {
+  width:100%; font:inherit; padding:.5rem; border-radius:9px;
+  background:var(--bg-surface); color:inherit; border:1px solid var(--border-strong);
+}
+.nx-motion-flight {
+  position:fixed;display:grid;place-items:center;transform-origin:top left;z-index:10001;
+  background:linear-gradient(135deg,#173660,#09172e);color:white;
+  border-radius:14px;border:2px solid #eabb58;font:bold 22px system-ui;
+  box-shadow:0 6px 28px #17366044;pointer-events:none;
+}
+#loginForm .form-control:focus {
+  border-color:#478ed4;box-shadow:0 0 0 4px rgb(56 150 235 / .15);
+}
+#btnToggleLoginPass {touch-action:manipulation;-webkit-touch-callout:none}
+#btnToggleLoginPass:is([data-peeking],[aria-pressed=true]) {color:var(--gold-600)}
+#loginOverlay:has(#loginUsername:focus) .nx-login-brand-orb {box-shadow:0 0 0 4px #38bdf830}
+#loginOverlay:has(#loginPassword:focus) .nx-login-brand-orb {box-shadow:0 0 0 4px #fbbf2438}
+#loginOverlay:has(#btnLoginSubmit:disabled) .nx-login-brand-orb::before {animation-duration:.82s}
+#loginOverlay:has(#loginErrorMsg:not(.hidden)) .nx-login-brand-orb {background:var(--danger,#be123c)}
+#nxIsland {
+  position:fixed;inset:calc(env(safe-area-inset-top) + 10px) auto auto 50%;
+  transform:translateX(-50%);z-index:9900;display:grid;justify-items:center;gap:7px;
+  width:min(375px,calc(100vw - 28px));pointer-events:none;
+}
+#nxIsland .nxi-line[hidden],#nxIsland:not(.nxi-open) .nxhub-alert,
+#nxIsland .nxhub-alert[hidden],#nxIsland .toast-container:empty {display:none!important}
+#nxIslandButton {
+  background:linear-gradient(110deg,#09172e,#173660);border:1px solid #ffffff38;
+  border-radius:99px;box-shadow:0 6px 16px #09172e30;color:#fff;
+  display:flex;align-items:center;gap:9px;max-width:100%;line-height:1.4;
+  padding:9px 16px;font:600 .86rem var(--font-heading, sans-serif);
+}
+#nxIslandButton:enabled {pointer-events:auto;cursor:pointer}
+#nxIslandButton:disabled {opacity:1;pointer-events:none}
+#nxIslandButton:disabled .nxi-chevron {display:none}
+#nxIslandButton:focus-visible {outline:3px solid #38bdf8;outline-offset:3px}
+.nxi-dot {width:9px;height:9px;border-radius:50%;background:#6ee7b7;flex-shrink:0}
+.nxi-sync .nxi-dot {background:#7dd3fc}
+.nxi-meeting .nxi-dot {background:#fbbf24}
+.nxi-offline .nxi-dot {background:#fb923c}
+.nxi-open .nxi-chevron {rotate:180deg}
+#nxIsland .nxhub-alert:not([hidden]),#nxIsland #toastContainer {
+  position:static;inset:auto;width:100%;max-width:100%;max-height:50dvh;overflow:auto;
+}
+#nxIsland .nxhub-alert:not([hidden]) {pointer-events:auto;box-shadow:0 12px 40px #09172e33}
+#nxIsland #toastContainer {max-height:30dvh;gap:5px;overflow:auto;pointer-events:none}
+#nxIsland .toast {width:100%;overflow-wrap:anywhere;box-shadow:none;pointer-events:auto}
+#nxIsland .toast span {min-width:0}
+#loadingOverlay .nx-loading-orb-box::after {
+  content:'';display:block;height:3px;width:100%;border-radius:3px;
+  background:linear-gradient(90deg,transparent,#38bdf8,#fbbf24,transparent) 50% 0 / 55% 100% no-repeat;
+}
+@keyframes nxMotionIn {from{opacity:.35;translate:0 -6px}to{opacity:1;translate:0 0}}
+@keyframes nxMotionPulse {50%{box-shadow:0 0 0 5px #7dd3fc35}}
+@keyframes nxMotionFlow {from{background-position:-125% 0}to{background-position:225% 0}}
+@keyframes nxMotionFloat {50%{translate:0 -2px}}
+@keyframes nxMotionSpin {to{rotate:360deg}}
+@media (prefers-reduced-motion:no-preference) {
+  html:is([data-nx-motion=balanced],[data-nx-motion=premium]) {
+    & :is(.btn,.nav-item,.nx-soft-btn,.nx-hero-icon-btn,.nx-link-btn,#btnToggleLoginPass,.nx-login-brand-orb,#loginForm .form-control,.nxi-chevron) {
+      transition:scale .12s ease,translate .16s ease,background-color .18s ease,box-shadow .2s ease,rotate .2s ease,border-color .16s ease;
+    }
+    & :is(.btn,.nav-item,.nx-soft-btn,.nx-hero-icon-btn,#nxIslandButton):enabled:active {scale:.975}
+    & :is(#nxIslandButton,.nxhub-dialog[open],#nxIsland .nxhub-alert,#nxIsland .toast,#loginCapsWarn:not(.hidden),#loginErrorMsg:not(.hidden)) {animation:nxMotionIn .22s ease-out}
+    & #btnLoginSubmit:disabled svg {animation:nxMotionSpin .85s linear infinite}
+    & :is(#btnBioLoginTrigger,.nxi-sync .nxi-dot) {animation:nxMotionPulse 2s ease-in-out infinite}
+    & #loadingOverlay .nx-loading-orb-box::after {animation:nxMotionFlow 1.35s ease-in-out infinite}
+    & #loginOverlay .nx-login-brand-orb {animation:nxMotionFloat 3.5s ease-in-out infinite}
+    & #loginOverlay:has(#loginPassword:focus) .nx-login-brand-orb {scale:.95}
+  }
+  @media (hover:hover) and (pointer:fine) {
+    html:is([data-nx-motion=balanced],[data-nx-motion=premium]) :is(.nx-soft-btn,.nx-hero-icon-btn,.btn):enabled:hover {translate:0 -1px}
+    html[data-nx-motion=premium] .nav-item:hover svg {scale:1.1;rotate:-4deg;transition:.18s ease}
+  }
+}
+html:is([data-nx-motion=minimal],[data-nx-motion=performance]) :is(#nexusBootOverlay,#loginOverlay,#loadingOverlay,#nxHeroLogoShell,#nxIsland) *,
+html:is([data-nx-motion=minimal],[data-nx-motion=performance]) :is(.nx-login-brand-orb,.nx-hero-logo-shell,.nx-loading-orb-box)::before {
+  animation:none!important;transition:none!important;
+}
+html.nx-motion-paused :is(#loginOverlay,#nxIsland,#loadingOverlay) * {animation-play-state:paused!important}
+@media (max-width:760px) {
+  #nxIsland {top:auto;bottom:calc(84px + env(safe-area-inset-bottom));display:flex;flex-direction:column-reverse;align-items:center}
+  #nxIsland.nxi-open .nxhub-alert {max-height:calc(65dvh - 65px)}
+  #nxIsland .nxhub-alert {font-size:.91rem}
+  #nxIsland #toastContainer {max-height:20dvh}
+}
+@media (prefers-reduced-motion:reduce) {
+  #nexusBootOverlay *,#loginOverlay *,#nxHeroLogoShell::before,#loginOverlay .nx-login-brand-orb::before,
+  #loadingOverlay *,#nxIsland * {animation:none!important;transition:none!important}
+}
+@media print {#nxIsland,.nx-motion-flight {display:none!important}}
+
+#nxIsland[hidden] {display:none!important}
+.nx-motion-setting label:has(input) {display:flex;align-items:center;gap:.55rem;padding-top:.35rem}
+#nxIslandEnabled {width:18px;height:18px;accent-color:var(--navy-700)}
