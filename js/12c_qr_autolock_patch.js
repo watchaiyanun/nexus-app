@@ -1,5 +1,5 @@
 /**
- * js/12c_qr_autolock_patch.js (v1.1 — Zero-Flicker Smart Auto-Lock + Persistent AR Tracking)
+ * js/12c_qr_autolock_patch.js (v1.2 — Zero-Flicker Smart Auto-Lock + Persistent AR Tracking)
  * ไฟล์เสริมของ NEXUS QR Studio (โหลดต่อท้าย js/12_mod_qr_bridge.js ใน index.html — ไม่ต้องแก้ไฟล์เดิม)
  * ปรับแก้ปัญหาการกระพริบและการจับรัวๆ แบบถอนรากถอนโคน:
  *   1. ปิดแอนิเมชันเด้งซ้ำของป้ายลอย (.qru-float-pill) + อัปเดตข้อความแบบ In-Place DOM (ไม่ล้างเขียนใหม่) ป้ายจึงนิ่งสนิท 100%
@@ -8,7 +8,7 @@
  *   4. หยุดกล้องทันทีแบบฉับไว + แถบความคืบหน้าการล็อก:
  *      - เจอ 1 จุด -> ยืนยันนิ่ง ~0.32 วิ -> แช่วิดีโอหยุดกล้องทันที + Deep Scan เผื่อเจอตัวข้างเคียง -> แสดงการ์ดพร้อมใช้งาน
  *      - เจอหลายจุด -> รวบรวมให้ครบ (~0.68 วิ หลังจุดล่าสุด) -> แช่วิดีโอหยุดกล้อง + Deep Scan เก็บตก -> แยกการ์ด #1, #2, #3 ครบทุกอัน
- *   5. แสดงป้าย "⚡ Auto-Lock v1.1" บนแถบหัวกล้อง เพื่อให้ยืนยันได้ทันทีว่ามือถือโหลดแพตช์ใหม่แล้ว (ไม่ติดแคชเก่า)
+ *   5. แสดงป้าย "⚡ Auto-Lock v1.2" บนแถบหัวกล้อง เพื่อให้ยืนยันได้ทันทีว่ามือถือโหลดแพตช์ใหม่แล้ว (ไม่ติดแคชเก่า)
  */
 window.NEXUS = window.NEXUS || {};
 
@@ -42,12 +42,14 @@ NEXUS.QR_AUTOLOCK = {
     qr._alBestCount = 0;
     qr._alBestSnapCanvas = null;
     qr._alLocking = false;
+    let scanSession = 0;
+    let deepLoading = false;
 
     const origStartCamera = qr.startCamera.bind(qr);
     const origStopCamera = qr.stopCamera.bind(qr);
     const origRenderScanTab = qr._renderScanTab.bind(qr);
 
-    // 1. แทรกป้ายสถานะ "⚡ Auto-Lock v1.1" บนแถบหัวกล้อง (ยืนยันได้ทันทีว่าไม่ได้ติดแคชเก่า)
+    // 1. แทรกป้ายสถานะ "⚡ Auto-Lock v1.2" บนแถบหัวกล้อง (ยืนยันได้ทันทีว่าไม่ได้ติดแคชเก่า)
     qr._renderScanTab = function (stage) {
       origRenderScanTab(stage);
       if (this._scanning && !this._frozen && stage) {
@@ -56,7 +58,7 @@ NEXUS.QR_AUTOLOCK = {
           const badge = document.createElement('span');
           badge.id = 'qruAlBadge';
           badge.className = 'qru-al-status-badge';
-          badge.textContent = this._autoFreeze ? '⚡ Auto-Lock v1.1' : 'โหมดส่องต่อเนื่อง';
+          badge.textContent = this._autoFreeze ? '⚡ Auto-Lock v1.2' : 'โหมดส่องต่อเนื่อง';
           const exitBtn = topHud.querySelector('#qruBtnExitCam');
           if (exitBtn && exitBtn.nextSibling) {
             topHud.insertBefore(badge, exitBtn.nextSibling);
@@ -70,7 +72,7 @@ NEXUS.QR_AUTOLOCK = {
           toggleBtn.dataset.alBadgeBound = '1';
           toggleBtn.addEventListener('click', () => {
             const b = document.getElementById('qruAlBadge');
-            if (b) b.textContent = this._autoFreeze ? '⚡ Auto-Lock v1.1' : 'โหมดส่องต่อเนื่อง';
+            if (b) b.textContent = this._autoFreeze ? '⚡ Auto-Lock v1.2' : 'โหมดส่องต่อเนื่อง';
           });
         }
       }
@@ -100,6 +102,12 @@ NEXUS.QR_AUTOLOCK = {
     // 3. ครอบ stopCamera
     qr.stopCamera = function () {
       this._alLocking = false;
+      // Invalidate pending live and deep decodes before another scan starts.
+      scanSession++;
+      if (deepLoading) {
+        deepLoading = false;
+        NEXUS.UI.hideLoading();
+      }
       return origStopCamera();
     };
 
@@ -215,7 +223,7 @@ NEXUS.QR_AUTOLOCK = {
 
     // 6. หยุดกล้องทันที + Deep Rescue Scan เก็บตกให้ครบทุกจุด -> แยกการ์ด #1, #2, #3
     qr._smartAutoLockFinish = async function () {
-      if (this._alLocking) return;
+      if (!this._scanning || this._alLocking) return;
       this._alLocking = true;
 
       // แช่วิดีโอทันที ณ เสี้ยววินาทีที่ล็อก เพื่อให้ภาพนิ่งสนิทไม่ขยับต่อ
@@ -237,6 +245,7 @@ NEXUS.QR_AUTOLOCK = {
 
       // ปิดกล้องและเข้าหน้าผลลัพธ์ทันที
       this.stopCamera();
+      const session = scanSession;
       this._frozen = true;
       this._showPosterPreview = true;
       this._renderActiveTabBody();
@@ -244,6 +253,7 @@ NEXUS.QR_AUTOLOCK = {
       // รัน Deep Rescue Scan 1 รอบบนเฟรมที่ดีที่สุด เพื่อเก็บตก QR หลายจุด + ครอปป้ายชื่อเหนือ QR
       if (snap && NEXUS.QR_ENGINE) {
         const liveBefore = this._detectedItems.length;
+        deepLoading = true;
         NEXUS.UI.showLoading(
           liveBefore > 1
             ? `กำลังแยกการ์ดและเก็บตกทุก QR ในภาพ (${liveBefore}+ จุด)...`
@@ -256,6 +266,7 @@ NEXUS.QR_AUTOLOCK = {
             extractLabelCrops: true
           });
 
+          if (session !== scanSession) return;
           if (Array.isArray(deepItems) && deepItems.length > 0) {
             const deepMap = new Map(deepItems.map(it => [it.uid, it]));
             this._detectedItems = this._detectedItems.map(prev => {
@@ -285,7 +296,10 @@ NEXUS.QR_AUTOLOCK = {
         } catch (err) {
           console.warn('Smart Auto-Lock Deep Scan:', err);
         } finally {
-          NEXUS.UI.hideLoading();
+          if (session === scanSession && deepLoading) {
+            deepLoading = false;
+            NEXUS.UI.hideLoading();
+          }
         }
       }
     };
@@ -306,6 +320,7 @@ NEXUS.QR_AUTOLOCK = {
 
       if (video && capCanvas && video.readyState >= 2 && !this._scanBusy && (now - this._lastScanAt) >= interval) {
         this._lastScanAt = now;
+        const session = scanSession;
         this._scanBusy = true;
 
         const meta = this._captureVideoToCanvas(video, capCanvas);
@@ -329,7 +344,7 @@ NEXUS.QR_AUTOLOCK = {
           : Promise.resolve([]);
 
         p.then(items => {
-          if (!this._scanning || this._frozen || this._alLocking) return;
+          if (session !== scanSession || !this._scanning || this._frozen || this._alLocking) return;
           const tNow = performance.now();
 
           if (items.length > 0) {
@@ -402,7 +417,7 @@ NEXUS.QR_AUTOLOCK = {
             this._refreshLiveHudDom(0);
           }
         }).catch(() => {}).finally(() => {
-          this._scanBusy = false;
+          if (session === scanSession) this._scanBusy = false;
         });
       }
 
