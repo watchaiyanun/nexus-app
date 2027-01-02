@@ -102,6 +102,25 @@ NEXUS.MOD_TOOLS = {
       return;
     }
 
+    // หากเป็นเครื่องมือที่ตั้งค่า Lazy Load ไว้และยังไม่โหลด ให้โหลดไฟล์ + CDN ก่อนเปิดหน้า
+    if (NEXUS.LAZY && NEXUS.LAZY.hasBundle(toolKey) && !NEXUS.LAZY.isLoaded(toolKey)) {
+      this._activeTool = toolKey;
+      this._editingTaskId = '';
+      if (NEXUS.UI && NEXUS.UI.showLoading) NEXUS.UI.showLoading('กำลังโหลดเครื่องมือ...');
+      NEXUS.LAZY.loadBundle(toolKey).then(() => {
+        if (NEXUS.UI && NEXUS.UI.hideLoading) NEXUS.UI.hideLoading();
+        if (this._activeTool === toolKey) this.render();
+      }).catch(err => {
+        if (NEXUS.UI && NEXUS.UI.hideLoading) NEXUS.UI.hideLoading();
+        if (NEXUS.UI && NEXUS.UI.toast) {
+          NEXUS.UI.toast((err && err.message) || 'โหลดเครื่องมือไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต', 'error');
+        }
+        this._activeTool = null;
+        this.render();
+      });
+      return;
+    }
+
     this._activeTool = toolKey;
     this._editingTaskId = '';
     this.render();
@@ -1781,6 +1800,7 @@ NEXUS.MOD_TOOLS = {
   _isToolReady(toolKey) {
     if (toolKey === 'checklist' || toolKey === 'mini_utils') return true;
     if (toolKey === 'qr_bridge') return Boolean(NEXUS.MOD_QR_BRIDGE);
+    if (NEXUS.LAZY && NEXUS.LAZY.hasBundle(toolKey)) return true;
     return Boolean(NEXUS.TOOLS && NEXUS.TOOLS[toolKey] && typeof NEXUS.TOOLS[toolKey].render === 'function');
   },
 
