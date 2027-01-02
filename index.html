@@ -554,11 +554,12 @@
   <link rel="stylesheet" href="css/app_patches.css?v=7.5" />
 
   <!-- ไลบรารี CDN ใช้ defer เพื่อไม่ให้บล็อกการแสดงผลครั้งแรก -->
-  <script defer src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <!-- ล็อกเวอร์ชัน CDN ชัดเจน + เปิด CORS สำหรับ SRI (รัน bash scripts/gen-sri.sh เพื่อเติม integrity="sha384-..." อัตโนมัติ) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
   <!-- ==================== 0. ฉากเปิดแอป สูตร A (พื้นหลังน้ำเงินเต็มจอ + ลายตาราง + เส้นวงล้อแสง 3 มิติวนรอบตัว N) ==================== -->
