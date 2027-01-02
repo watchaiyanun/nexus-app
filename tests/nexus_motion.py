@@ -34,6 +34,8 @@ with sync_playwright() as pw:
         page.route('**/*', local)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
+        if width == 390:
+            page.add_init_script("localStorage.setItem('nexus.motion.v1','minimal')")
         page.goto('https://test.invalid/')
         js = page.evaluate
         el = page.locator
@@ -49,7 +51,7 @@ with sync_playwright() as pw:
           n.RBAC.canAccessApp = () => true;
           n.RBAC.canAccessTool = () => true;
         }""")
-        assert js('document.documentElement.dataset.nxMotion') == 'balanced'
+        assert js('document.documentElement.dataset.nxMotion') == 'premium'
         el('#loginUsername').fill('demo')
         el('#loginPassword').fill('sample')
         eye = el('#btnToggleLoginPass')
@@ -95,10 +97,9 @@ with sync_playwright() as pw:
         assert el('body > .nxhub-alert').count() == 1
         el('#nxIslandEnabled').check()
         assert el('#nxIsland .nxhub-alert').count() == 1
-        for choice in ['performance','minimal','balanced','premium']:
-            el('#nxMotionMode').select_option(choice)
-            assert js('document.documentElement.dataset.nxMotion') == choice
-        assert js('localStorage.getItem("nexus.motion.v1")') == 'premium'
+        assert el('#nxMotionMode').count() == 0
+        assert el('#nxIslandSetting select').count() == 0
+        assert js('document.documentElement.dataset.nxMotion') == 'premium'
         page.emulate_media(reduced_motion='reduce')
         page.wait_for_function("document.documentElement.dataset.nxMotion === 'minimal'")
         page.emulate_media(reduced_motion='no-preference')
