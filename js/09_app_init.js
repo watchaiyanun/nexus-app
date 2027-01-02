@@ -2598,16 +2598,19 @@ NEXUS.APP = {
     if (!banner) return;
 
     const failedFiles = Array.isArray(window.__NEXUS_SCRIPT_ERRORS__) ? [...window.__NEXUS_SCRIPT_ERRORS__] : [];
+    const hasLazy = bundle => Boolean(NEXUS.LAZY && typeof NEXUS.LAZY.hasBundle === 'function' && NEXUS.LAZY.hasBundle(bundle));
+
+    // ตรวจเฉพาะโมดูลแกนหลักที่ต้องโหลดตั้งแต่เปิดหน้าแรก (ข้ามโมดูลที่ตั้งค่า Lazy Load ไว้ใน 01e_core_lazy_loader.js)
     const checks = [
       { key: 'MOD_HOME', file: 'js/03_mod_home.js' },
       { key: 'MOD_VAULT', file: 'js/04_mod_vault.js' },
-      { key: 'MOD_PORTFOLIO', file: 'js/05_mod_portfolio.js' },
+      { key: 'MOD_PORTFOLIO', file: 'js/05_mod_portfolio.js', lazyBundle: 'portfolio' },
       { key: 'MOD_TOOLS', file: 'js/06_mod_tools.js' },
       { key: 'MOD_PIN', file: 'js/07_mod_pin.js' },
-      { key: 'MOD_ADMIN', file: 'js/08_mod_admin.js' },
-      { key: 'MOD_MULTIDRIVE', file: 'js/10_mod_multidrive.js' },
+      { key: 'MOD_ADMIN', file: 'js/08_mod_admin.js', lazyBundle: 'admin_console' },
+      { key: 'MOD_MULTIDRIVE', file: 'js/10_mod_multidrive.js', lazyBundle: 'multidrive' },
       { key: 'MOD_PORTAL', file: 'js/11_mod_portal.js' },
-      { key: 'MOD_QR_BRIDGE', file: 'js/12_mod_qr_bridge.js' },
+      { key: 'MOD_QR_BRIDGE', file: 'js/12_mod_qr_bridge.js', lazyBundle: 'qr_bridge' },
       { key: 'MOD_NOTES', file: 'js/13_mod_notes.js' },
       { key: 'MOD_SPOTLIGHT', file: 'js/19_mod_spotlight.js' },
       { key: 'MOD_BIOMETRIC', file: 'js/21_mod_biometric.js' },
@@ -2616,6 +2619,7 @@ NEXUS.APP = {
     ];
 
     checks.forEach(c => {
+      if (c.lazyBundle && hasLazy(c.lazyBundle)) return;
       if (!NEXUS[c.key] && !failedFiles.includes(c.file)) {
         failedFiles.push(c.file);
       }
@@ -2627,20 +2631,24 @@ NEXUS.APP = {
     if ((!NEXUS.MOD_HOME || typeof NEXUS.MOD_HOME.openDateHubModal !== 'function') && !failedFiles.includes('js/03c_mod_home_datehub.js')) {
       failedFiles.push('js/03c_mod_home_datehub.js');
     }
-    if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openDocPreview !== 'function' || typeof NEXUS.MOD_PIN.openFormModal !== 'function') && !failedFiles.includes('js/07b_mod_pin_forms.js')) {
-      failedFiles.push('js/07b_mod_pin_forms.js');
+    if (!hasLazy('personal_pin')) {
+      if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openDocPreview !== 'function' || typeof NEXUS.MOD_PIN.openFormModal !== 'function') && !failedFiles.includes('js/07b_mod_pin_forms.js')) {
+        failedFiles.push('js/07b_mod_pin_forms.js');
+      }
+      if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN._renderFinanceTabHtml !== 'function') && !failedFiles.includes('js/07c_mod_pin_finance.js')) {
+        failedFiles.push('js/07c_mod_pin_finance.js');
+      }
+      if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN._renderCareerTabHtml !== 'function') && !failedFiles.includes('js/07d_mod_pin_career.js')) {
+        failedFiles.push('js/07d_mod_pin_career.js');
+      }
+      if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openCareerA4BuilderModal !== 'function') && !failedFiles.includes('js/07e_mod_pin_career_a4.js')) {
+        failedFiles.push('js/07e_mod_pin_career_a4.js');
+      }
     }
-    if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN._renderFinanceTabHtml !== 'function') && !failedFiles.includes('js/07c_mod_pin_finance.js')) {
-      failedFiles.push('js/07c_mod_pin_finance.js');
-    }
-    if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN._renderCareerTabHtml !== 'function') && !failedFiles.includes('js/07d_mod_pin_career.js')) {
-      failedFiles.push('js/07d_mod_pin_career.js');
-    }
-    if ((!NEXUS.MOD_PIN || typeof NEXUS.MOD_PIN.openCareerA4BuilderModal !== 'function') && !failedFiles.includes('js/07e_mod_pin_career_a4.js')) {
-      failedFiles.push('js/07e_mod_pin_career_a4.js');
-    }
-    if ((!NEXUS.QR_ENGINE || typeof NEXUS.QR_ENGINE.scanCanvas !== 'function') && !failedFiles.includes('js/12b_qr_engine_pro.js')) {
-      failedFiles.push('js/12b_qr_engine_pro.js');
+    if (!hasLazy('qr_bridge')) {
+      if ((!NEXUS.QR_ENGINE || typeof NEXUS.QR_ENGINE.scanCanvas !== 'function') && !failedFiles.includes('js/12b_qr_engine_pro.js')) {
+        failedFiles.push('js/12b_qr_engine_pro.js');
+      }
     }
 
     if (failedFiles.length === 0) {
