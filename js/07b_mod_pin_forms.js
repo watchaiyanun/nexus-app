@@ -37,7 +37,7 @@ Object.assign(NEXUS.MOD_PIN, {
 
     const footerHtml = `
       <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>
-      <a href="${esc(shareObj.previewUrl)}" target="_blank" rel="noopener" class="btn btn-outline">
+      <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(shareObj.previewUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-outline">
         <i data-lucide="external-link"></i> เปิดดูไฟล์
       </a>
       <button type="button" id="btnWShModalCopy" class="btn btn-primary">
