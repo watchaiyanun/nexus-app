@@ -1,15 +1,7 @@
 /* Home 4.1 — scope every change to the existing home. */
-.nx-home-shell .ph41-info,.nx-home-shell .ph41-pay,.nx-home-shell .ph41-clock {
+.nx-home-shell .ph41-info,.nx-home-shell .ph41-pay {
   display:flex;align-items:center;justify-content:center;gap:8px;
 }
-.nx-home-shell .ph41-info {flex-wrap:wrap;gap:8px 18px}
-.nx-home-shell .ph41-clock {
-  gap:0;font:700 1.28rem/1.25 var(--font-heading,sans-serif);
-  font-variant-numeric:tabular-nums;color:var(--text-primary);
-}
-.nx-home-shell .ph41-part {display:inline-block;min-width:2ch}
-.nx-home-shell .ph41-part+.ph41-part:before {content:":";padding-inline:2px;color:var(--text-muted)}
-.nx-home-shell .ph41-part:last-child {font-size:.82em;color:var(--text-muted)}
 .nx-home-shell .ph41-pay {font-size:.8rem;color:var(--text-secondary);font-weight:600}
 .nx-home-shell .ph41-ring {
   display:inline-block;width:21px;height:21px;flex:none;border-radius:50%;
@@ -63,12 +55,11 @@
 }
 @media(max-width:1050px){
   .nx-home-shell #btnHomeDateCard {flex-wrap:wrap}
-  .nx-home-shell .ph41-info {order:4;width:100%;justify-content:space-between;border-top:1px solid var(--border-color);padding-top:9px}
+  .nx-home-shell .ph41-info {order:4;width:100%;justify-content:center;border-top:1px solid var(--border-color);padding-top:9px}
 }
 @media(max-width:540px){
   .nx-home-shell #btnHomeDateCard .nx-date-right {max-width:30%;overflow-wrap:anywhere}
   .nx-home-shell #btnHomeDateCard .nx-sync-pill {white-space:normal}
-  .nx-home-shell .ph41-clock {font-size:1.04rem}
   .nx-home-shell .ph41-pay {font-size:.74rem}
   .nx-home-shell .ph41-agenda summary {gap:6px;font-size:.78rem}
   .nx-home-shell .nx-tr-title-row {flex-wrap:wrap}
