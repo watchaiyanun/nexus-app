@@ -632,12 +632,12 @@ NEXUS.MOD_STATS = {
 
                 <div class="st-res-actions">
                   ${openUrl ? `
-                    <a href="${esc(openUrl)}" target="_blank" rel="noopener" class="btn-icon-sm" title="เปิดดูออนไลน์">
+                    <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(openUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn-icon-sm" title="เปิดดูออนไลน์">
                       <i data-lucide="external-link"></i>
                     </a>
                   ` : ''}
                   ${dlUrl ? `
-                    <a href="${esc(dlUrl)}" target="_blank" rel="noopener" class="btn-icon-sm" style="color:#15803d;" title="ดาวน์โหลดไฟล์ตรง">
+                    <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(dlUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn-icon-sm" style="color:#15803d;" title="ดาวน์โหลดไฟล์ตรง">
                       <i data-lucide="download"></i>
                     </a>
                   ` : ''}
@@ -747,7 +747,7 @@ NEXUS.MOD_STATS = {
 
     const footerHtml = `
       <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>
-      <a href="${esc(initUrl)}" id="btnStQrOpenUrl" target="_blank" rel="noopener" class="btn btn-outline">
+      <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(initUrl) : '#')}" id="btnStQrOpenUrl" target="_blank" rel="noopener noreferrer" class="btn btn-outline">
         <i data-lucide="external-link"></i> เปิดลิงก์
       </a>
       <button type="button" id="btnStQrCopyUrl" class="btn btn-outline">
