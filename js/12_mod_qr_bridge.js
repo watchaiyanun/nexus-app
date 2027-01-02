@@ -3224,7 +3224,7 @@ NEXUS.MOD_QR_BRIDGE = {
                 <button type="button" id="qrbBtnReloadFrame" class="btn-icon-sm" title="โหลดใหม่" ${!isUrl ? 'disabled' : ''}>
                   <i data-lucide="refresh-cw"></i>
                 </button>
-                <a id="qrbBtnOpenTab" href="${isUrl ? esc(val) : '#'}" target="_blank" rel="noopener" class="btn btn-primary btn-sm ${isUrl ? '' : 'hidden'}" style="font-size:0.75rem;">
+                <a id="qrbBtnOpenTab" href="${isUrl ? esc(val) : '#'}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm ${isUrl ? '' : 'hidden'}" style="font-size:0.75rem;">
                   <i data-lucide="external-link"></i> เปิดแท็บใหม่
                 </a>
               </div>
@@ -3966,7 +3966,7 @@ NEXUS.MOD_QR_BRIDGE = {
 
               <div class="qru-card-foot">
                 ${isUrl ? `
-                  <a href="${esc(h.data)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm qru-act-primary">
+                  <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(h.data) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm qru-act-primary">
                     <i data-lucide="external-link"></i> เปิดเลย
                   </a>
                 ` : `
