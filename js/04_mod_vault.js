@@ -801,7 +801,7 @@ NEXUS.MOD_VAULT = {
 
     const toolbarHtml = `
       ${item.url ? `
-        <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+        <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(item.url) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">
           <i data-lucide="external-link"></i> เปิดต้นฉบับ
         </a>
         <button type="button" id="vtPvCopy" class="btn btn-outline btn-sm">
@@ -989,12 +989,12 @@ NEXUS.MOD_VAULT = {
 
                 <div class="vt-ver-actions">
                   ${openHref ? `
-                    <a href="${esc(openHref)}" target="_blank" rel="noopener" class="btn-icon-sm" title="เปิดดูฉบับ v${v.version}">
+                    <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(openHref) : '#')}" target="_blank" rel="noopener noreferrer" class="btn-icon-sm" title="เปิดดูฉบับ v${v.version}">
                       <i data-lucide="external-link"></i>
                     </a>
                   ` : ''}
                   ${dlHref ? `
-                    <a href="${esc(dlHref)}" target="_blank" rel="noopener" class="btn-icon-sm" title="ดาวน์โหลดฉบับ v${v.version}">
+                    <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(dlHref) : '#')}" target="_blank" rel="noopener noreferrer" class="btn-icon-sm" title="ดาวน์โหลดฉบับ v${v.version}">
                       <i data-lucide="download"></i>
                     </a>
                   ` : ''}
@@ -1400,7 +1400,7 @@ NEXUS.MOD_VAULT = {
     const footerHtml = `
       <button type="button" class="btn btn-outline" onclick="NEXUS.UI.closeModal()">ปิด</button>
       ${shareUrl ? `
-        <a href="${esc(shareUrl)}" target="_blank" rel="noopener" class="btn btn-outline">
+        <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(shareUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-outline">
           <i data-lucide="external-link"></i> เปิดหน้าแฟ้ม
         </a>
         <button type="button" id="btnVbCopyUrl" class="btn btn-outline">
