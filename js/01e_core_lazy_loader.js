@@ -41,7 +41,9 @@ NEXUS.LAZY = {
     // เครื่องมือย่อยใน Quick Tools + Heavy CDNs (pdf-lib, JSZip)
     pdf_studio: [
       { src: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', crossOrigin: 'anonymous', globalCheck: () => Boolean(window.PDFLib) },
-      { src: 'js/14_tool_pdf_studio.js?v=7.2' }
+      { src: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', crossOrigin: 'anonymous', globalCheck: () => Boolean(window.pdfjsLib) },
+      { src: 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', crossOrigin: 'anonymous', globalCheck: () => typeof window.JSZip === 'function' },
+      { src: 'js/14_tool_pdf_studio.js?v=8.0' }
     ],
     batch_image: [
       { src: 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', crossOrigin: 'anonymous', globalCheck: () => typeof window.JSZip === 'function' },
