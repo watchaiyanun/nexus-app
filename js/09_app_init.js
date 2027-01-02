@@ -2197,6 +2197,34 @@ NEXUS.APP = {
     }
 
     const tab = NEXUS.STATE.activeTab || 'home';
+
+    // โหลดโมดูลแบบ On-Demand (Lazy Load) หากแท็บนี้ยังไม่เคยถูกโหลดเข้าหน่วยความจำ
+    if (NEXUS.LAZY && NEXUS.LAZY.hasBundle(tab) && !NEXUS.LAZY.isLoaded(tab)) {
+      container.innerHTML = `
+        <div class="empty-state" style="padding:48px 16px;">
+          <div class="spinner" style="margin:0 auto 14px;"></div>
+          <p class="text-sm text-muted">กำลังโหลดโมดูล...</p>
+        </div>
+      `;
+      NEXUS.LAZY.loadBundle(tab).then(() => {
+        if ((NEXUS.STATE.activeTab || 'home') === tab) {
+          this.renderActiveModule();
+        }
+      }).catch(err => {
+        if ((NEXUS.STATE.activeTab || 'home') !== tab) return;
+        container.innerHTML = `
+          <div class="empty-state">
+            <i data-lucide="wifi-off" style="color:var(--danger);"></i>
+            <h3 style="margin-bottom:6px;">ไม่สามารถโหลดโมดูลได้ในขณะนี้</h3>
+            <p class="text-sm text-muted" style="margin-bottom:14px;">${NEXUS.UI.escapeHtml((err && err.message) || 'กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่')}</p>
+            <button type="button" class="btn btn-primary btn-sm" onclick="NEXUS.APP.renderActiveModule()">ลองใหม่อีกครั้ง</button>
+          </div>
+        `;
+        if (window.lucide) window.lucide.createIcons();
+      });
+      return;
+    }
+
     const moduleMap = {
       home: { obj: NEXUS.MOD_HOME, file: 'js/03_mod_home.js' },
       calendar: { obj: NEXUS.MOD_CALENDAR, file: 'js/22_mod_calendar.js' },
