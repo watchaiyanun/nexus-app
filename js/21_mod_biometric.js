@@ -969,11 +969,9 @@ NEXUS.MOD_BIOMETRIC = {
     if (NEXUS.API && typeof NEXUS.API.setToken === 'function') {
       NEXUS.API.setToken(loginRes.token);
     } else {
-      const cfgKey = (NEXUS.CONFIG && (NEXUS.CONFIG.TOKEN_KEY || (NEXUS.CONFIG.STORAGE && NEXUS.CONFIG.STORAGE.TOKEN))) || '';
+      const cfgKey = (NEXUS.CONFIG && NEXUS.CONFIG.STORAGE_KEY_TOKEN) || 'nexus_auth_token';
       try {
-        if (cfgKey) localStorage.setItem(cfgKey, loginRes.token);
-        localStorage.setItem('nexus_token', loginRes.token);
-        localStorage.setItem('nexus_auth_token', loginRes.token);
+        localStorage.setItem(cfgKey, loginRes.token);
       } catch (e) {}
     }
 
