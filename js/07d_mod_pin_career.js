@@ -401,10 +401,18 @@ Object.assign(NEXUS.MOD_PIN, {
 
   /* ==================== 1. Data Lifecycle & Cloud Sync ==================== */
 
+  _purgeSensitiveCareerStorage() {
+    try { localStorage.removeItem(this._getCareerCacheKey()); } catch (e) {}
+    if (NEXUS.STATE && NEXUS.STATE.settings) {
+      delete NEXUS.STATE.settings[this.CAREER_SETTINGS_KEY];
+    }
+  },
+
   _resetCareerSession() {
     this._careerData = null;
     this._careerSearch = '';
     this._careerPendingUploadFile = null;
+    this._purgeSensitiveCareerStorage();
   },
 
   _defaultCareerData() {
@@ -564,12 +572,8 @@ Object.assign(NEXUS.MOD_PIN, {
       try { raw = JSON.parse(fromState); } catch (e) {}
     }
 
-    if (!raw) {
-      try {
-        const cached = localStorage.getItem(this._getCareerCacheKey());
-        if (cached) raw = JSON.parse(cached);
-      } catch (e) {}
-    }
+    // ล้าง plaintext cache เก่าใน localStorage เพื่อไม่ให้ข้อมูล ก.พ.7 ค้างไว้ตอนล็อก PIN
+    try { localStorage.removeItem(this._getCareerCacheKey()); } catch (e) {}
 
     this._careerData = this._normalizeCareerData(raw);
     this._sortCareerLists();
@@ -613,9 +617,7 @@ Object.assign(NEXUS.MOD_PIN, {
     if (!NEXUS.STATE.settings) NEXUS.STATE.settings = {};
     NEXUS.STATE.settings[this.CAREER_SETTINGS_KEY] = this._careerData;
 
-    try {
-      localStorage.setItem(this._getCareerCacheKey(), JSON.stringify(this._careerData));
-    } catch (e) {}
+    // ไม่เขียนข้อมูล ก.พ.7 หลัง PIN ลง localStorage แบบ plaintext
     if (NEXUS.APP && NEXUS.APP.saveLocalCache) NEXUS.APP.saveLocalCache();
 
     this._careerSaving = true;
@@ -909,7 +911,7 @@ Object.assign(NEXUS.MOD_PIN, {
       }
       if (it.attachUrl && /^https?:\/\//i.test(it.attachUrl)) {
         return `
-          <a href="${esc(it.attachUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="font-size:0.74rem;padding:4px 9px;">
+          <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(it.attachUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" style="font-size:0.74rem;padding:4px 9px;">
             <i data-lucide="external-link"></i> ${esc(it.attachLabel || 'เปิดหลักฐาน')}
           </a>
         `;
