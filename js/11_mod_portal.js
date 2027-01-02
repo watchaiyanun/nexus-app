@@ -319,7 +319,7 @@ NEXUS.MOD_PORTAL = {
                   <button type="button" class="btn-icon-sm" data-pt-embed="${esc(it.id)}" title="เปิดใช้งานซ้อนในแอป (Embed)">
                     <i data-lucide="panel-right-open"></i>
                   </button>
-                  <a href="${esc(it.url)}" target="_blank" rel="noopener" class="btn-icon-sm" onclick="event.stopPropagation();" title="เปิดในแท็บใหม่">
+                  <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(it.url) : '#')}" target="_blank" rel="noopener noreferrer" class="btn-icon-sm" onclick="event.stopPropagation();" title="เปิดในแท็บใหม่">
                     <i data-lucide="external-link"></i>
                   </a>
                   <button type="button" class="btn-icon-sm" data-pt-qr="${esc(it.id)}" title="สร้าง QR Code ทันที">
@@ -583,7 +583,7 @@ NEXUS.MOD_PORTAL = {
       <button type="button" id="ptEmbedCopy" class="btn btn-outline btn-sm">
         <i data-lucide="copy"></i> คัดลอกลิงก์
       </button>
-      <a href="${esc(item.url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+      <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(item.url) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">
         <i data-lucide="external-link"></i> เปิดแท็บเต็มจอ
       </a>
     `;
