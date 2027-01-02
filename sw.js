@@ -1,5 +1,5 @@
 /**
- * sw.js (v2.0.1 — NEXUS Offline-First Service Worker)
+ * sw.js (v2.0.2 — NEXUS Offline-First Service Worker)
  * วางไว้ที่ root ข้าง index.html เพื่อครอบคลุม scope "./" (รองรับ GitHub Pages subpath)
  *
  * กลยุทธ์แคช:
