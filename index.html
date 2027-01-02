@@ -557,9 +557,6 @@
   <!-- ล็อกเวอร์ชัน CDN ชัดเจน + เปิด CORS สำหรับ SRI (รัน bash scripts/gen-sri.sh เพื่อเติม integrity="sha384-..." อัตโนมัติ) -->
   <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" crossorigin="anonymous"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js" crossorigin="anonymous"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
   <!-- ==================== 0. ฉากเปิดแอป สูตร A (พื้นหลังน้ำเงินเต็มจอ + ลายตาราง + เส้นวงล้อแสง 3 มิติวนรอบตัว N) ==================== -->
@@ -963,33 +960,17 @@
   <!-- ==================== 6. โหลดโมดูล NEXUS ครบ 35 ไฟล์ด้วย defer (v10.7 — Pro Recording Suite: Offline Sync + Sharding + Draft/Templates + Media/Dup Guard + Slip Scanner) ==================== -->
   <script defer src="js/01_config_api.js?v=7.2" onerror="__trackScriptError('js/01_config_api.js')"></script>
   <script defer src="js/01b_core_sync_pro.js?v=1.0" onerror="__trackScriptError('js/01b_core_sync_pro.js')"></script>
+  <script defer src="js/01e_core_lazy_loader.js?v=1.0" onerror="__trackScriptError('js/01e_core_lazy_loader.js')"></script>
   <script defer src="js/02_auth_rbac.js?v=8.1" onerror="__trackScriptError('js/02_auth_rbac.js')"></script>
   <script defer src="js/03_mod_home.js?v=8.6" onerror="__trackScriptError('js/03_mod_home.js')"></script>
   <script defer src="js/03b_mod_home_widgets.js?v=8.8" onerror="__trackScriptError('js/03b_mod_home_widgets.js')"></script>
   <script defer src="js/03c_mod_home_datehub.js?v=8.5" onerror="__trackScriptError('js/03c_mod_home_datehub.js')"></script>
   <script defer src="js/04_mod_vault.js?v=8.0" onerror="__trackScriptError('js/04_mod_vault.js')"></script>
-  <script defer src="js/05_mod_portfolio.js?v=7.2" onerror="__trackScriptError('js/05_mod_portfolio.js')"></script>
   <script defer src="js/06_mod_tools.js?v=7.2" onerror="__trackScriptError('js/06_mod_tools.js')"></script>
   <script defer src="js/07_mod_pin.js?v=8.1" onerror="__trackScriptError('js/07_mod_pin.js')"></script>
-  <script defer src="js/07b_mod_pin_forms.js?v=8.0" onerror="__trackScriptError('js/07b_mod_pin_forms.js')"></script>
-  <script defer src="js/07c_mod_pin_finance.js?v=8.1" onerror="__trackScriptError('js/07c_mod_pin_finance.js')"></script>
-  <script defer src="js/07f_mod_pin_slip_scanner.js?v=1.0" onerror="__trackScriptError('js/07f_mod_pin_slip_scanner.js')"></script>
-  <script defer src="js/07d_mod_pin_career.js?v=8.0" onerror="__trackScriptError('js/07d_mod_pin_career.js')"></script>
-  <script defer src="js/07e_mod_pin_career_a4.js?v=8.0" onerror="__trackScriptError('js/07e_mod_pin_career_a4.js')"></script>
-  <script defer src="js/08_mod_admin.js?v=7.2" onerror="__trackScriptError('js/08_mod_admin.js')"></script>
-  <script defer src="js/10_mod_multidrive.js?v=7.2" onerror="__trackScriptError('js/10_mod_multidrive.js')"></script>
   <script defer src="js/11_mod_portal.js?v=7.2" onerror="__trackScriptError('js/11_mod_portal.js')"></script>
-  <script defer src="js/12b_qr_engine_pro.js?v=10.1" onerror="__trackScriptError('js/12b_qr_engine_pro.js')"></script>
-  <script defer src="js/12_mod_qr_bridge.js?v=10.1" onerror="__trackScriptError('js/12_mod_qr_bridge.js')"></script>
-  <script defer src="js/12c_qr_autolock_patch.js?v=1.1" onerror="__trackScriptError('js/12c_qr_autolock_patch.js')"></script>
   <script defer src="js/13_mod_notes.js?v=8.0" onerror="__trackScriptError('js/13_mod_notes.js')"></script>
-  <script defer src="js/14_tool_pdf_studio.js?v=7.2" onerror="__trackScriptError('js/14_tool_pdf_studio.js')"></script>
-  <script defer src="js/15_tool_batch_image.js?v=7.2" onerror="__trackScriptError('js/15_tool_batch_image.js')"></script>
-  <script defer src="js/16_tool_drive_links.js?v=7.2" onerror="__trackScriptError('js/16_tool_drive_links.js')"></script>
-  <script defer src="js/17_tool_line_builder.js?v=7.2" onerror="__trackScriptError('js/17_tool_line_builder.js')"></script>
-  <script defer src="js/18_tool_batch_renamer.js?v=7.2" onerror="__trackScriptError('js/18_tool_batch_renamer.js')"></script>
   <script defer src="js/19_mod_spotlight.js?v=7.2" onerror="__trackScriptError('js/19_mod_spotlight.js')"></script>
-  <script defer src="js/20_tool_cert_copy.js?v=7.2" onerror="__trackScriptError('js/20_tool_cert_copy.js')"></script>
   <script defer src="js/21_mod_biometric.js?v=7.2" onerror="__trackScriptError('js/21_mod_biometric.js')"></script>
   <script defer src="js/22_mod_calendar.js?v=8.0" onerror="__trackScriptError('js/22_mod_calendar.js')"></script>
   <script defer src="js/context_hub.js?v=1.0" onerror="__trackScriptError('js/context_hub.js')"></script>
