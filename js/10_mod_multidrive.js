@@ -444,7 +444,7 @@ NEXUS.MOD_MULTIDRIVE = {
                   <td class="text-xs text-muted">${e.isFolder ? '-' : esc(this._formatBytes(e.item.size))}</td>
                   <td class="text-xs text-muted" style="white-space:nowrap;">${esc(NEXUS.UI.formatDateTH(e.item.updatedAt))}</td>
                   <td style="text-align:right;white-space:nowrap;">
-                    ${!e.isFolder && e.item.url ? `<a href="${esc(e.item.url)}" target="_blank" rel="noopener" class="btn-icon-sm" onclick="event.stopPropagation();" title="เปิดใน Drive"><i data-lucide="external-link"></i></a>` : ''}
+                    ${!e.isFolder && e.item.url ? `<a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(e.item.url) : '#')}" target="_blank" rel="noopener noreferrer" class="btn-icon-sm" onclick="event.stopPropagation();" title="เปิดใน Drive"><i data-lucide="external-link"></i></a>` : ''}
                   </td>
                 </tr>
               `).join('')}
@@ -471,7 +471,7 @@ NEXUS.MOD_MULTIDRIVE = {
             <div class="vault-card-foot">
               <span class="text-xs text-muted">${esc(NEXUS.UI.formatDateTH(e.item.updatedAt))}</span>
               ${!e.isFolder && e.item.url ? `
-                <a href="${esc(e.item.url)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();">
+                <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(e.item.url) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();">
                   เปิด Drive <i data-lucide="external-link"></i>
                 </a>
               ` : `<span class="text-xs text-muted">คลิกเพื่อเปิด</span>`}
@@ -578,8 +578,8 @@ NEXUS.MOD_MULTIDRIVE = {
 
     const toolbar = `
       ${canSaveVault ? `<button type="button" id="mdSendVaultBtn" class="btn btn-outline btn-sm"><i data-lucide="folder-plus"></i> ส่งเข้าคลัง NEXUS</button>` : ''}
-      ${file.downloadUrl ? `<a href="${esc(file.downloadUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i data-lucide="download"></i> ดาวน์โหลด</a>` : ''}
-      ${file.url ? `<a href="${esc(file.url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm"><i data-lucide="external-link"></i> เปิดใน Drive</a>` : ''}
+      ${file.downloadUrl ? `<a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(file.downloadUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm"><i data-lucide="download"></i> ดาวน์โหลด</a>` : ''}
+      ${file.url ? `<a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(file.url) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm"><i data-lucide="external-link"></i> เปิดใน Drive</a>` : ''}
     `;
 
     const isImg = String(file.mimeType || '').startsWith('image/');
