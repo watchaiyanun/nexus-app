@@ -1,5 +1,5 @@
 /**
- * sw.js (v2.0.2 — NEXUS Offline-First Service Worker)
+ * sw.js (v2.0.1 — NEXUS Offline-First Service Worker)
  * วางไว้ที่ root ข้าง index.html เพื่อครอบคลุม scope "./" (รองรับ GitHub Pages subpath)
  *
  * กลยุทธ์แคช:
@@ -7,13 +7,16 @@
  *  - หน้าเว็บหลัก (Navigation / index.html) -> Network-First + Cache Fallback (เปิดได้แม้ไม่มีสัญญาณ)
  *  - ไฟล์ JS/CSS/Manifest/CDN (รวมโมดูล Lazy Load) -> Stale-While-Revalidate (เปิดไวทันที + อัปเดตเบื้องหลัง)
  */
-const CACHE_NAME = 'nexus-shell-v2.0.1';
+const CACHE_NAME = 'nexus-shell-v2.0.3';
 
 // Core App Shell ที่ pre-cache ทันทีเมื่อติดตั้ง (ใช้ path แบบ ./ เพื่อรองรับ GitHub Pages)
 const CORE_SHELL_ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './icons/icon-180.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
   './css/theme.css?v=8.0',
   './css/components.css?v=8.0',
   './css/responsive.css?v=8.0',
