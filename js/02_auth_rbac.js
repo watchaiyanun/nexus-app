@@ -628,6 +628,16 @@ NEXUS.AUTH = {
     if (NEXUS.MOD_PIN && typeof NEXUS.MOD_PIN.lock === 'function') {
       NEXUS.MOD_PIN.lock();
     }
+    if (NEXUS.APP && typeof NEXUS.APP.clearLocalCache === 'function') {
+      NEXUS.APP.clearLocalCache();
+    }
+    try {
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('nexus_pin_finance_v1_') || k.startsWith('nexus_pin_career_v1_')) {
+          localStorage.removeItem(k);
+        }
+      });
+    } catch (e) {}
     if (NEXUS.MOD_STATS) {
       NEXUS.MOD_STATS._loaded = false;
       NEXUS.MOD_STATS._items = [];
