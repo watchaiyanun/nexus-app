@@ -1,0 +1,57 @@
+/* NEXUS Phase 5. Never rely on presentation styles for authentication. */
+#nx5Shield {
+  display:grid;place-items:center;flex:0 0 34px;height:36px;
+  border:1px solid var(--border-color);border-radius:11px;color:var(--text-secondary);
+  background:var(--bg-subtle);cursor:pointer
+}
+#nx5Shield:hover,#nx5Shield:focus-visible {color:var(--gold-600);border-color:currentColor}
+#nx5Panel,#nx5Cover {
+  margin:auto;padding:0;border:1px solid var(--border-color);
+  background:var(--bg-surface);color:var(--text-primary);border-radius:20px;
+  width:min(440px,94vw);max-height:90dvh;overscroll-behavior:contain;
+  box-shadow:0 16px 60px #07172f33
+}
+#nx5Panel::backdrop {background:#09172e85;backdrop-filter:blur(4px)}
+#nx5Panel header {display:flex;align-items:center;justify-content:space-between;
+  padding:14px 20px;border-bottom:1px solid var(--border-color)}
+.nx5-body {display:grid;gap:10px;padding:18px 20px;font-size:.9rem}
+.nx5-body hr {border:none;border-top:1px solid var(--border-color);margin:3px 0}
+.nx5-body small {color:var(--text-muted);line-height:1.55;font-size:.8rem}
+.nx5-body select {color:inherit;background:var(--bg-subtle);border:1px solid var(--border-strong);
+  padding:10px;font:inherit;width:100%;border-radius:10px}
+.nx5-body summary {cursor:pointer}
+.nx5-body ol {padding-inline-start:18px;font-size:.8rem;max-height:170px;overflow:auto}
+#nx5Panel .btn {white-space:normal;height:auto;min-height:36px;justify-content:center}
+#nx5Cover::backdrop {background:#07162e}
+#nx5Cover {border:1px solid #ffffff2c;background:linear-gradient(145deg,#142e54,#0a1c38);color:#fff}
+.nx5-face {padding:38px 20px;display:grid;justify-items:center;text-align:center;gap:16px}
+.nx5-face strong {color:#f7cd7b;letter-spacing:.15em}
+.nx5-face :is(h2,p) {margin:0;color:inherit}
+.nx5-face p {font-size:.9rem;color:#c4d7ee}
+.nx5-emblem {display:grid;place-items:center;width:64px;height:64px;border-radius:18px;
+  font:700 34px system-ui;border:2px solid #e5bb66;box-shadow:0 0 38px #4db9ff40}
+#nx5Return,#nx5Secure,#nx5Exit {font:inherit;cursor:pointer;border-radius:12px;padding:10px 16px}
+#nx5Return {background:#f1c879;color:#081931;border:0}
+#nx5Secure {background:transparent;color:#e4eefc;border:1px solid #ffffff45}
+#nx5Notice,#nx5Exit {
+  position:fixed;bottom:calc(86px + env(safe-area-inset-bottom));right:12px;
+  z-index:10002;max-width:calc(100vw - 24px);background:#102a50;color:white;
+  padding:12px 14px;border-radius:14px;border:1px solid #d6b572;box-shadow:0 5px 22px #01132938
+}
+#nx5Notice:not([hidden]) {display:flex;gap:10px;align-items:center}
+#nx5Notice .btn {background:#f1c879;color:#081931}
+#nx5Notice[hidden],#nx5Exit[hidden],#nx5Devices[hidden],#nx5Secure[hidden] {display:none!important}
+html.nx5-covered body > :not(#nx5Cover):not(script):not(style) {display:none!important}
+html.nx5-present :is(#sidebarUserCard,#nxIsland,#toastContainer,.nxhub-alert,#homeNotifBadge,
+  #btnHeroNotif,#homeTodayCalSection,#homeQuickCaptureCard,#homeChecklistCard,
+  #homeOmniboxCard,.nx-home-shell .nx-bento-2,.ph41-pay,#homePortalSection,
+  #globalSearchDropdown,#globalSearchInput) {display:none!important}
+html.nx5-present #globalSearchInput {display:block!important;visibility:hidden}
+html.nx5-present.nexus-page-home .nx-home-shell .nx-card:has(.nx-fav-grid) {display:none!important}
+@media (prefers-reduced-motion:no-preference) {
+  .nx5-emblem {animation:nx5Glow 4s ease-in-out infinite}
+  @keyframes nx5Glow {50% {box-shadow:0 0 44px #ffcb653f;transform:translateY(-2px)}}
+}
+@media print {
+  html.nx5-covered body, #nx5Exit,#nx5Panel,#nx5Notice,#nx5Shield {display:none!important}
+}
