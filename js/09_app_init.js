@@ -44,6 +44,19 @@ NEXUS.UI = Object.assign(
         .replace(/'/g, '&#39;');
     },
 
+    safeUrl(url, fallback = '#') {
+      const raw = String(url == null ? '' : url).trim();
+      if (!raw) return fallback;
+      // ลบอักขระควบคุมที่อาจใช้หลบเลี่ยงการตรวจโปรโตคอล (เช่น NULL, LF, TAB)
+      const cleaned = raw.replace(/[\u0000-\u001F\u007F]+/g, '');
+      if (!cleaned) return fallback;
+      // อนุญาตเฉพาะ http:, https:, mailto:, tel:
+      if (/^(https?:|mailto:|tel:)/i.test(cleaned)) {
+        return this.escapeHtml(cleaned);
+      }
+      return fallback;
+    },
+
     formatDateTH(value) {
       if (!value) return '-';
       const d = new Date(value);
@@ -1469,7 +1482,16 @@ NEXUS.APP = {
       portalItems: Array.isArray(NEXUS.STATE.portalItems) ? NEXUS.STATE.portalItems : [],
       notesItems: Array.isArray(NEXUS.STATE.notesItems) ? NEXUS.STATE.notesItems : [],
       calendarToday: NEXUS.STATE.calendarToday || null,
-      settings: NEXUS.STATE.settings && typeof NEXUS.STATE.settings === 'object' ? NEXUS.STATE.settings : {}
+      settings: (() => {
+        const src = NEXUS.STATE.settings && typeof NEXUS.STATE.settings === 'object' ? NEXUS.STATE.settings : {};
+        const safeSettings = {};
+        Object.keys(src).forEach(k => {
+          // ไม่เก็บข้อมูลลับหลัง PIN (การเงินและประวัติ ก.พ.7) ลง localStorage SWR cache
+          if (k === 'pin_finance_v1' || k === 'pin_career_v1' || /^pin_finance_v1_y\d{4}$/.test(k)) return;
+          safeSettings[k] = src[k];
+        });
+        return safeSettings;
+      })()
     };
 
     try {
@@ -2265,16 +2287,34 @@ NEXUS.APP = {
 
   /* ==================== 9. Theme Switcher ==================== */
 
+  _getThemeStorageKey() {
+    return (NEXUS.CONFIG && NEXUS.CONFIG.STORAGE_KEY_THEME) || 'nexus_theme_mode';
+  },
+
   _initTheme() {
-    const saved = localStorage.getItem('nexus_theme') || 'light';
-    this._applyTheme(saved);
+    const key = this._getThemeStorageKey();
+    let saved = localStorage.getItem(key);
+    if (!saved) {
+      const legacy = localStorage.getItem('nexus_theme');
+      if (legacy) {
+        saved = legacy;
+        try {
+          localStorage.setItem(key, legacy);
+          localStorage.removeItem('nexus_theme');
+        } catch (e) {}
+      }
+    }
+    this._applyTheme(saved || 'light');
   },
 
   toggleTheme() {
     const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
     const next = current === 'dark' ? 'light' : 'dark';
     this._applyTheme(next);
-    localStorage.setItem('nexus_theme', next);
+    try {
+      localStorage.setItem(this._getThemeStorageKey(), next);
+      localStorage.removeItem('nexus_theme');
+    } catch (e) {}
     NEXUS.UI.toast(next === 'dark' ? 'เปิดโหมดมืด (War Room Mode)' : 'กลับสู่โหมดสว่าง (Clean Light)', 'info');
   },
 
