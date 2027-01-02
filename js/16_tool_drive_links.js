@@ -243,7 +243,7 @@ NEXUS.TOOLS.drive_links = {
                   <button type="button" class="btn-icon-sm" data-dl-qr-idx="${idx}" title="เปิดใน QR ↔ Web Bridge">
                     <i data-lucide="qr-code"></i>
                   </button>
-                  <a href="${esc(lk.url)}" target="_blank" rel="noopener" class="btn-icon-sm" title="ทดสอบเปิดลิงก์ในแท็บใหม่">
+                  <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(lk.url) : '#')}" target="_blank" rel="noopener noreferrer" class="btn-icon-sm" title="ทดสอบเปิดลิงก์ในแท็บใหม่">
                     <i data-lucide="external-link"></i>
                   </a>
                 ` : `<span class="badge badge-muted">HTML Embed</span>`}
