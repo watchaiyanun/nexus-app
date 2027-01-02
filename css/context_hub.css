@@ -1,0 +1,56 @@
+.nxhub {
+  color:var(--text-primary);
+  font:inherit;
+  overflow-wrap:anywhere;
+  line-height:1.55;
+}
+.nxhub :is(button,a,select,input) {font:inherit;font-size:.89rem}
+.nxhub :is(button,a) {white-space:normal;height:auto;text-align:start}
+.nxhub-bar,.nxhub .nh-row {
+  display:flex;align-items:center;justify-content:space-between;gap:.6rem;
+}
+.nxhub-bar {
+  padding:.55rem .8rem;flex-wrap:wrap;margin:0 0 .65rem;
+  border:1px solid var(--border-color);border-radius:13px;background:var(--bg-subtle);
+}
+.nxhub small {color:var(--text-muted);font-size:.82rem}
+.nxhub-alert,.nxhub-dialog {
+  background:var(--bg-surface);border:1px solid var(--border-color);
+  box-shadow:0 14px 55px #071a3830;border-radius:18px;padding:1rem;
+}
+.nxhub-alert:not([hidden]) {
+  position:fixed;right:1rem;bottom:calc(1.25rem + env(safe-area-inset-bottom));z-index:990;
+  width:min(335px,calc(100vw - 2rem));display:grid;gap:.45rem;
+  border-top:4px solid var(--gold-600);
+}
+.nxhub-alert>div:nth-child(2){max-height:4.7em;overflow:auto}
+.nxhub-dialog {
+  width:min(620px,96vw);max-height:88vh;max-height:88dvh;margin:auto;
+  padding:0;overscroll-behavior:contain;
+}
+.nxhub-dialog::backdrop {background:rgba(9,23,46,.48);backdrop-filter:blur(3px)}
+.nxhub-dialog>.nh-row {
+  position:sticky;top:0;background:var(--bg-surface);z-index:1;
+  padding:.8rem 1.1rem;border-bottom:1px solid var(--border-color);
+}
+.nxhub-dialog>.nh-stack {padding:1.1rem}
+.nxhub .nh-stack {display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem}
+.nxhub h2,.nxhub h3 {margin:0;color:inherit;font-size:1.23rem}
+.nxhub h3 {font-size:1rem;margin-top:.35rem;padding-top:.75rem;border-top:1px solid var(--border-color)}
+.nxhub .nh-desc {white-space:pre-wrap;background:var(--bg-subtle);padding:.75rem;border-radius:12px}
+.nxhub .nh-row>:first-child {min-width:0}
+.nxhub .nh-row>:last-child {flex-shrink:0}
+.nxhub .nh-link {color:inherit;text-decoration:underline}
+.nxhub :is(select,input:not([type=checkbox])) {
+  min-width:0;width:100%;background:var(--bg-subtle);color:inherit;border:1px solid var(--border-strong);
+  padding:.65rem;border-radius:10px;
+}
+.nxhub progress {width:100%;accent-color:var(--success)}
+@media(max-width:700px){
+  .nxhub-alert:not([hidden]) {bottom:calc(5rem + env(safe-area-inset-bottom))}
+  .nxhub-dialog>.nh-stack {padding:.8rem}
+  .nxhub input:not([type=checkbox]) {font-size:16px}
+}
+@media print {.nxhub {display:none!important}}
+.nxhub-alert>small {max-height:3.1em;overflow:auto}
+.nxhub-alert>small:empty {display:none}
