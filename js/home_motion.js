@@ -19,7 +19,6 @@
     if (el && el.textContent !== String(text)) el.textContent = text;
   };
   let timer, frame, hovered, pendingCheck, lastDay;
-  const two = n => String(n).padStart(2,'0');
   function animate(el, frames, ms) {
     if (moving() && el?.animate) el.animate(frames,{duration:ms,easing:'ease-out'});
   }
@@ -31,24 +30,9 @@
     let panel = card.querySelector('.ph41-info');
     if (!panel) {
       panel = node('span','ph41-info');
-      const time = node('time','ph41-clock');
-      for (let i=0;i<3;i++) time.append(node('span','ph41-part'));
-      panel.append(time);
       card.querySelector('.nx-date-right')?.before(panel);
       flip(card);
     }
-    const clock = panel.firstChild;
-    const parts = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two);
-    const time = parts.join(':');
-    if (clock.dateTime === time && panel.dataset.day === now.toDateString()) return;
-    clock.dateTime = time;
-    clock.setAttribute('aria-label','เวลา '+parts.slice(0,2).join(':'));
-    parts.forEach((v,i) => {
-      const el = clock.children[i];
-      if (el.textContent === v) return;
-      set(el,v);
-      if (i !== 2 || mode() === 'premium') animate(el,[{translate:'0 -3px',opacity:.5},{translate:'0 0',opacity:1}],160);
-    });
     const date = now.toDateString();
     if (panel.dataset.day === date) return;
     panel.dataset.day = date;
@@ -148,7 +132,7 @@
       timeline(sec,now);
       sec.dataset.phMinute = minute;
     }
-    timer = setTimeout(tick,1010-now.getMilliseconds());
+    timer = setTimeout(tick,60010 - (Date.now() % 60000));
   }
   function clearHover() {
     cancelAnimationFrame(frame);
