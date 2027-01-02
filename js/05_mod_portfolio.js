@@ -469,7 +469,7 @@ NEXUS.MOD_PORTFOLIO = {
           <div class="checklist-list" style="margin-top:0;">
             ${links.map((lk, i) => `
               <div class="checklist-item">
-                <a href="${esc(lk.url)}" target="_blank" rel="noopener" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
+                <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(lk.url) : '#')}" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;">
                   🔗 ${esc(lk.label || lk.url)}
                 </a>
                 <button type="button" class="btn-icon-sm" data-port-copy-link="${i}" title="คัดลอกลิงก์">
@@ -499,7 +499,7 @@ NEXUS.MOD_PORTFOLIO = {
                     </button>
                   ` : ''}
                   ${f.downloadUrl ? `
-                    <a href="${esc(f.downloadUrl)}" target="_blank" rel="noopener" class="btn-icon-sm" title="ดาวน์โหลดไฟล์">
+                    <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(f.downloadUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn-icon-sm" title="ดาวน์โหลดไฟล์">
                       <i data-lucide="download"></i>
                     </a>
                   ` : ''}
@@ -554,10 +554,10 @@ NEXUS.MOD_PORTFOLIO = {
         const f = files[Number(btn.getAttribute('data-port-preview-file'))];
         if (!f || !f.previewUrl) return;
         const toolbar = `
-          <a href="${esc(f.previewUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+          <a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(f.previewUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">
             <i data-lucide="external-link"></i> เปิดแท็บใหม่
           </a>
-          ${f.downloadUrl ? `<a href="${esc(f.downloadUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm"><i data-lucide="download"></i> ดาวน์โหลด</a>` : ''}
+          ${f.downloadUrl ? `<a href="${(NEXUS.UI && NEXUS.UI.safeUrl ? NEXUS.UI.safeUrl(f.downloadUrl) : '#')}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm"><i data-lucide="download"></i> ดาวน์โหลด</a>` : ''}
         `;
         const iframeBody = `<div class="preview-iframe-wrap"><iframe src="${esc(f.previewUrl)}" allow="autoplay" title="${esc(f.fileName || 'เอกสารแนบ')}"></iframe></div>`;
         NEXUS.UI.closeModal();
