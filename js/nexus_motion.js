@@ -5,21 +5,12 @@
   const byId = id => document.getElementById(id);
   const shell = byId('appShell');
   if (!shell || root.dataset.nxMotion) return;
-  const modes = { premium: 'Premium · เต็มรูปแบบ', balanced: 'Balanced · สมดุล',
-    performance: 'Performance · เน้นความเร็ว', minimal: 'Minimal · ปิดลูกเล่น' };
-  const pref = 'nexus.motion.v1';
+  // Premium is automatic. Ignore any legacy motion preference without changing stored data.
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let mode = 'balanced';
-  try {
-    const saved = localStorage.getItem(pref);
-    if (Object.hasOwn(modes, saved)) mode = saved;
-  } catch {}
   const active = new Set();
   function apply() {
-    root.dataset.nxMotion = reduced.matches ? 'minimal' : mode;
+    root.dataset.nxMotion = reduced.matches ? 'minimal' : 'premium';
     for (const animation of active) animation.cancel();
-    const hint = byId('nxMotionHint');
-    if (hint) hint.textContent = reduced.matches ? 'ใช้การลดการเคลื่อนไหวตามอุปกรณ์' : 'บันทึกเฉพาะเบราว์เซอร์นี้';
   }
   apply();
   reduced.addEventListener?.('change', apply);
@@ -28,9 +19,7 @@
   }
   function animate(el, frames, ms = 220) {
     if (!el?.animate || document.hidden || root.dataset.nxMotion === 'minimal') return;
-    const fast = mode === 'performance';
-    const a = el.animate(fast ? [{ opacity:.85 }, { opacity:1 }] : frames,
-      { duration: fast ? 100 : ms, easing:'cubic-bezier(.2,.78,.26,1)' });
+    const a = el.animate(frames, { duration:ms, easing:'cubic-bezier(.2,.78,.26,1)' });
     active.add(a);
     a.onfinish = a.oncancel = () => active.delete(a);
     return a;
@@ -39,23 +28,13 @@
   const modalBody = byId('globalModalBody');
   watch(modalBody, () => {
     const theme = byId('qsBtnTheme');
-    if (!theme || byId('nxMotionMode')) return;
+    if (!theme || byId('nxIslandSetting')) return;
     const field = document.createElement('div');
     field.className = 'nx-motion-setting';
-    field.innerHTML = '<label for="nxMotionMode">การเคลื่อนไหว</label><select id="nxMotionMode" aria-describedby="nxMotionHint"></select><small id="nxMotionHint"></small>';
-    const select = field.querySelector('select');
-    for (const [value, label] of Object.entries(modes)) select.add(new Option(label, value));
-    select.value = mode;
+    field.id = 'nxIslandSetting';
     theme.after(field);
     field.dispatchEvent(new CustomEvent('nx:motion-settings', {bubbles:true}));
-    apply();
-    select.onchange = () => {
-      mode = select.value;
-      apply();
-      try { localStorage.setItem(pref, mode); }
-      catch { byId('nxMotionHint').textContent = 'ใช้ชั่วคราวในหน้านี้เท่านั้น'; }
-      animate(field, [{opacity:.6},{opacity:1}]);
-    };
+    if (!field.childElementCount) field.remove();
   }, { childList:true });
   const main = byId('mainContent');
   let page;
@@ -65,7 +44,7 @@
     page = next;
     // Do not transform the container of fixed camera/preview overlays.
     animate(main, [{ opacity:.5 }, { opacity:1 }], 230);
-    if (mode === 'premium') {
+    if (!reduced.matches) {
       main.querySelectorAll('.nx-home-canvas > .nx-card').forEach((card,i) => {
         if (i < 6) animate(card, [{translate:'0 8px',opacity:.5},{translate:'0 0',opacity:1}], 240 + 42*i);
       });
@@ -121,7 +100,7 @@
       const to = target?.getBoundingClientRect();
       if (!to?.width || to.left < 0) return;
       animate(target, [{boxShadow:'0 0 0 5px #34d39999'}, {boxShadow:'0 0 0 0 transparent'}], 610);
-      if (!['balanced','premium'].includes(root.dataset.nxMotion)) return;
+      if (reduced.matches) return;
       const ghost = document.createElement('div');
       ghost.className = 'nx-motion-flight';
       ghost.textContent = 'N';
