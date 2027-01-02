@@ -41,7 +41,8 @@ with sync_playwright() as pw:
             js("document.documentElement.dataset.theme='dark'")
         for script in ('context_hub','home_motion'):
             page.add_script_tag(path=root/'js'/(script+'.js'))
-        assert el('.ph41-clock').get_attribute('datetime')=='13:29:10'
+        assert el('#btnHomeDateCard time, .ph41-clock').count() == 0
+        assert el('.nx-tr-start').inner_text() == '13:30'
         assert '24' in el('.ph41-pay').inner_text()
         assert 'อีก 1 นาที' in el('.ph41-agenda').inner_text()
         js("document.querySelector('.ph41-agenda summary').click()")
@@ -68,7 +69,7 @@ with sync_playwright() as pw:
         assert el(".nx-timerail-row").count()==0
         js("mainContent.innerHTML=''")
         page.clock.fast_forward(2000)
-        assert el('.ph41-clock').count()==0
+        assert el('.ph41-info').count()==0
         assert not errors, errors
         print(width,'PASS')
         page.close()
