@@ -1,0 +1,79 @@
+/* Home 4.1 — scope every change to the existing home. */
+.nx-home-shell .ph41-info,.nx-home-shell .ph41-pay,.nx-home-shell .ph41-clock {
+  display:flex;align-items:center;justify-content:center;gap:8px;
+}
+.nx-home-shell .ph41-info {flex-wrap:wrap;gap:8px 18px}
+.nx-home-shell .ph41-clock {
+  gap:0;font:700 1.28rem/1.25 var(--font-heading,sans-serif);
+  font-variant-numeric:tabular-nums;color:var(--text-primary);
+}
+.nx-home-shell .ph41-part {display:inline-block;min-width:2ch}
+.nx-home-shell .ph41-part+.ph41-part:before {content:":";padding-inline:2px;color:var(--text-muted)}
+.nx-home-shell .ph41-part:last-child {font-size:.82em;color:var(--text-muted)}
+.nx-home-shell .ph41-pay {font-size:.8rem;color:var(--text-secondary);font-weight:600}
+.nx-home-shell .ph41-ring {
+  display:inline-block;width:21px;height:21px;flex:none;border-radius:50%;
+  background:conic-gradient(var(--ring-color,var(--gold-600)) var(--done),var(--border-color) 0);
+  mask:radial-gradient(circle,transparent 46%,black 50%);
+}
+.nx-home-shell .ph41-agenda {
+  background:var(--bg-subtle);border-radius:13px;
+  color:var(--text-primary);font-size:.85rem;--ring-color:#3981df;
+}
+.nx-home-shell .ph41-running {--ring-color:var(--success)}
+.nx-home-shell .ph41-agenda summary {
+  list-style:none;cursor:pointer;display:flex;align-items:center;gap:9px;padding:11px;
+}
+.nx-home-shell .ph41-agenda summary::-webkit-details-marker {display:none}
+.nx-home-shell .ph41-name {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nx-home-shell .ph41-more {font-size:.78rem;color:var(--text-secondary)}
+.nx-home-shell .ph41-detail {padding:0 12px 12px;overflow-wrap:anywhere}
+.nx-home-shell .ph41-live .nx-tr-rail {position:relative}
+.nx-home-shell .ph41-live .nx-tr-rail:after {
+  content:"";position:absolute;top:var(--elapsed);left:50%;transform:translate(-50%,-50%);
+  width:10px;height:10px;border-radius:50%;background:var(--success);border:2px solid var(--bg-surface);
+}
+.nx-home-shell .nx-fav-btn {position:relative}
+.nx-home-shell .ph41-tip {
+  display:none;position:absolute;bottom:calc(100% + 5px);width:max-content;max-width:min(230px,48vw);
+  padding:7px 11px;background:#0f2544;color:white;border-radius:10px;z-index:5;
+  font-size:.78rem;white-space:normal;overflow-wrap:anywhere;pointer-events:none;
+}
+.nx-home-shell .nx-fav-btn:focus-visible .ph41-tip {display:block}
+.nx-home-shell .nx-fav-btn:nth-child(4n+1) .ph41-tip {left:0}
+.nx-home-shell .nx-fav-btn:nth-child(4n) .ph41-tip {right:0}
+.nx-home-shell[data-period=morning] .nx-home-backdrop-arc {background:linear-gradient(115deg,#102a56,#215677)}
+.nx-home-shell[data-period=night] .nx-home-backdrop-arc {background:linear-gradient(125deg,#09172e,#172849)}
+@media (hover:hover) and (pointer:fine) {
+  .nx-home-shell .nx-fav-btn:hover .ph41-tip {display:block}
+}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine) {
+  html[data-nx-motion=premium] .nx-home-shell .nx-card.ph41-tilt {
+    transform:perspective(1300px) rotateX(var(--rx)) rotateY(var(--ry));
+    background-image:radial-gradient(240px circle at var(--gx) var(--gy),rgba(76,157,234,.105),transparent);
+    box-shadow:0 14px 32px -14px #17366052;
+  }
+  html:is([data-nx-motion=premium],[data-nx-motion=balanced]) .nx-home-shell :is(.nx-card,.nx-squircle,.nx-title-ico) {
+    transition:transform .18s ease-out,scale .17s ease-out,box-shadow .18s ease-out;
+  }
+  html:is([data-nx-motion=premium],[data-nx-motion=balanced]) .nx-home-shell .nx-fav-btn:is(:hover,:focus-visible) .nx-squircle {scale:1.09}
+  html[data-nx-motion=premium] .nx-home-shell .nx-fav-btn:has(+ .nx-fav-btn:hover) .nx-squircle,
+  html[data-nx-motion=premium] .nx-home-shell .nx-fav-btn:hover+.nx-fav-btn .nx-squircle {scale:1.04}
+  html[data-nx-motion=premium] .nx-home-shell .nx-card:hover .nx-title-ico {transform:rotate(-5deg) scale(1.06)}
+}
+@media(max-width:1050px){
+  .nx-home-shell #btnHomeDateCard {flex-wrap:wrap}
+  .nx-home-shell .ph41-info {order:4;width:100%;justify-content:space-between;border-top:1px solid var(--border-color);padding-top:9px}
+}
+@media(max-width:540px){
+  .nx-home-shell #btnHomeDateCard .nx-date-right {max-width:30%;overflow-wrap:anywhere}
+  .nx-home-shell #btnHomeDateCard .nx-sync-pill {white-space:normal}
+  .nx-home-shell .ph41-clock {font-size:1.04rem}
+  .nx-home-shell .ph41-pay {font-size:.74rem}
+  .nx-home-shell .ph41-agenda summary {gap:6px;font-size:.78rem}
+  .nx-home-shell .nx-tr-title-row {flex-wrap:wrap}
+}
+@media print {.nx-home-shell .ph41-tip {display:none!important}}@media(max-width:540px){
+  .nx-home-shell #btnHomeDateCard .nx-date-th {text-wrap:balance}
+  .nx-home-shell #btnHomeDateCard .nx-date-en {line-height:1.4}
+}
